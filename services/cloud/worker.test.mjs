@@ -1,0 +1,60 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {readFileSync,readdirSync} from "node:fs";
+import {createHash,randomBytes} from "node:crypto";
+import worker from "./worker.mjs";
+
+function setup(){
+  const sql=new DatabaseSync(":memory:");
+  sql.exec("PRAGMA foreign_keys=ON");
+  const directory=new URL("./migrations/",import.meta.url);
+  for(const file of readdirSync(directory).sort())sql.exec(readFileSync(new URL(file,directory),"utf8"));
+  const tokens={};
+  for(const [device,scope] of [["one","sync"],["one","view"],["two","sync"]]){
+    const token=randomBytes(32).toString("hex");
+    tokens[device+scope]=token;
+    sql.prepare("INSERT OR IGNORE INTO devices VALUES(?,?)").run(device,device);
+    sql.prepare("INSERT INTO device_credentials VALUES(?,?,?,0)").run(createHash("sha256").update(token).digest("hex"),device,scope);
+  }
+  const DB={
+    prepare(query){return {bind(...args){const stmt=sql.prepare(query);return {
+      first:()=>stmt.get(...args),all:()=>({results:stmt.all(...args)}),execute:()=>({results:stmt.all(...args)})};}};},
+    batch(statements){sql.exec("BEGIN");try{const rows=statements.map(s=>s.execute());sql.exec("COMMIT");return rows;}
+      catch(error){sql.exec("ROLLBACK");throw error;}}
+  };
+  const req=(path,token,method="GET",body)=>worker.fetch(new Request("https://test.invalid"+path,{method,headers:{
+    ...(token?{Authorization:"Bearer "+token}:{}),"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)}),{DB});
+  return {req,tokens,sql};
+}
+const day={day:"2026-11-30",revision:1,start_odo:1200,end_odo:1208,km:8,start_soc:75,end_soc:74,net:1.4,cost:9.8,energy_pairs:12,moving_ms:120000,trips:1,rate:7};
+test("scopes and device isolation",async()=>{
+  const {req,tokens}=setup();
+  assert.equal((await req("/v1/history")).status,401);
+  assert.equal((await req("/v1/day",tokens.oneview,"PUT",day)).status,403);
+  assert.equal((await req("/v1/day",tokens.onesync,"PUT",day)).status,204);
+  assert.deepEqual((await(await req("/v1/history",tokens.twosync)).json()).days,[]);
+  assert.equal((await(await req("/v1/history",tokens.oneview)).json()).days.length,1);
+});
+test("retries, revisions and same-revision conflicts",async()=>{
+  const {req,tokens}=setup();
+  for(const payload of [day,day,{...day,revision:2,km:9}])assert.equal((await req("/v1/day",tokens.onesync,"PUT",payload)).status,204);
+  for(const payload of [day,{...day,revision:2,km:11}])assert.equal((await req("/v1/day",tokens.onesync,"PUT",payload)).status,409);
+  const result=(await(await req("/v1/history",tokens.oneview)).json()).days;
+  assert.equal(result.length,1);assert.equal(result[0].total_distance_km,9);assert.equal(result[0].charging_cost_thb,null);
+});
+test("invalid dates, bounds and unmeasured energy",async()=>{
+  const {req,tokens}=setup();
+  for(const payload of [{...day,day:"2026-02-30"},{...day,km:-3},{...day,revision:0},{...day,moving_ms:86400001}]){
+    assert.equal((await req("/v1/day",tokens.onesync,"PUT",payload)).status,422);
+  }
+  assert.equal((await req("/v1/day",tokens.onesync,"PUT",{...day,energy_pairs:0,net:0,cost:0})).status,204);
+  const result=(await(await req("/v1/history",tokens.oneview)).json()).days[0];
+  assert.equal(result.net_energy_kwh,null);assert.equal(result.estimated_energy_cost_thb,null);
+  assert.equal((await req("/v1/history?from=2026-12-01&to=2026-11-01",tokens.oneview)).status,400);
+});
+test("regional lookup requires sync credential and provider configuration",async()=>{
+  const {req,tokens}=setup();
+  assert.equal((await req("/v1/stations",tokens.oneview)).status,403);
+  assert.equal((await req("/v1/stations",tokens.onesync)).status,503);
+});

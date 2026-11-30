@@ -1,0 +1,86 @@
+import { fetchRegionalStations } from "../ev-stations/worker.mjs";
+import { dashboard, dashboardScript } from "./dashboard.mjs";
+
+const baseHeaders = { "Cache-Control":"no-store", "X-Content-Type-Options":"nosniff", "Referrer-Policy":"no-referrer" };
+const json=(body,status=200)=>Response.json(body,{status,headers:baseHeaders});
+const dateOK=s=>typeof s==="string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0,10)===s;
+const numeric=(n,min,max)=>typeof n==="number"&&Number.isFinite(n)&&n>=min&&n<=max;
+const integer=(n,min,max)=>Number.isSafeInteger(n)&&numeric(n,min,max);
+export function validDay(r) {
+  return r && dateOK(r.day) && integer(r.revision,1,Number.MAX_SAFE_INTEGER) &&
+    numeric(r.start_odo,0,9999999) && numeric(r.end_odo,0,9999999) &&
+    numeric(r.start_soc,0,100) && numeric(r.end_soc,0,100) && numeric(r.km,0,6000) &&
+    numeric(r.net,-6000,6000) && numeric(r.cost,-600000,600000) && numeric(r.rate,0.000001,100) &&
+    integer(r.energy_pairs,0,86400) && integer(r.moving_ms,0,86400000) && integer(r.trips,0,86400);
+}
+const keys=["day","revision","start_odo","end_odo","start_soc","end_soc","km","net","cost","rate","energy_pairs","moving_ms","trips"];
+const columns=["device_id","driving_date","revision","start_odometer_km","end_odometer_km","battery_start_percent",
+  "battery_end_percent","total_distance_km","net_energy_kwh","electricity_price_per_kwh","estimated_energy_cost_thb",
+  "driving_duration_seconds","trip_count","data_quality","snapshot"];
+const updates=columns.slice(2).map(c=>c+"=excluded."+c).join(",");
+const upsert="INSERT INTO daily_driving("+columns.join(",")+") VALUES("+columns.map(()=>"?").join(",")+
+  ") ON CONFLICT(device_id,driving_date) DO UPDATE SET "+updates+",updated_at=CURRENT_TIMESTAMP WHERE excluded.revision>daily_driving.revision";
+
+async function save(request,db,device){
+  if(!request.headers.get("content-type")?.startsWith("application/json"))return json({error:"JSON required"},415);
+  const reader=request.body?.getReader();
+  if(!reader)return json({error:"Missing body"},400);
+  const chunks=[];let size=0;
+  while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;
+    if(size>8192){await reader.cancel();return json({error:"Payload too large"},413);}chunks.push(value);}
+  let row;
+  try{row=JSON.parse(await new Blob(chunks).text());}catch{return json({error:"Invalid JSON"},400);}
+  if(!validDay(row))return json({error:"Invalid day"},422);
+  const snapshot=JSON.stringify(Object.fromEntries(keys.map(k=>[k,row[k]])));
+  const measured=row.energy_pairs>0;
+  const args=[device,row.day,row.revision,row.start_odo,row.end_odo,row.start_soc,row.end_soc,row.km,
+    measured?row.net:null,row.rate,measured?Math.max(0,row.cost):null,Math.floor(row.moving_ms/1000),row.trips,"observed intervals",snapshot];
+  const [,stored]=await db.batch([
+    db.prepare(upsert).bind(...args),
+    db.prepare("SELECT snapshot FROM daily_driving WHERE device_id=? AND driving_date=?").bind(device,row.day)]);
+  if(stored.results[0]?.snapshot!==snapshot)return json({error:"Revision conflict"},409);
+  return new Response(null,{status:204,headers:baseHeaders});
+}
+async function history(url,db,device) {
+  let from=url.searchParams.get("from")||"1970-01-01",to=url.searchParams.get("to")||"9999-12-31";
+  const cursor=url.searchParams.get("after")||"0001-01-01";
+  if(![from,to,cursor].every(dateOK)||from>to)return json({error:"Invalid dates"},400);
+  const {results}=await db.prepare("SELECT driving_date,total_distance_km,net_energy_kwh,estimated_energy_cost_thb,charging_cost_thb,"
+    +"energy_regenerated_kwh,driving_duration_seconds,trip_count,battery_start_percent,battery_end_percent,revision,updated_at "
+    +"FROM daily_driving WHERE device_id=? AND driving_date BETWEEN ? AND ? AND driving_date>? ORDER BY driving_date LIMIT 367")
+    .bind(device,from,to,cursor).all();
+  const days=results.slice(0,366);
+  return json({days,next:results.length>366?days.at(-1).driving_date:null});
+}
+async function route(request,env) {
+  const url=new URL(request.url),path=url.pathname,method=request.method;
+  if(path==="/"&&method==="GET") return new Response(dashboard,{headers:{...baseHeaders,"Content-Type":"text/html; charset=utf-8",
+    "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}});
+  if(path==="/dashboard.js"&&method==="GET")return new Response(dashboardScript,{headers:{...baseHeaders,"Content-Type":"text/javascript; charset=utf-8"}});
+  if(path==="/health"&&method==="GET")return json({service:"nat-maps-cloud-api",version:"4.1"});
+  if(!["/v1/day","/v1/history","/v1/stations","/v1/backup"].includes(path))return json({error:"Not found"},404);
+  const origin=request.headers.get("Origin");
+  if(origin && origin!==url.origin)return json({error:"Origin denied"},403);
+  const bearer=/^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(request.headers.get("Authorization")||"");
+  if(!bearer)return json({error:"Unauthorized"},401);
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(bearer[1]));
+  const hex=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+  const auth=await env.DB.prepare("SELECT device_id,scope FROM device_credentials WHERE token_hash=? AND revoked=0").bind(hex).first();
+  if(!auth)return json({error:"Unauthorized"},401);
+  if(path==="/v1/history"&&method==="GET")return history(url,env.DB,auth.device_id);
+  if(auth.scope!=="sync")return json({error:"Forbidden"},403);
+  if(path==="/v1/backup"&&method==="GET"){
+    const after=url.searchParams.get("after")||"0001-01-01";
+    if(!dateOK(after))return json({error:"Invalid date"},400);
+    const {results}=await env.DB.prepare("SELECT driving_date,snapshot FROM daily_driving WHERE device_id=? AND driving_date>? AND snapshot IS NOT NULL ORDER BY driving_date LIMIT 101").bind(auth.device_id,after).all();
+    const page=results.slice(0,100);
+    return json({days:page.map(r=>JSON.parse(r.snapshot)),next:results.length>100?page.at(-1).driving_date:null});
+  }
+  if(path==="/v1/day"&&method==="PUT")return save(request,env.DB,auth.device_id);
+  if(path==="/v1/stations"&&method==="GET"){
+    if(!env.UPSTREAM_API_KEY||!env.SUPABASE_PUBLISHABLE_KEY)return json({error:"Provider not configured"},503);
+    return fetchRegionalStations(url,env,json);
+  }
+  return json({error:"Method not allowed"},405);
+}
+export default {async fetch(request,env){try{return await route(request,env);}catch{return json({error:"Service unavailable"},503);}}};

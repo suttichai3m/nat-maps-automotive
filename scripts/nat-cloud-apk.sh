@@ -11,7 +11,11 @@ trap 'rm -rf "$work"' EXIT
 export MORPHE_DATA_DIR="$work/morphe-data"
 mkdir -p "$MORPHE_DATA_DIR" "$work/out"
 shopt -s nullglob
-bundles=(patches/build/libs/*.mpp)
+bundles=()
+for candidate in patches/build/libs/*.mpp; do
+  case "$candidate" in *-sources.mpp|*-javadoc.mpp) continue ;; esac
+  bundles+=("$candidate")
+done
 [[ ${#bundles[@]} == 1 ]] || { echo "Expected exactly one MPP"; exit 1; }
 bundle="$(realpath "${bundles[0]}")"
 curl --fail --silent --show-error --location --retry 3 --proto '=https' --tlsv1.2 'https://github.com/MorpheApp/morphe-desktop/releases/download/v2.4.0/morphe-desktop-2.4.0-all.jar' -o "$work/morphe.jar"

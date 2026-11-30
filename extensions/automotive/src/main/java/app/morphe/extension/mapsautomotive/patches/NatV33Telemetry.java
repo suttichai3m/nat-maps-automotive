@@ -44,6 +44,12 @@ final class NatV33Telemetry {
  static void tariff(Context c,double v){if(NatDailyMath.validRate(v))prefs(c).edit().putFloat("tariff",(float)v).apply();}
  // Worker thread only. Distance spans same-day restarts; unobserved energy is never fabricated.
  static void sample(Context c,BydEnergyReader.Sample s){
+  try {
+   NatHistoryStore.get(c).observe(s,tariff(c));
+   NatCloudSync.schedule(c);
+  } catch (RuntimeException failure) {
+   ReportLog.i("NatHistory","History checkpoint unavailable: "+failure.getClass().getSimpleName());
+  }
   try{NatV36Daily.observe(c,s);}catch(RuntimeException ignored){}
   try{NatDriverWork.sample(c,s);}catch(RuntimeException ignored){}
   try{NatEvLearning.observe(c,s);}catch(RuntimeException ignored){}
