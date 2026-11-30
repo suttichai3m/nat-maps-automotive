@@ -1,8 +1,8 @@
-name: NAT V4.0 integrated build
+name: NAT Automotive integrated build
 on:
   workflow_dispatch:
   push:
-    branches: [map-original]
+    branches: [map-original, nat-v4.1-ev-cloud-intelligence]
 permissions:
   contents: read
   packages: read
@@ -65,6 +65,6 @@ jobs:
           bash gradlew --no-daemon buildAndroid
       - uses: actions/upload-artifact@v4
         with:
-          name: NAT-V4.0-integrated-mpp
+          name: NAT-integrated-mpp
           path: patches/build/libs/*.mpp
           if-no-files-found: error

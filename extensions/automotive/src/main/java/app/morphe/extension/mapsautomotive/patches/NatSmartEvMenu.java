@@ -87,6 +87,7 @@ final class NatSmartEvMenu {
   line("เลือกฟังก์ชัน • รายละเอียดควรเปิดดูเมื่อจอดรถ");
   action("Grab / Bolt / Private • Driver Mode",()->closeThen(()->NatDriverWork.show(a)));
   action("Favorite Apps Manager",()->closeThen(()->NatV36Shortcuts.favoriteApps(a)));
+  action("Daily History • ปฏิทินการขับขี่",()->closeThen(()->NatHistoryScreen.show(a)));
   action("Monthly EV Intelligence",()->closeThen(()->NatMonthlyEv.show(a)));
   action("Smart Resume / Driving Mode",()->closeThen(()->NatSplitScreen.personalize(a)));
   action("★  Favorite Destinations • สถานที่โปรด",()->closeThen(()->NatFavorites.show(a)));
@@ -141,6 +142,7 @@ final class NatSmartEvMenu {
   if(valid&&route.charges==0&&route.google<reserve)line("คำแนะนำ: ตรวจสอบสถานีบน Native Maps ก่อนออกเดินทาง และเผื่อระยะสำรอง");
   line(NatMinimalEv.layerStatus(a));
   action("EV Charging Full Map • Native layer",()->closeThen(()->NatMinimalEv.splitAction(a,0)));
+  action("Mfinity • สถานีใกล้รถ",()->closeThen(()->NatNearbyStations.show(a)));
   action("Nearby Charging • ค้นหาสถานีใน Maps",()->closeThen(()->NatMinimalEv.nearby(a)));
   action("ค้นหาสถานีชาร์จ (Maps) • ทางเลือกเดิม",()->closeThen(()->NatMinimalEv.splitAction(a,5)));
   action("แผนการชาร์จเดิม",()->closeThen(()->NatMinimalEv.splitAction(a,2)));
