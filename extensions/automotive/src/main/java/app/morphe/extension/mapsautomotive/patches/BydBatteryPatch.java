@@ -340,7 +340,7 @@ public final class BydBatteryPatch {
         return new JSONObject().put("source",source==null?"unknown":source instanceof TsEnergyReader?"TS car adapter":"BYD SDK")
                 .put("status",status).put("sample_age_ms",age<0?JSONObject.NULL:age)
                 .put("forecast",NatPrediction.freshSnapshot()==null?"unavailable / stale":"fresh (route UI not checked)")
-                .put("drive_power",NatDrivePower.diagnostics()).put("tpms",NatVehicleExtras.tyreDiagnostics()).put("standard_car_read",NatFieldTelemetry.status());
+                .put("drive_power",NatDrivePower.diagnostics()).put("tpms",NatVehicleExtras.tyreDiagnostics()).put("tpms_raw",NatVehicleExtras.rawSnapshot()).put("standard_car_read",NatFieldTelemetry.status()).put("signal_recorder",NatSignalRecorder.state());
     }
 
     /** The dashboard percentage of the model Maps can read now, NaN while there is none (before a reading, or withdrawn). */
@@ -493,12 +493,13 @@ public final class BydBatteryPatch {
     private static void pollNatFast(){
         if(!active)return;
         try{
-            if(NatV33Telemetry.wanted(SystemClock.elapsedRealtime())&&reader instanceof BydEnergyReader){
+            if((NatV33Telemetry.wanted(SystemClock.elapsedRealtime())||NatSignalRecorder.running())&&reader instanceof BydEnergyReader){
                 NatV33Telemetry.fast(((BydEnergyReader)reader).readFast());
                 NatFieldTelemetry.request(context);
                 NatVehicleExtras.poll(context);
             }
         }catch(Throwable ignored){NatV33Telemetry.fast(null);}
+        try{NatSignalRecorder.capture(context);}catch(RuntimeException ignored){}
         if(worker!=null)worker.postDelayed(BydBatteryPatch::pollNatFast,500);
     }
 

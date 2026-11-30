@@ -17,6 +17,10 @@ final class NatVehicleExtras {
  private static final String CAL="nat_tpms_calibration";
  private static Method optional(Class<?> t,String name){try{return t.getMethod(name,int.class);}catch(NoSuchMethodException e){return null;}}
  private static volatile String tyreDiag="TPMS: waiting for sample";
+ private static volatile String rawWheels="{}";
+ private static Object rawNumber(int v){return v==Integer.MIN_VALUE?org.json.JSONObject.NULL:v;}
+ private static void put(org.json.JSONObject o,String k,Object v){try{o.put(k,v);}catch(org.json.JSONException ignored){}}
+ static org.json.JSONObject rawSnapshot(){try{org.json.JSONObject o=new org.json.JSONObject(rawWheels);long t=o.optLong("elapsed_ms",-1),now=SystemClock.elapsedRealtime();o.put("read_age_ms",t>=0&&now>=t?now-t:org.json.JSONObject.NULL);return o;}catch(org.json.JSONException e){return new org.json.JSONObject();}}
  static String tyreDiagnostics(){return tyreDiag+"\n"+NatFieldTelemetry.status();}
  static void configure(android.app.Activity a){
   android.content.SharedPreferences p=a.getSharedPreferences(CAL,0);int n=p.getInt("pressure_mode",0);if(n<0||n>2)n=0;
@@ -61,21 +65,25 @@ final class NatVehicleExtras {
   }catch(Throwable e){tyre=null;tyreDiag="TPMS init: "+e.getClass().getSimpleName()+(e.getCause()==null?"":" / "+e.getCause().getClass().getSimpleName());ReportLog.i("NatVehicleExtras",tyreDiag);}}
   if(tyreAt<0||now-tyreAt>=10000){
    tyreAt=now;String[] v={"—","—","—","—"};
+   org.json.JSONObject record=new org.json.JSONObject();org.json.JSONArray wheelRows=new org.json.JSONArray();put(record,"elapsed_ms",now);put(record,"permission",c.checkSelfPermission("android.permission.BYDAUTO_TYRE_GET"));put(record,"wheels",wheelRows);put(record,"sdk_connected",tyre!=null);
    if(tyre!=null){
     StringBuilder info=new StringBuilder("TPMS • raw diagnostic (not confirmed PSI)\nImplementation: "+tyre.getClass().getName());
-    diagnosticGet(info,"system",systemState,tyre);
+    put(record,"implementation",tyre.getClass().getName());put(record,"system_raw",rawNumber(diagnosticGet(info,"system",systemState,tyre)));
     String[] labels={"FL","FR","RL","RR"};
     int selected=c.getSharedPreferences(CAL,0).getInt("pressure_mode",0);
     info.append("\nPermission TYRE_GET: ").append(c.checkSelfPermission("android.permission.BYDAUTO_TYRE_GET")).append(" • 0=granted");
     for(int i=0;i<4;i++){
-     if(zones[i]==Integer.MIN_VALUE){info.append("\n").append(labels[i]).append(" zone constant missing");continue;}
+     org.json.JSONObject w=new org.json.JSONObject();wheelRows.put(w);put(w,"wheel",labels[i]);put(w,"area",rawNumber(zones[i]));put(w,"normal_signal_code",rawNumber(normal));
+     if(zones[i]==Integer.MIN_VALUE){info.append("\n").append(labels[i]).append(" zone constant missing");put(w,"status","AREA_UNAVAILABLE");continue;}
      info.append("\n").append(labels[i]).append(" area=").append(zones[i]);
      int st=diagnosticGet(info,"signal",signal,tyre,zones[i]),kpa=diagnosticGet(info,"kPa",pressure,tyre,zones[i]),typed=diagnosticGet(info,"ByType",pressureByType,tyre,zones[i]);
-     diagnosticGet(info,"tempRaw",tyreTemperature,tyre,zones[i]);
-     boolean normalSignal=normal!=Integer.MIN_VALUE&&st==normal;
+     int tempRaw=diagnosticGet(info,"tempRaw",tyreTemperature,tyre,zones[i]);put(w,"signal_raw",rawNumber(st));put(w,"pressure_kpa_raw",rawNumber(kpa));put(w,"pressure_by_type_raw",rawNumber(typed));put(w,"temperature_raw",rawNumber(tempRaw));put(w,"temperature_unit","unverified");put(w,"pressure_mode",selected);
+     boolean normalSignal=NatSignalRules.normalSignal(st,normal);
      boolean noSignalApi=signal==null&&selected==0;
+     double candidate=NatEvPlanRules.pressure(selected,kpa,typed);
+     put(w,"status",NatSignalRules.tireStatus(zones[i],st,normal,signal!=null,candidate));put(w,"pressure_candidate_psi",Double.isFinite(candidate)?candidate:org.json.JSONObject.NULL);
      if(normalSignal||noSignalApi){
-      double psi=NatEvPlanRules.pressure(selected,kpa,typed);
+      double psi=candidate;
       if(Double.isFinite(psi))v[i]=String.format(Locale.US,noSignalApi?"~%.1f":"%.1f",psi);
      }
     }
@@ -83,7 +91,7 @@ final class NatVehicleExtras {
     info.append("\nNormal signal code: ").append(normal).append("\nรถจอดอาจพัก TPMS • ตรวจเทียบกับหน้าปัด");
     tyreDiag=info.toString();
    }
-   front=v[0]+" / "+v[1];rear=v[2]+" / "+v[3];
+   front=v[0]+" / "+v[1];rear=v[2]+" / "+v[3];put(record,"detail",tyreDiag);rawWheels=record.toString();
   }
   String[] wheels=NatFieldTelemetry.merge(front,rear,NatFieldTelemetry.tires());
   cached=new Values(now,d,p,wheels[0]+" / "+wheels[1],wheels[2]+" / "+wheels[3]);

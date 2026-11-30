@@ -46,11 +46,11 @@ final class NatDrivePower {
    reading=null;status="SDK unavailable: "+BydEnergyReader.describe(e);device=null;getter=null;nextTry=SystemClock.elapsedRealtime()+3000;
   }
  }
- static Reading fresh(){Reading r=reading;return r!=null&&BydBatteryPatch.isActive()&&NatDrivePowerRules.fresh(SystemClock.elapsedRealtime(),r.at)?r:null;}
+ static Reading fresh(){Reading r=reading;return r!=null&&BydBatteryPatch.isActive()&&NatDrivePowerRules.fresh(SystemClock.elapsedRealtime(),r.at)&&NatDrivePowerRules.valid(r.kw)?r:null;}
  private static Object number(double v){return Double.isFinite(v)?v:JSONObject.NULL;}
  static JSONObject diagnostics() throws org.json.JSONException {
   Reading r=fresh();long now=SystemClock.elapsedRealtime(),at=rawAt;
-  return new JSONObject().put("source",SOURCE).put("sdk_return_type",returnType).put("implementation",implementation).put("stage",stage).put("permission_check",permission).put("attempts",attempts).put("status",status).put("fresh",r!=null)
+  return new JSONObject().put("source",SOURCE).put("sdk_return_type",returnType).put("implementation",implementation).put("stage",stage).put("permission_check",permission).put("attempts",attempts).put("status",status).put("validation",NatSignalRules.powerStatus(lastRaw,now,at,r!=null)).put("fresh",r!=null)
    .put("last_raw_kw",number(lastRaw)).put("raw_age_ms",at>=0&&now>=at?now-at:JSONObject.NULL)
    .put("sample_count",samples).put("unchanged_ms",lastChangeAt>=0&&now>=lastChangeAt?now-lastChangeAt:JSONObject.NULL)
    .put("live_kw",number(r==null?Double.NaN:r.kw)).put("sample_speed_kmh",number(r==null?Double.NaN:r.speed))

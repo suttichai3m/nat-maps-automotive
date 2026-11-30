@@ -95,6 +95,7 @@ final class NatSmartEvMenu {
   action("◷  Driving Timeline Pro",()->closeThen(()->NatTripTimeline.show(a)));
   action("▥  Energy Intelligence",this::energy);
   action("＋  Vehicle Health Center",this::health);
+  action("Vehicle Signal Monitor • บันทึกค่าดิบ",()->closeThen(()->NatSignalRecorder.show(a)));
   action("❄  Snow AI",()->closeThen(()->NatV36Shortcuts.snow(a)));
   action("OverDrive",()->closeThen(()->NatV36Shortcuts.control(a)));
   action("ตั้งค่าปุ่ม OverDrive",()->closeThen(()->NatV36Shortcuts.configureOverDrive(a)));

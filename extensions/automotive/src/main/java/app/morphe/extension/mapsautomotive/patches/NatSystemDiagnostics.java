@@ -140,6 +140,7 @@ final class NatSystemDiagnostics {
             pause=button(actions,"Pause",()->{if(running)stop();else start();});
             button(actions,"Copy Diagnostic JSON",()->{try{android.content.ClipboardManager c=host.getSystemService(android.content.ClipboardManager.class);if(c==null)throw new IllegalStateException();c.setPrimaryClip(android.content.ClipData.newPlainText("NAT diagnostic",report().toString(2)));Toast.makeText(host,"Copied",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(host,"Copy failed",Toast.LENGTH_SHORT).show();}});
             button(actions,"Export Diagnostic TXT + JSON",this::export);
+            button(actions,"Vehicle Signal Monitor • บันทึกค่าดิบ",()->{dialog.dismiss();MAIN.postDelayed(()->NatSignalRecorder.show(host),200);});
             ScrollView scroll=new ScrollView(host);scroll.setFillViewport(true);scroll.addView(body);
             dialog=new AlertDialog.Builder(host,dark?android.R.style.Theme_DeviceDefault_Dialog_Alert:android.R.style.Theme_DeviceDefault_Light_Dialog_Alert).setTitle("NAT V2.0.4 • System Diagnostics").setView(scroll).setPositiveButton("Close",null).create();
             dialog.setOnDismissListener(d->{closed=true;stop();if(current.get()==this)current.clear();});
