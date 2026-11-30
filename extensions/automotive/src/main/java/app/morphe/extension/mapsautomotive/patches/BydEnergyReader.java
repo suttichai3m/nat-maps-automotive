@@ -63,7 +63,7 @@ final class BydEnergyReader implements BydBatterySource {
     private Method totalConsumptionGetter;
     private Method recentConsumptionGetter;
     private Method consumptionUnitGetter;
-    private Method speedGetter;
+    private Method speedGetter,rangeGetter;
     private Method speedUnitGetter;
     private Method mileageUnitGetter;
     private boolean optionalInitAttempted;
@@ -137,6 +137,7 @@ final class BydEnergyReader implements BydBatterySource {
         if(optionalUnit(speedUnitGetter,instrument)==METRIC_UNIT&&optionalUnit(mileageUnitGetter,instrument)==METRIC_UNIT)
             speed=optionalNumber(speedGetter,statistic);
         if(appContext!=null)drivePower.poll(appContext,speed);
+        NatFieldTelemetry.range(optionalUnit(mileageUnitGetter,instrument)==METRIC_UNIT?optionalNumber(rangeGetter,statistic):Double.NaN);
         return new NatV33Telemetry.Fast(now,soc>=0&&soc<=100?soc:Double.NaN,speed>=0&&speed<=250?speed:Double.NaN);
     }
 
@@ -148,6 +149,7 @@ final class BydEnergyReader implements BydBatterySource {
         recentConsumptionGetter = optionalMethod(statisticClass, "getLastElecConPHMValue");
         consumptionUnitGetter = optionalMethod(statisticClass, "getTotalElecConPhmUnit");
         speedGetter = optionalMethod(statisticClass, "getSpeedSignalVDisValue");
+        rangeGetter = optionalMethod(statisticClass, "getElecDrivingRangeValue");
         try {
             Class<?> type = Class.forName("android.hardware.bydauto.instrument.BYDAutoInstrumentDevice");
             instrument = type.getMethod("getInstance", Context.class).invoke(null,

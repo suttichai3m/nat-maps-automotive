@@ -15,26 +15,29 @@ final class NatDrivePower {
  private static volatile String status="waiting for dashboard";
  private static volatile double lastRaw=Double.NaN,peakPower=Double.NaN,peakRegen=Double.NaN;
  private static volatile long rawAt=-1,lastChangeAt=-1;private static volatile long samples;
- private static volatile String returnType="unknown";
+ private static volatile String returnType="unknown",permission="unknown",implementation="unknown",stage="not started";
+ private static volatile long attempts;
  private Object device;private Method getter;private long nextTry;
  void poll(Context context,double speed){
   long now=SystemClock.elapsedRealtime();
   if(now<nextTry)return;
+  attempts++;permission=String.valueOf(context.checkSelfPermission("android.permission.BYDAUTO_ENGINE_GET"));
   try{
    if(device==null){
+    stage="resolve class / getter";
     Class<?> c=Class.forName("android.hardware.bydauto.engine.BYDAutoEngineDevice");
     Method m=c.getMethod("getEnginePower");
     returnType=m.getReturnType().getName();
-    Object d=c.getMethod("getInstance",Context.class).invoke(null,context.getApplicationContext());
+    stage="getInstance";Object d=c.getMethod("getInstance",Context.class).invoke(null,context.getApplicationContext());
     if(d==null)throw new IllegalStateException("SDK returned null");
-    device=d;getter=m;
+    device=d;getter=m;implementation=d.getClass().getName();
    }
-   Object value=BydEnergyReader.invoke(getter,device);
+   stage="getEnginePower";Object value=BydEnergyReader.invoke(getter,device);
    long at=SystemClock.elapsedRealtime();
    double raw=value instanceof Number?((Number)value).doubleValue():Double.NaN;
    if(Double.compare(raw,lastRaw)!=0)lastChangeAt=at;lastRaw=raw;rawAt=at;samples++;
    if(!NatDrivePowerRules.valid(raw)){reading=null;status="invalid SDK power";return;}
-   reading=new Reading(at,raw,speed);status="SDK read OK (cluster comparison pending)";
+   reading=new Reading(at,raw,speed);stage="read complete";status="SDK read OK (cluster comparison pending)";
    if(NatDrivePowerRules.moving(speed)){
     if(raw>0)peakPower=Double.isFinite(peakPower)?Math.max(peakPower,raw):raw;
     if(raw<0)peakRegen=Double.isFinite(peakRegen)?Math.min(peakRegen,raw):raw;
@@ -47,7 +50,7 @@ final class NatDrivePower {
  private static Object number(double v){return Double.isFinite(v)?v:JSONObject.NULL;}
  static JSONObject diagnostics() throws org.json.JSONException {
   Reading r=fresh();long now=SystemClock.elapsedRealtime(),at=rawAt;
-  return new JSONObject().put("source",SOURCE).put("sdk_return_type",returnType).put("status",status).put("fresh",r!=null)
+  return new JSONObject().put("source",SOURCE).put("sdk_return_type",returnType).put("implementation",implementation).put("stage",stage).put("permission_check",permission).put("attempts",attempts).put("status",status).put("fresh",r!=null)
    .put("last_raw_kw",number(lastRaw)).put("raw_age_ms",at>=0&&now>=at?now-at:JSONObject.NULL)
    .put("sample_count",samples).put("unchanged_ms",lastChangeAt>=0&&now>=lastChangeAt?now-lastChangeAt:JSONObject.NULL)
    .put("live_kw",number(r==null?Double.NaN:r.kw)).put("sample_speed_kmh",number(r==null?Double.NaN:r.speed))

@@ -17,7 +17,7 @@ final class NatVehicleExtras {
  private static final String CAL="nat_tpms_calibration";
  private static Method optional(Class<?> t,String name){try{return t.getMethod(name,int.class);}catch(NoSuchMethodException e){return null;}}
  private static volatile String tyreDiag="TPMS: waiting for sample";
- static String tyreDiagnostics(){return tyreDiag;}
+ static String tyreDiagnostics(){return tyreDiag+"\n"+NatFieldTelemetry.status();}
  static void configure(android.app.Activity a){
   android.content.SharedPreferences p=a.getSharedPreferences(CAL,0);int n=p.getInt("pressure_mode",0);if(n<0||n>2)n=0;
   new android.app.AlertDialog.Builder(a).setTitle("TPMS • เลือกหน่วยหลังเทียบ 4 ล้อกับ OverDrive ขณะจอดเท่านั้น").setSingleChoiceItems(new String[]{"มาตรฐาน kPa (เดิม)","ByType / 10 = PSI (ยืนยันแล้ว)","ByType = kPa (ยืนยันแล้ว)"},n,(d,w)->{p.edit().putInt("pressure_mode",w).apply();d.dismiss();}).setNegativeButton("ปิด",null).show();
@@ -28,6 +28,13 @@ final class NatVehicleExtras {
  static Values read(){Values v=cached;return BydBatteryPatch.isActive()&&v!=null&&NatSplitMath.fresh(SystemClock.elapsedRealtime(),v.at,3500)?v:null;}
  private static String raw(int x){return x==Integer.MIN_VALUE?"unavailable":Integer.toString(x);}
  private static int get(Method m,Object target,Object...args){try{Object v=m.invoke(target,args);return v instanceof Number?((Number)v).intValue():Integer.MIN_VALUE;}catch(Throwable e){return Integer.MIN_VALUE;}}
+ private static int diagnosticGet(StringBuilder b,String name,Method m,Object target,Object...args){
+  if(m==null){b.append(" ").append(name).append("=method missing");return Integer.MIN_VALUE;}
+  try{Object v=BydEnergyReader.invoke(m,target,args);if(!(v instanceof Number)){b.append(" ").append(name).append("=non-numeric");return Integer.MIN_VALUE;}
+   double n=((Number)v).doubleValue();b.append(" ").append(name).append("=").append(n);
+   return Double.isFinite(n)&&n==Math.rint(n)&&n>Integer.MIN_VALUE&&n<=Integer.MAX_VALUE?(int)n:Integer.MIN_VALUE;
+  }catch(Throwable e){b.append(" ").append(name).append("=").append(BydEnergyReader.describe(e));return Integer.MIN_VALUE;}
+ }
  private static Object device(Class<?> type,Context c)throws Exception{return type.getMethod("getInstance",Context.class).invoke(null,c.getApplicationContext());}
  private static int constant(Class<?> type,String name)throws Exception{return type.getField(name).getInt(null);}
  static void poll(Context c){
@@ -55,15 +62,16 @@ final class NatVehicleExtras {
   if(tyreAt<0||now-tyreAt>=10000){
    tyreAt=now;String[] v={"—","—","—","—"};
    if(tyre!=null){
-    StringBuilder info=new StringBuilder("TPMS • raw diagnostic (not confirmed PSI)");
-    if(systemState!=null)info.append("\nSystem state: ").append(raw(get(systemState,tyre)));
+    StringBuilder info=new StringBuilder("TPMS • raw diagnostic (not confirmed PSI)\nImplementation: "+tyre.getClass().getName());
+    diagnosticGet(info,"system",systemState,tyre);
     String[] labels={"FL","FR","RL","RR"};
     int selected=c.getSharedPreferences(CAL,0).getInt("pressure_mode",0);
     info.append("\nPermission TYRE_GET: ").append(c.checkSelfPermission("android.permission.BYDAUTO_TYRE_GET")).append(" • 0=granted");
     for(int i=0;i<4;i++){
      if(zones[i]==Integer.MIN_VALUE){info.append("\n").append(labels[i]).append(" zone constant missing");continue;}
-     int st=get(signal,tyre,zones[i]),kpa=get(pressure,tyre,zones[i]),typed=get(pressureByType,tyre,zones[i]),temperature=get(tyreTemperature,tyre,zones[i]);
-     info.append("\n").append(labels[i]).append(" signal=").append(raw(st)).append(" kPa getter=").append(raw(kpa)).append(" ByType raw=").append(raw(typed)).append(" temp raw=").append(raw(temperature));
+     info.append("\n").append(labels[i]).append(" area=").append(zones[i]);
+     int st=diagnosticGet(info,"signal",signal,tyre,zones[i]),kpa=diagnosticGet(info,"kPa",pressure,tyre,zones[i]),typed=diagnosticGet(info,"ByType",pressureByType,tyre,zones[i]);
+     diagnosticGet(info,"tempRaw",tyreTemperature,tyre,zones[i]);
      boolean normalSignal=normal!=Integer.MIN_VALUE&&st==normal;
      boolean noSignalApi=signal==null&&selected==0;
      if(normalSignal||noSignalApi){
@@ -77,7 +85,8 @@ final class NatVehicleExtras {
    }
    front=v[0]+" / "+v[1];rear=v[2]+" / "+v[3];
   }
-  cached=new Values(now,d,p,front,rear);
+  String[] wheels=NatFieldTelemetry.merge(front,rear,NatFieldTelemetry.tires());
+  cached=new Values(now,d,p,wheels[0]+" / "+wheels[1],wheels[2]+" / "+wheels[3]);
  }
 
 }

@@ -152,6 +152,7 @@ final class NatSmartEvMenu {
  private void energy(){
   heading("Energy Intelligence");
   line(NatDrivePower.summary());
+  line(NatFieldTelemetry.status());
   NatV33Telemetry.Slow avg=NatV33Telemetry.slow();metric("BMS Average • ประมาณ (ไม่ใช่ Live)",num(avg==null?Double.NaN:avg.kw,"kW"));
   NatV33Telemetry.Today t=NatV33Telemetry.today();boolean detail=t!=null&&t.detailPairs>0;
   double price=NatV33Telemetry.tariff(a),net=t==null?Double.NaN:t.kwh;

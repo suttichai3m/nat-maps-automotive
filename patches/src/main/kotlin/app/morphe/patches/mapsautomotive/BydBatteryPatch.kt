@@ -541,7 +541,7 @@ internal fun addNatLauncherQueries(document: Document) {
 internal fun addNatEngineReadPermission(document: Document) {
     val root = document.documentElement
     val application = document.getElementsByTagName("application").item(0)
-    for (name in listOf("android.permission.BYDAUTO_ENGINE_GET", "android.permission.BYDAUTO_TYRE_GET")) {
+    for (name in listOf("android.permission.BYDAUTO_ENGINE_GET", "android.permission.BYDAUTO_TYRE_GET", "android.car.permission.CAR_TIRES", "android.car.permission.CAR_TIRES_3P", "android.car.permission.CAR_ENERGY")) {
         val permissions = document.getElementsByTagName("uses-permission")
         if ((0 until permissions.length).any { (permissions.item(it) as Element).getAttribute("android:name") == name }) continue
         val permission = document.createElement("uses-permission").apply { setAttribute("android:name", name) }

@@ -340,7 +340,7 @@ public final class BydBatteryPatch {
         return new JSONObject().put("source",source==null?"unknown":source instanceof TsEnergyReader?"TS car adapter":"BYD SDK")
                 .put("status",status).put("sample_age_ms",age<0?JSONObject.NULL:age)
                 .put("forecast",NatPrediction.freshSnapshot()==null?"unavailable / stale":"fresh (route UI not checked)")
-                .put("drive_power",NatDrivePower.diagnostics());
+                .put("drive_power",NatDrivePower.diagnostics()).put("tpms",NatVehicleExtras.tyreDiagnostics()).put("standard_car_read",NatFieldTelemetry.status());
     }
 
     /** The dashboard percentage of the model Maps can read now, NaN while there is none (before a reading, or withdrawn). */
@@ -495,6 +495,7 @@ public final class BydBatteryPatch {
         try{
             if(NatV33Telemetry.wanted(SystemClock.elapsedRealtime())&&reader instanceof BydEnergyReader){
                 NatV33Telemetry.fast(((BydEnergyReader)reader).readFast());
+                NatFieldTelemetry.request(context);
                 NatVehicleExtras.poll(context);
             }
         }catch(Throwable ignored){NatV33Telemetry.fast(null);}

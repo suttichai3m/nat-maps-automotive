@@ -57,6 +57,8 @@ final class NatSplitScreen {
   ImageView hero;FrameLayout heroFrame;LinearLayout zoomCard;TextView zoomTitle,zoomValue,zoomHint,zoomSource,zoomLabel;TextView todayDuration,todayRate,todayPerKm;TextView range,odo,acDriver,acPassenger,todayKm,todayEnergy,tariff,todayCost,dayNote,outside,battTemp,soh,tyresFront,tyresRear;LocationManager lm;LocationListener listener;
   WeakReference<View> blocked;int blockedW,blockedH;
   long bearingAt=-1,fixAt=-1,started,lastEvidence=-1,retryAt;
+  long forecastAt=-1,forecastSession=-1;double forecastEnergy=Double.NaN,forecastKm=Double.NaN;int forecastSoc;WeakReference<View> forecastPanel;
+  int heroNormalHeight,heroZoomHeight;
   double bearing=Double.NaN,turn=Double.NaN;
   boolean dark,requested,resumeChecked;String reason="Full Map (default)";
  }
@@ -198,9 +200,9 @@ final class NatSplitScreen {
  private static void zoom(Activity a,State s,TextView label,TextView value){
   if(!active(a)||s.zoomCard==null||!a.hasWindowFocus())return;
   if(s.zoomSource==value){closeZoom(s);return;}
-  s.zoomLabel=label;s.zoomSource=value;s.hero.setVisibility(View.INVISIBLE);s.zoomCard.setVisibility(View.VISIBLE);refreshZoom(s);
+  s.zoomLabel=label;s.zoomSource=value;if(s.heroFrame!=null){ViewGroup.LayoutParams lp=s.heroFrame.getLayoutParams();lp.height=s.heroZoomHeight;s.heroFrame.setLayoutParams(lp);}s.hero.setVisibility(View.INVISIBLE);s.zoomCard.setVisibility(View.VISIBLE);refreshZoom(s);
  }
- private static void closeZoom(State s){s.zoomSource=s.zoomLabel=null;if(s.zoomCard!=null)s.zoomCard.setVisibility(View.GONE);if(s.hero!=null)s.hero.setVisibility(View.VISIBLE);}
+ private static void closeZoom(State s){s.zoomSource=s.zoomLabel=null;if(s.heroFrame!=null){ViewGroup.LayoutParams lp=s.heroFrame.getLayoutParams();if(lp!=null){lp.height=s.heroNormalHeight;s.heroFrame.setLayoutParams(lp);}}if(s.zoomCard!=null)s.zoomCard.setVisibility(View.GONE);if(s.hero!=null)s.hero.setVisibility(View.VISIBLE);}
  private static void refreshZoom(State s){
   if(s.zoomSource==null||s.zoomLabel==null||s.zoomCard==null)return;
   if(!s.zoomSource.isShown()){closeZoom(s);return;}
@@ -224,7 +226,7 @@ final class NatSplitScreen {
   s.hero=new ImageView(a);s.hero.setScaleType(ImageView.ScaleType.FIT_CENTER);
   s.hero.setContentDescription("BYD Seal blue, static studio image");s.hero.setImageBitmap(NatSealHero.bitmap());
   s.hero.setBackground(bg(a,0xff071522,0,8));s.hero.setClipToOutline(true);
-  int heroH=Math.min(dp(a,118),Math.max(dp(a,48),mapH/5));
+  int heroH=Math.min(dp(a,88),Math.max(dp(a,48),mapH/6));s.heroNormalHeight=heroH;s.heroZoomHeight=Math.min(dp(a,150),Math.max(heroH,mapH/4));
   s.heroFrame=new FrameLayout(a);add(panel,s.heroFrame,heroH);s.heroFrame.addView(s.hero,new FrameLayout.LayoutParams(-1,-1));
   s.zoomCard=vertical(a);s.zoomCard.setGravity(Gravity.CENTER);s.zoomCard.setPadding(dp(a,6),dp(a,3),dp(a,6),dp(a,3));s.zoomCard.setBackground(bg(a,card(s),blue(s),10));
   s.zoomTitle=text(a,"",16,fg(s),true);s.zoomTitle.setSingleLine(true);s.zoomTitle.setAutoSizeTextTypeUniformWithConfiguration(11,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);add(s.zoomCard,s.zoomTitle,dp(a,23));
@@ -269,7 +271,7 @@ final class NatSplitScreen {
   s.smartButton=action(a,s,footer,"Smart EV",6,()->NatSmartEvMenu.show(a));
   s.smartButton.setTooltipText("Smart EV • hold: Driver Mode");s.smartButton.setOnLongClickListener(v->{NatDriverWork.show(a);return true;});
   s.evButton=action(a,s,footer,"EV Charging",0,()->NatMinimalEv.splitAction(a,0));
-  s.evButton.setTextColor(green(s));s.evButton.setTooltipText("EV Charging • กดค้างเพื่อค้นหาสถานีใน Maps เมื่อจอด");s.evButton.setOnLongClickListener(v->{NatMinimalEv.nearby(a);return true;});
+  s.evButton.setTextColor(green(s));s.evButton.setTextSize(15);s.evButton.setTooltipText("EV Charging • กดค้างเพื่อค้นหาสถานีใน Maps เมื่อจอด");s.evButton.setOnLongClickListener(v->{NatMinimalEv.nearby(a);return true;});
   action(a,s,footer,"OverDrive",7,()->NatV36Shortcuts.control(a));
   action(a,s,footer,"Favorites",2,()->NatFavorites.show(a));
   action(a,s,footer,"Clean",3,()->NatMinimalEv.splitAction(a,3));
@@ -401,7 +403,9 @@ final class NatSplitScreen {
   }
   NatV33Telemetry.Slow tele=BydBatteryPatch.isActive()?NatV33Telemetry.slow():null;
   updatePower(s);
-  set(s.range,fmt(tele==null?Double.NaN:tele.range,"km"));
+  double sdkRange=NatFieldTelemetry.range();
+  set(s.range,fmt(Double.isFinite(sdkRange)?sdkRange:tele==null?Double.NaN:tele.range,"km"));
+  metricLabel(s.range,Double.isFinite(sdkRange)?"ระยะขับได้ • SDK":"ระยะขับได้ • NAT ประมาณ");
   set(s.odo,tele!=null&&Double.isFinite(tele.odo)?String.format(Locale.US,"%,.1f km",tele.odo):"—");
   NatVehicleExtras.Values extra=NatVehicleExtras.read();
   set(s.acDriver,extra==null?"—":extra.driver);set(s.acPassenger,extra==null?"—":extra.passenger);
@@ -416,7 +420,7 @@ final class NatSplitScreen {
    }
   }catch(Exception ignored){}
   set(s.battTemp,temp);set(s.soh,health);updateDaily(a,s);
-  boolean finalMatch=route!=null&&!route.held&&f!=null&&NatStabilityMath.matches(route.soc,route.km,f.google,f.km);
+  boolean finalMatch=route!=null&&!route.held&&f!=null&&route.session==f.session&&NatStabilityMath.matches(route.soc,route.km,f.google,f.km);
   double energy=finalMatch&&Double.isFinite(f.remainingKwh)&&f.remainingKwh>=0?f.remainingKwh:Double.NaN;
   boolean estimated=false;
   if(!Double.isFinite(energy)&&route!=null&&!route.held&&f!=null&&f.charges==0){
@@ -425,9 +429,16 @@ final class NatSplitScreen {
    energy=NatReadableRules.estimate(f.soc,f.google,f.km,f.capacity,route.soc,route.km,freshSoc);
    estimated=Double.isFinite(energy);
   }
-  set(s.remaining,fmt(energy,"kWh"));set(s.rate,fmt(NatDailyMath.forecastRate(energy,route==null?Double.NaN:route.km),"kWh/100km"));
-  metricLabel(s.remaining,estimated?"พลังงานที่ต้องใช้อีก ≈ kWh":"พลังงานที่ต้องใช้อีก (kWh)");
-  metricLabel(s.rate,estimated?"สิ้นเปลืองคาดการณ์ ≈ kWh/100 km":"สิ้นเปลืองคาดการณ์ (kWh/100 km)");
+  boolean held=false;
+  double energyKm=route==null?Double.NaN:route.km;
+  if(finalMatch&&Double.isFinite(energy)&&!estimated&&route.panel.get()!=null){
+   s.forecastAt=now;s.forecastSession=f.session;s.forecastPanel=new WeakReference<>(route.panel.get());s.forecastEnergy=energy;s.forecastKm=route.km;s.forecastSoc=route.soc;
+  }else if(!Double.isFinite(energy)&&route!=null&&f!=null&&route.session==f.session&&s.forecastPanel!=null&&s.forecastPanel.get()!=null&&s.forecastPanel.get()==route.panel.get()&&NatFieldRules.hold(now,s.forecastAt,f.session,s.forecastSession,route.soc,s.forecastSoc,route.km,s.forecastKm)){
+   energy=s.forecastEnergy;energyKm=s.forecastKm;held=true;
+  }else if(route==null||f==null||f.session!=s.forecastSession||s.forecastPanel==null||s.forecastPanel.get()!=route.panel.get()){s.forecastAt=-1;s.forecastPanel=null;}
+  set(s.remaining,fmt(energy,"kWh"));set(s.rate,fmt(NatDailyMath.forecastRate(energy,energyKm),"kWh/100km"));
+  metricLabel(s.remaining,held?"พลังงาน • ล่าสุด":estimated?"พลังงานที่ต้องใช้อีก ≈":"พลังงานที่ต้องใช้อีก (Maps)");
+  metricLabel(s.rate,held?"สิ้นเปลือง • ล่าสุด":estimated?"สิ้นเปลืองคาดการณ์ ≈":"สิ้นเปลืองคาดการณ์ (Maps)");
   set(s.distance,fmt(route==null?Double.NaN:route.km,"km"));
   String eta=route==null?null:route.eta;set(s.eta,eta==null?"—":eta);
   String gps;
