@@ -22,7 +22,7 @@ test("forwards the existing search contract and preserves the station response",
   const upstream = mock.method(globalThis, "fetch", async (url, options) => {
     assert.equal(url, "https://jjkaogvimzwjinqmgdav.supabase.co/functions/v1/get-web-stations");
     assert.equal(options.method, "POST");
-    assert.equal(options.redirect, "error");
+    assert.equal(options.redirect, "manual");
     assert.equal(options.headers["x-api-key"], env.UPSTREAM_API_KEY);
     assert.equal(options.headers["apikey"], env.SUPABASE_PUBLISHABLE_KEY);
     assert.equal(options.headers["x-app-id"], "app.morphe.android.apps.maps.automotive");

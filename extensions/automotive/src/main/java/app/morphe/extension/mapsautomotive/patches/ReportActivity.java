@@ -102,8 +102,20 @@ public final class ReportActivity extends Activity {
         super.onDestroy();
     }
 
+    private static final int DAILY_HISTORY = 40101;
+
+    @Override
+    public boolean onCreateOptionsMenu(android.view.Menu menu) {
+        menu.add(0, DAILY_HISTORY, 0, "Daily History").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        return true;
+    }
+
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == DAILY_HISTORY) {
+            NatHistoryScreen.show(this);
+            return true;
+        }
         if (item.getItemId() == android.R.id.home) {
             finish();
             return true;

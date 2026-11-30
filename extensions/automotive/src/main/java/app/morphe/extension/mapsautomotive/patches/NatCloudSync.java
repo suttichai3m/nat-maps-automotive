@@ -66,6 +66,45 @@ final class NatCloudSync {
         return new String(cipher.doFinal(Base64.decode(stored.substring(split+1),Base64.DEFAULT)),StandardCharsets.UTF_8);
     }
 
+    static void restore(android.app.Activity activity){
+        if(NatHistoryScreen.moving())return;
+        Context app=activity.getApplicationContext();
+        IO.execute(()->{
+            String message;
+            try{
+                String token=token(app,"sync_token");
+                if(token.isEmpty())throw new IllegalStateException("ต้องใส่รหัสของรถก่อน");
+                NatHistoryStore store=NatHistoryStore.get(app);
+                String after="0001-01-01";int restored=0;
+                while(after!=null){
+                    HttpsURLConnection con=(HttpsURLConnection)new URL(API+"/v1/backup?after="+after).openConnection();
+                    try{
+                        con.setInstanceFollowRedirects(false);con.setConnectTimeout(6000);con.setReadTimeout(8000);
+                        con.setRequestProperty("Authorization","Bearer "+token);
+                        if(con.getResponseCode()!=200)throw new java.io.IOException();
+                        java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+                        try(InputStream in=con.getInputStream()){
+                            byte[] buf=new byte[4096];int count;
+                            while((count=in.read(buf))!=-1){
+                                if(bytes.size()+count>524288)throw new java.io.IOException();
+                                bytes.write(buf,0,count);
+                            }
+                        }
+                        JSONObject result=new JSONObject(bytes.toString("UTF-8"));
+                        org.json.JSONArray days=result.getJSONArray("days");
+                        for(int i=0;i<days.length();i++)if(store.restoreMissing(days.getJSONObject(i)))restored++;
+                        String cursor=result.isNull("next")?null:java.time.LocalDate.parse(result.getString("next")).toString();
+                        if(cursor!=null&&cursor.compareTo(after)<=0)throw new java.io.IOException();
+                        after=cursor;
+                    }finally{con.disconnect();}
+                }
+                message="กู้คืนประวัติ "+restored+" วัน";
+            }catch(Exception e){message="กู้คืนไม่ได้ กรุณาตรวจโทเคนและการเชื่อมต่อ";}
+            final String display=message;
+            activity.runOnUiThread(()->{if(!activity.isDestroyed())android.widget.Toast.makeText(activity,display,android.widget.Toast.LENGTH_LONG).show();});
+        });
+    }
+
     static synchronized void schedule(Context context) {
         Context app=context.getApplicationContext();
         if(running || SystemClock.elapsedRealtime()<next || !prefs(app).contains("sync_token"))return;

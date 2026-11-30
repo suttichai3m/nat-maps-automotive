@@ -52,8 +52,13 @@ final class NatNearbyStations {
         HttpsURLConnection connection=null;
         try{
             String token=NatCloudSync.token(a,"ev_token");
-            if(token.isEmpty())throw new IllegalStateException("กรุณาตั้งค่าโทเคนของ EV Worker");
-            URL url=new URL(WORKER+"?lat="+origin.getLatitude()+"&lon="+origin.getLongitude()+"&radius=50&type="+type);
+            String endpoint=WORKER;
+            if(token.isEmpty()){
+                token=NatCloudSync.token(a,"sync_token");
+                endpoint=NatCloudSync.API+"/v1/stations";
+            }
+            if(token.isEmpty())throw new IllegalStateException("กรุณาตั้งค่าโทเคนรถใน Daily History");
+            URL url=new URL(endpoint+"?lat="+origin.getLatitude()+"&lon="+origin.getLongitude()+"&radius=50&type="+type);
             connection=(HttpsURLConnection)url.openConnection();
             connection.setInstanceFollowRedirects(false);connection.setConnectTimeout(6000);connection.setReadTimeout(10000);
             connection.setRequestProperty("Authorization","Bearer "+token);

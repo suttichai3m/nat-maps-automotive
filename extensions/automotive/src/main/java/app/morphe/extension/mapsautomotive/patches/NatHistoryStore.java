@@ -101,6 +101,18 @@ final class NatHistoryStore extends SQLiteOpenHelper {
             return o;
         }
     }
+    synchronized boolean restoreMissing(JSONObject row) throws Exception {
+        String day=java.time.LocalDate.parse(row.getString("day")).toString();
+        ContentValues values=new ContentValues();
+        values.put("day",day);
+        long revision=row.getLong("revision");
+        values.put("revision",revision);
+        values.put("synced",revision);
+        for(String key:new String[]{"start_odo","end_odo","start_soc","end_soc","km","net","cost","rate"})
+            values.put(key,row.getDouble(key));
+        for(String key:new String[]{"energy_pairs","moving_ms","trips"})values.put(key,row.getLong(key));
+        return getWritableDatabase().insertWithOnConflict("days",null,values,SQLiteDatabase.CONFLICT_IGNORE)!=-1;
+    }
     void acknowledge(String date,long revision) {
         getWritableDatabase().execSQL("UPDATE days SET synced=max(synced,?) WHERE day=? AND revision>=?",
                 new Object[]{revision,date,revision});

@@ -56,6 +56,11 @@ jobs:
         run: bash scripts/test-nat-signal.sh
       - name: EV station Worker tests
         run: node --test services/ev-stations/worker.test.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Private cloud history tests
+        run: node --test services/cloud/worker.test.mjs
       - name: Build patch
         env:
           GITHUB_ACTOR: ${{ github.actor }}

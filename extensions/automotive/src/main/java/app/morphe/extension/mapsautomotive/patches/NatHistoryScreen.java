@@ -25,8 +25,12 @@ final class NatHistoryScreen {
         render(a,text,now);
         calendar.setOnClickListener(v->{if(!moving())new DatePickerDialog(a,(d,y,m,day)->render(a,text,LocalDate.of(y,m+1,day)),
                 now.getYear(),now.getMonthValue()-1,now.getDayOfMonth()).show();});
+        if (!(a instanceof ReportActivity)) {
         Button sync=new Button(a);sync.setText("ตั้งค่าการซิงก์");layout.addView(sync);
         sync.setOnClickListener(v->credentials(a,"sync_token","โทเคนซิงก์ของรถ"));
+        Button restore=new Button(a);restore.setText("กู้คืนวันที่ยังไม่มีจากคลาวด์");layout.addView(restore);
+        restore.setOnClickListener(v->NatCloudSync.restore(a));
+        }
         ScrollView scroll=new ScrollView(a);scroll.addView(layout);
         new AlertDialog.Builder(a).setTitle("Daily History").setView(scroll).setPositiveButton("ปิด",null).show();
     }

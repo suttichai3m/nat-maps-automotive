@@ -110,7 +110,10 @@ final class NatSplitScreen {
  }
  private static void fail(State s,String reason,boolean block,int w,int h){
   if(block&&s.nativeView!=null){s.blocked=new WeakReference<>(s.nativeView);s.blockedW=w;s.blockedH=h;}
-  restore(s);s.requested=false;s.retryAt=0;
+  restore(s);
+  // Reattach after ordinary layout transitions. A verified geometry failure still requires an explicit toggle.
+  s.requested=!block;
+  s.retryAt=block?0:SystemClock.elapsedRealtime()+1800;
   if(!reason.equals(s.reason))ReportLog.i("NatSplitScreen",reason);
   s.reason=reason;
  }
@@ -386,7 +389,8 @@ final class NatSplitScreen {
   Integer current=NatSplitMath.current(fast!=null&&Double.isFinite(fast.soc)?fast.soc:live.soc),nativeSoc=route==null?null:route.soc;
   Integer arrival=NatSplitMath.arrival(match,match?Integer.valueOf(f.google):null,nativeSoc);
   set(s.soc,NatSplitMath.percent(current));set(s.arrival,NatSplitMath.percent(arrival));
-  ((View)s.arrival.getParent()).setVisibility(NatNavigationCard.hasVisibleCard(root)&&(route==null||!route.held)?View.GONE:View.VISIBLE);
+  // The navigation card can be small or transient. The split dashboard owns its own persistent tile.
+  ((View)s.arrival.getParent()).setVisibility(View.VISIBLE);
   set(s.arrivalLabel,route!=null&&route.held?"แบตถึง • ล่าสุด":match?"แบตเมื่อถึงปลายทาง":"แบตเมื่อถึง (Maps)");
   double reserve=a.getSharedPreferences("nat_v34_smart_ev",0).getFloat("reserve",15f);
   if(!Double.isFinite(reserve)||reserve<0||reserve>100)reserve=15;
