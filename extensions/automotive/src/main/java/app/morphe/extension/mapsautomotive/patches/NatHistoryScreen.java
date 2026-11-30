@@ -23,6 +23,11 @@ final class NatHistoryScreen {
         TextView text=new TextView(a);text.setTextSize(20);layout.addView(text);
         Button calendar=new Button(a);calendar.setText("เลือกวันที่");layout.addView(calendar);
         render(a,text,now);
+        Button range=new Button(a);range.setText("ระยะทางจากพลังงานที่วัดได้");layout.addView(range);
+        range.setOnClickListener(v->{if(!moving())new Thread(()->{
+            String result=NatHistoryStore.get(a).measuredRange();
+            a.runOnUiThread(()->{if(!a.isDestroyed()&&!a.isFinishing()&&!moving())new AlertDialog.Builder(a).setTitle("NAT Real Range").setMessage(result).setPositiveButton("ปิด",null).show();});
+        }).start();});
         calendar.setOnClickListener(v->{if(!moving())new DatePickerDialog(a,(d,y,m,day)->render(a,text,LocalDate.of(y,m+1,day)),
                 now.getYear(),now.getMonthValue()-1,now.getDayOfMonth()).show();});
         if (!(a instanceof ReportActivity)) {
