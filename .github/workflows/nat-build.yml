@@ -54,6 +54,8 @@ jobs:
         run: bash scripts/test-nat-field.sh
       - name: Signal validation and recorder bounds tests
         run: bash scripts/test-nat-signal.sh
+      - name: EV station Worker tests
+        run: node --test services/ev-stations/worker.test.mjs
       - name: Build patch
         env:
           GITHUB_ACTOR: ${{ github.actor }}

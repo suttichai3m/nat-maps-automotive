@@ -29,6 +29,9 @@ morphe-data/
 .env
 .env.*
 !.env.example
+.dev.vars
+.dev.vars.*
+.wrangler/
 
 # Tool jars and logs
 morphe-cli-*.jar

@@ -2,14 +2,21 @@ package app.morphe.extension.mapsautomotive.patches;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.ContentValues;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.AtomicFile;
+import android.provider.MediaStore;
 import android.widget.*;
 import org.json.*;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
@@ -22,6 +29,7 @@ final class NatSignalRecorder {
  private static final ArrayList<String> rows=new ArrayList<>();
  private static final int MAX_ROW_CHARS=16000;
  private static long started=-1,wall,last=-1,ended=-1;private static int rejected;
+ private static long persistedStart=-1,persistedEnd=-1;
  private static boolean recording,writing;private static String reason="not started",saved="not saved";
  private static Context app;private static Batch pending;
  private static final class Batch{
@@ -97,10 +105,58 @@ final class NatSignalRecorder {
      for(int i=0;i<b.data.size();i++){if(i>0)stream.write(',');stream.write(b.data.get(i).getBytes(StandardCharsets.UTF_8));}
      stream.write("]}".getBytes(StandardCharsets.UTF_8));atomic.finishWrite(stream);stream=null;
     }catch(Exception e){if(stream!=null)atomic.failWrite(stream);throw e;}
+    synchronized(NatSignalRecorder.class){persistedStart=b.start;persistedEnd=b.end;}
     result="saved "+b.data.size()+" samples: "+target.getAbsolutePath();
    }catch(Exception e){result="checkpoint failed: "+e.getClass().getSimpleName();}
    synchronized(NatSignalRecorder.class){saved=result;}
   }
+ }
+ private static void exportDownloads(Activity host){
+  if(Build.VERSION.SDK_INT<29)return;
+  Context context=host.getApplicationContext();
+  final long expectedStart,expectedEnd;
+  synchronized(NatSignalRecorder.class){
+   finish("user exported");
+   expectedStart=started;
+   expectedEnd=ended;
+  }
+  // The final checkpoint and this copy run in order on the same executor.
+  IO.execute(()->{
+   Uri destination=null;
+   String message;
+   try{
+    synchronized(NatSignalRecorder.class){
+     if(expectedStart>=0&&(persistedStart!=expectedStart||persistedEnd!=expectedEnd))throw new IOException("checkpoint unavailable");
+    }
+    try(InputStream input=new AtomicFile(file(context)).openRead()){
+     ContentValues values=new ContentValues();
+     values.put(MediaStore.MediaColumns.DISPLAY_NAME,"NAT-vehicle-signal-"+System.currentTimeMillis()+".json");
+     values.put(MediaStore.MediaColumns.MIME_TYPE,"application/json");
+     values.put(MediaStore.MediaColumns.RELATIVE_PATH,"Download/NAT Maps");
+     values.put(MediaStore.MediaColumns.IS_PENDING,1);
+     destination=context.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+     if(destination==null)throw new IOException("Downloads unavailable");
+     try(OutputStream output=context.getContentResolver().openOutputStream(destination,"w")){
+      if(output==null)throw new IOException("Downloads stream unavailable");
+      byte[] buffer=new byte[8192];
+      int count;
+      while((count=input.read(buffer))!=-1)output.write(buffer,0,count);
+     }
+     values.clear();
+     values.put(MediaStore.MediaColumns.IS_PENDING,0);
+     if(context.getContentResolver().update(destination,values,null,null)!=1)throw new IOException("Downloads publish failed");
+     message="บันทึก JSON แล้วใน Downloads / NAT Maps";
+    }
+   }catch(Exception error){
+    if(destination!=null){
+     try{context.getContentResolver().delete(destination,null,null);}catch(RuntimeException ignored){}
+    }
+    ReportLog.w("NatSignalRecorder","Downloads export failed",error);
+    message="ส่งออกไม่ได้ • ตรวจว่าเคยบันทึกสำเร็จ และมีพื้นที่ว่างใน Downloads";
+   }
+   final String result=message;
+   MAIN.post(()->Toast.makeText(context,result,Toast.LENGTH_LONG).show());
+  });
  }
  private static TextView label(Activity a,LinearLayout l,String text){TextView t=new TextView(a);t.setText(text);t.setTextSize(15);t.setPadding(8,8,8,8);l.addView(t);return t;}
  private static void button(Activity a,LinearLayout l,String text,Runnable r){Button b=new Button(a);b.setText(text);b.setAllCaps(false);l.addView(b);b.setOnClickListener(v->r.run());}
@@ -115,6 +171,7 @@ final class NatSignalRecorder {
   TextView report=label(a,l,"กำลังตรวจข้อมูล");
   button(a,l,"Start 30 min recording",()->new AlertDialog.Builder(a).setTitle("เริ่มบันทึกและแทนที่ไฟล์ล่าสุด?").setMessage("เก็บข้อมูลในเครื่องเท่านั้น • ส่งออกไฟล์เดิมก่อนหากต้องการเก็บไว้ • ต้องจอดและมีความเร็วสด").setNegativeButton("ยกเลิก",null).setPositiveButton("เริ่ม",(d,w)->{if(!start(a))Toast.makeText(a,"เริ่มไม่ได้ • จอดรถ รอ SDK หรือรอบันทึกก่อนหน้า",Toast.LENGTH_LONG).show();else Toast.makeText(a,"เริ่มบันทึกแล้ว",Toast.LENGTH_SHORT).show();}).show());
   button(a,l,"Stop + Save JSON",()->{finish("user stopped");Toast.makeText(a,"หยุดแล้ว • รอบันทึกไฟล์ ตรวจสถานะ saved",Toast.LENGTH_LONG).show();});
+  if(Build.VERSION.SDK_INT>=29)button(a,l,"Stop + Export JSON to Downloads",()->exportDownloads(a));
   button(a,l,"Copy current diagnostics (ไม่ใช่ไฟล์บันทึกทั้งหมด)",()->{try{android.content.ClipboardManager c=a.getSystemService(android.content.ClipboardManager.class);if(c!=null)c.setPrimaryClip(android.content.ClipData.newPlainText("NAT signal",statusText(a)));}catch(Exception ex){Toast.makeText(a,"Copy unavailable",Toast.LENGTH_SHORT).show();}});
   AlertDialog d=new AlertDialog.Builder(a).setTitle("NAT V4.0 • Vehicle Signal Monitor").setView(sc).setPositiveButton("ปิด (ไม่หยุดบันทึก)",null).create();
   Runnable tick=new Runnable(){public void run(){if(!d.isShowing()||a.isDestroyed()||a.isFinishing())return;if(SafeMode.on(a,SafeMode.BYD_BATTERY))NatV33Telemetry.request();report.setText(statusText(a));MAIN.postDelayed(this,1000);}};
