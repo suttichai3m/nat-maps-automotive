@@ -23,7 +23,7 @@ final class NatHistoryStore extends SQLiteOpenHelper {
     }
 
     private NatHistoryStore(Context context) {
-        super(context, "nat-history.db", null, 1);
+        super(context, "nat-history.db", null, 2);
         setWriteAheadLoggingEnabled(true);
     }
 
@@ -35,10 +35,42 @@ final class NatHistoryStore extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX pending_days ON days(synced,day)");
         db.execSQL("CREATE TABLE trips(id TEXT PRIMARY KEY,day TEXT NOT NULL,start_ms INTEGER NOT NULL,"
                 + "end_ms INTEGER NOT NULL,start_odo REAL NOT NULL,end_odo REAL NOT NULL,km REAL NOT NULL DEFAULT 0)");
+        createSamples(db);
+    }
+
+    private static void createSamples(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE samples(wall INTEGER NOT NULL, elapsed INTEGER NOT NULL, odo INTEGER NOT NULL, soc REAL NOT NULL, battery REAL, speed REAL, trip TEXT, last_move INTEGER, km REAL, net REAL, PRIMARY KEY(wall,elapsed))");
+        db.execSQL("CREATE INDEX samples_trip ON samples(trip,wall)");
     }
 
     @Override public void onUpgrade(SQLiteDatabase db,int from,int to) {
-        throw new IllegalStateException("Unsupported history schema");
+        if(from==1 && to==2)createSamples(db);
+        else throw new IllegalStateException("Unsupported history schema");
+    }
+
+    private void recover(BydEnergyReader.Sample next) {
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT wall,elapsed,odo,soc,battery,speed,trip,last_move FROM samples ORDER BY wall DESC,elapsed DESC LIMIT 1",null)){
+            if(!c.moveToFirst())return;
+            long dt=next.elapsed-c.getLong(1);
+            if(dt<0 || dt>30000 || Math.abs(next.wall-c.getLong(0)-dt)>=2000)return;
+            previous=new BydEnergyReader.Sample();
+            previous.wall=c.getLong(0);previous.elapsed=c.getLong(1);previous.mileage=c.getInt(2);
+            previous.soc=c.getDouble(3);previous.energy=c.isNull(4)?Double.NaN:c.getDouble(4);
+            previous.speedKmh=c.isNull(5)?Double.NaN:c.getDouble(5);session=c.getString(6);lastMovement=c.getLong(7);
+        }
+    }
+
+    String measuredRange() {
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT wall,battery,km,net FROM samples ORDER BY wall DESC,elapsed DESC LIMIT 20000",null)){
+            if(!c.moveToFirst() || Math.abs(System.currentTimeMillis()-c.getLong(0))>30000 || c.isNull(1))return "NO SIGNAL";
+            double battery=c.getDouble(1),km=0,energy=0;
+            do{
+                if(c.isNull(2)||c.isNull(3))continue;
+                km+=c.getDouble(2);energy+=c.getDouble(3);
+            }while(km<30 && c.moveToNext());
+            if(km<10||energy<=0)return "CALCULATING";
+            return String.format(java.util.Locale.US,"%.0f กม. · %.1f kWh/100 กม. · LOW CONFIDENCE",battery*km/energy,100*energy/km);
+        }
     }
 
     static String day(long wall) {
@@ -49,6 +81,7 @@ final class NatHistoryStore extends SQLiteOpenHelper {
         if (s.mileage <= 0 || !Double.isFinite(s.soc) || s.soc < 0 || s.soc > 100
                 || !NatDailyMath.validRate(rate)) return;
         String date = day(s.wall);
+        if(previous==null)recover(s);
         if (previous != null && previous.elapsed == s.elapsed) return;
         long dt = previous == null ? 0 : s.elapsed - previous.elapsed;
         boolean contiguous = previous != null && dt > 0 && dt <= 30000
@@ -66,6 +99,14 @@ final class NatHistoryStore extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
+            ContentValues sample=new ContentValues();
+            sample.put("wall",s.wall);sample.put("elapsed",s.elapsed);sample.put("odo",s.mileage);sample.put("soc",s.soc);
+            if(s.energy>0&&s.energy<150)sample.put("battery",s.energy);
+            if(Double.isFinite(s.speedKmh)&&s.speedKmh>=0&&s.speedKmh<=250)sample.put("speed",s.speedKmh);
+            sample.put("trip",contiguous?current:null);sample.put("last_move",moving?s.elapsed:lastMovement);
+            if(Double.isFinite(energy)){sample.put("km",km);sample.put("net",energy);}
+            if(db.insertWithOnConflict("samples",null,sample,SQLiteDatabase.CONFLICT_IGNORE)<0)return;
+            if(previous==null || !date.equals(day(previous.wall)))db.delete("samples","wall<?",new String[]{Long.toString(s.wall-30L*86400000)});
             db.execSQL("INSERT OR IGNORE INTO days(day,revision,start_odo,start_soc,rate) VALUES(?,0,?,?,?)",
                     new Object[]{date,s.mileage/10.0,s.soc,rate});
             boolean measured = Double.isFinite(energy);
