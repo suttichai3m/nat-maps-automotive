@@ -93,6 +93,27 @@ final class NatThermalMonitor {
             ReportLog.i("NatThermal", historyStatus);
         }
     }
+    static String diagnostics(Context context) {
+        String permission="android.permission.BYDAUTO_STATISTIC_GET";
+        boolean granted=context.checkSelfPermission(permission)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+        StringBuilder out=new StringBuilder("BYD thermal diagnostics · read only\n")
+            .append("Battery method: BYDAutoStatisticDevice.get(int[], Class)\n")
+            .append("Permission ").append(permission).append(": ").append(granted?"GRANTED":"NOT GRANTED by Android").append('\n')
+            .append("Unit: °C · decode raw − 40 · raw 0 and failed reads unavailable\n");
+        try {
+            org.json.JSONObject sample=BydBatteryPatch.natHealthSnapshot();
+            if(sample!=null) {
+                long age=sample.optLong("temp_read_age_s",-1);
+                out.append("Last read: ").append(age>=0?age+" s ago":"N/A").append('\n')
+                    .append("Availability: ").append(NatThermalWarning.dataStatus(age,sample.optJSONObject("temp_c"))).append('\n')
+                    .append("Raw: ").append(sample.opt("temp_raw")).append('\n')
+                    .append("Decoded: ").append(sample.opt("temp_c")).append('\n');
+            }else out.append("Battery reading: N/A\n");
+        } catch(Exception unavailable){out.append("Battery reading: N/A\n");}
+        return out.append("Motor / coolant / inverter / ECU warning: unverified\n")
+            .append("Public declarations found (candidate discovery only):\n").append(candidates).toString();
+    }
+
     static String candidates() { return candidates; }
     static String historyStatus() { return historyStatus; }
     static String today() {

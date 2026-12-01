@@ -23,7 +23,7 @@ final class NatHistoryStore extends SQLiteOpenHelper {
     }
 
     private NatHistoryStore(Context context) {
-        super(context, "nat-history.db", null, 4);
+        super(context, "nat-history.db", null, 5);
         setWriteAheadLoggingEnabled(true);
     }
 
@@ -37,6 +37,7 @@ final class NatHistoryStore extends SQLiteOpenHelper {
                 + "end_ms INTEGER NOT NULL,start_odo REAL NOT NULL,end_odo REAL NOT NULL,km REAL NOT NULL DEFAULT 0)");
         createSamples(db);
         createThermal(db);
+        createCharging(db);
     }
 
     private static void createSamples(SQLiteDatabase db) {
@@ -50,8 +51,36 @@ final class NatHistoryStore extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX IF NOT EXISTS thermal_pending ON thermal_samples(synced,wall)");
     }
 
+    private static void createCharging(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE manual_charging(id TEXT PRIMARY KEY, end_ms INTEGER NOT NULL, snapshot TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0)");
+        db.execSQL("CREATE INDEX manual_charging_pending ON manual_charging(synced,end_ms)");
+    }
+
+    synchronized boolean saveCharging(JSONObject row, boolean synced) throws org.json.JSONException {
+        ContentValues values=new ContentValues();
+        values.put("id",row.getString("id"));
+        values.put("end_ms",row.getLong("end_ms"));
+        values.put("snapshot",row.toString());
+        values.put("synced",synced?1:0);
+        return getWritableDatabase().insertWithOnConflict("manual_charging",null,values,SQLiteDatabase.CONFLICT_IGNORE)>=0;
+    }
+
+    org.json.JSONArray charging(boolean pending) throws org.json.JSONException {
+        org.json.JSONArray result=new org.json.JSONArray();
+        String where=pending?" WHERE synced=0 ORDER BY end_ms,id LIMIT 12":" ORDER BY end_ms DESC,id DESC LIMIT 30";
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT snapshot FROM manual_charging"+where,null)){
+            while(c.moveToNext())result.put(new JSONObject(c.getString(0)));
+        }
+        return result;
+    }
+
+    void acknowledgeCharging(String id) {
+        ContentValues values=new ContentValues();values.put("synced",1);
+        getWritableDatabase().update("manual_charging",values,"id=?",new String[]{id});
+    }
+
     @Override public void onUpgrade(SQLiteDatabase db,int from,int to) {
-        if (from < 1 || from > 3 || to < 2 || to > 4 || from >= to)
+        if (from < 1 || from > 4 || to < 2 || to > 5 || from >= to)
             throw new IllegalStateException("Unsupported history schema");
         if (from < 2) createSamples(db);
         if (from < 3 && to >= 3) createThermal(db);
@@ -59,6 +88,7 @@ final class NatHistoryStore extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE thermal_samples ADD COLUMN synced INTEGER NOT NULL DEFAULT 0");
             db.execSQL("CREATE INDEX IF NOT EXISTS thermal_pending ON thermal_samples(synced,wall)");
         }
+        if (to >= 5) createCharging(db);
     }
 
     // Worker only; append a real sample once. Existing history/sync rows are untouched.

@@ -67,7 +67,7 @@ async function report(url,db){
     daily:"SELECT driving_date,total_distance_km,net_energy_kwh,estimated_energy_cost_thb,charging_cost_thb,driving_duration_seconds,trip_count FROM daily_driving WHERE device_id=? AND driving_date BETWEEN ? AND ? ORDER BY driving_date",
     thermal:"SELECT day,COUNT(*) samples,AVG(average_c) average_c,MIN(lowest_c) lowest_c,MAX(highest_c) highest_c FROM thermal_samples WHERE device_id=? AND day BETWEEN ? AND ? GROUP BY day ORDER BY day",
     trips:"SELECT session_id,start_time,end_time,distance_km,net_energy_kwh,estimated_cost_thb,data_quality FROM driving_sessions WHERE device_id=? AND start_time>=? AND start_time<? ORDER BY start_time LIMIT 1001",
-    charging:"SELECT charging_id,start_time,end_time,station_name,charging_provider,battery_start,battery_end,energy_added_kwh,electricity_price,total_cost_thb,data_source FROM charging_sessions WHERE device_id=? AND start_time>=? AND start_time<? ORDER BY start_time LIMIT 1001",
+    charging:"SELECT charging_id,start_time,end_time,station_name,charging_provider,battery_start,battery_end,energy_added_kwh,electricity_price,total_cost_thb,CASE WHEN data_source='manual_bms_delta' THEN ROUND(energy_added_kwh*electricity_price,2) END AS estimated_cost_thb,data_source FROM charging_sessions WHERE device_id=? AND start_time>=? AND start_time<? ORDER BY start_time LIMIT 1001",
   }[kind];
   if(typeof sql!=="string")return json({error:"Unknown report"},422);
   const sessions=kind==="trips"||kind==="charging";

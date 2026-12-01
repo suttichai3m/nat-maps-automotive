@@ -99,7 +99,8 @@ final class NatCloudSync {
                     }finally{con.disconnect();}
                 }
                 int thermal=restoreThermal(store,token);
-                message="กู้คืนประวัติ "+restored+" วัน · อุณหภูมิ "+thermal+" รายการ";
+                int charging=restoreCharging(store,token);
+                message="กู้คืนประวัติ "+restored+" วัน · อุณหภูมิ "+thermal+" รายการ · ชาร์จ "+charging+" รอบ";
             }catch(Exception e){message="กู้คืนไม่ได้ กรุณาตรวจโทเคนและการเชื่อมต่อ";}
             final String display=message;
             activity.runOnUiThread(()->{if(!activity.isDestroyed())android.widget.Toast.makeText(activity,display,android.widget.Toast.LENGTH_LONG).show();});
@@ -134,6 +135,46 @@ final class NatCloudSync {
                 cursor=next;
             }finally{con.disconnect();}
         }
+    }
+
+    private static JSONObject chargeRequest(String token,String after,JSONObject record) throws Exception {
+        HttpsURLConnection con=(HttpsURLConnection)new URL(API+"/v1/charging"+(after==null?"":"?after="+after)).openConnection();
+        try{
+            con.setInstanceFollowRedirects(false);con.setConnectTimeout(6000);con.setReadTimeout(8000);
+            con.setRequestProperty("Authorization","Bearer "+token);
+            if(record!=null){
+                con.setRequestMethod("PUT");con.setDoOutput(true);con.setRequestProperty("Content-Type","application/json");
+                try(OutputStream out=con.getOutputStream()){out.write(record.toString().getBytes(StandardCharsets.UTF_8));}
+                if(con.getResponseCode()!=204)throw new java.io.IOException("Charging sync HTTP "+con.getResponseCode());
+                return null;
+            }
+            if(con.getResponseCode()!=200)throw new java.io.IOException("Charging backup HTTP "+con.getResponseCode());
+            try(InputStream stream=con.getInputStream()){
+                java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+                byte[] buffer=new byte[4096];int n;
+                while((n=stream.read(buffer))!=-1){
+                    if(out.size()+n>65536)throw new java.io.IOException("Charging backup too large");
+                    out.write(buffer,0,n);
+                }
+                return new JSONObject(out.toString("UTF-8"));
+            }
+        }finally{con.disconnect();}
+    }
+
+    private static int restoreCharging(NatHistoryStore store,String token) throws Exception {
+        String after="";
+        int restored=0;
+        do{
+            JSONObject page=chargeRequest(token,after,null);
+            org.json.JSONArray rows=page.getJSONArray("sessions");
+            if(rows.length()>100)throw new java.io.IOException("Invalid charging page");
+            for(int i=0;i<rows.length();i++)if(store.saveCharging(rows.getJSONObject(i),true))restored++;
+            String cursor=page.isNull("next")?null:page.getString("next");
+            if(cursor!=null&&(!cursor.matches("[a-f0-9-]{36}")||cursor.compareTo(after)<=0))
+                throw new java.io.IOException("Invalid charging cursor");
+            after=cursor;
+        }while(after!=null);
+        return restored;
     }
 
     private static long nextLive;
@@ -246,6 +287,12 @@ final class NatCloudSync {
                         if(code!=204){status="HTTP "+code;return;}
                         db.acknowledge(row.getString("day"),row.getLong("revision"));
                     }finally{con.disconnect();}
+                }
+                org.json.JSONArray charges=db.charging(true);
+                for(int i=0;i<charges.length();i++){
+                    JSONObject row=charges.getJSONObject(i);
+                    chargeRequest(token,null,row);
+                    db.acknowledgeCharging(row.getString("id"));
                 }
                 status="ซิงก์สำเร็จ";success=true;
             }catch(Exception e){status="รอซิงก์ • "+e.getClass().getSimpleName();}

@@ -107,3 +107,15 @@ test("raw thermal backup requires sync scope and preserves sample identity",asyn
   assert.deepEqual(await (await req("/v1/thermal/backup",tokens.onesync)).json(),{samples,next:null});
   assert.deepEqual(await (await req("/v1/thermal/backup?after="+samples[0].sampled_ms,tokens.onesync)).json(),{samples:[],next:null});
 });
+
+test("manual charging retries, conflict detection, isolated backup and estimated cost",async()=>{
+  const {req,tokens,sql}=setup();
+  const row={id:"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",start_ms:Date.parse("2026-11-28T17:00:00Z"),end_ms:Date.parse("2026-11-28T18:00:00Z"),start_soc:50,end_soc:62,energy_kwh:9,rate:7};
+  assert.equal((await req("/v1/charging",tokens.oneview,"PUT",row)).status,403);
+  assert.equal((await req("/v1/charging",tokens.onesync,"PUT",{...row,rate:-1})).status,422);
+  for(let i=0;i<2;i++)assert.equal((await req("/v1/charging",tokens.onesync,"PUT",row)).status,204);
+  assert.equal((await req("/v1/charging",tokens.onesync,"PUT",{...row,energy_kwh:10})).status,409);
+  assert.deepEqual(await (await req("/v1/charging",tokens.onesync)).json(),{sessions:[row],next:null});
+  assert.deepEqual(await (await req("/v1/charging",tokens.twosync)).json(),{sessions:[],next:null});
+  assert.equal(sql.prepare("SELECT total_cost_thb FROM charging_sessions").get().total_cost_thb,null);
+});

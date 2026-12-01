@@ -221,6 +221,16 @@ final class NatSmartEvMenu {
   line(NatThermalMonitor.historyStatus());
   line("Cloud: "+NatCloudSync.thermalStatus(a));
   action("SDK Diagnostics • ชื่อสัญญาณที่พบ",()->new AlertDialog.Builder(a).setTitle("Unverified SDK declarations").setMessage(NatThermalMonitor.candidates()).setPositiveButton("ปิด",null).show());
+  action("ส่งออกรายงาน Thermal SDK",()->{
+   NatReadOnlyVehicle.Values gear=NatReadOnlyVehicle.read();
+   NatV33Telemetry.Fast speed=NatV33Telemetry.fast();
+   if(gear==null||!"P".equals(gear.gear)||speed==null||speed.speed!=0){
+    line("ต้องมีสัญญาณเกียร์ P และความเร็ว 0 ล่าสุด");return;
+   }
+   android.content.Intent share=new android.content.Intent(android.content.Intent.ACTION_SEND)
+       .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT,NatThermalMonitor.diagnostics(a));
+   a.startActivity(android.content.Intent.createChooser(share,"ส่งออกรายงาน Thermal SDK"));
+  });
   action("รีเฟรชข้อมูล",this::thermal);
   action("‹ กลับเมนู",this::home);
  }

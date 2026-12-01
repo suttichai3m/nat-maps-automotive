@@ -393,16 +393,19 @@ final class NatSplitScreen {
   double turn=NatSplitMath.fresh(now,s.bearingAt,3000)&&Double.isFinite(speed)&&speed>=5?s.turn:Double.NaN;
   NatLiveEnergy.Reading live=NatPrediction.liveReading();NatPrediction.Snapshot f=NatPrediction.freshSnapshot();
   NatNavigationCard.RouteRead route=NatNavigationCard.splitRead(root,f);
-  boolean match=route!=null&&f!=null&&(NatStabilityMath.matches(route.soc,route.km,f.google,f.km)||(f.charges>0&&NatStabilityMath.matches(route.soc,route.km,f.next,f.nextKm)));
-  Integer current=NatSplitMath.current(fast!=null&&Double.isFinite(fast.soc)?fast.soc:live.soc),nativeSoc=route==null?null:route.soc;
-  Integer arrival=NatSplitMath.arrival(match,match?Integer.valueOf(f.google):null,nativeSoc);
-  set(s.soc,NatSplitMath.percent(current));set(s.arrival,NatSplitMath.percent(arrival));
-  // The navigation card can be small or transient. The split dashboard owns its own persistent tile.
+  boolean finalKnown=route!=null&&f!=null&&NatStabilityMath.matches(route.soc,route.km,f.google,f.km);
+  boolean stopKnown=route!=null&&f!=null&&f.charges>0&&NatStabilityMath.matches(route.soc,route.km,f.next,f.nextKm);
+  Integer current=NatSplitMath.current(fast!=null&&Double.isFinite(fast.soc)?fast.soc:live.soc);
+  Integer arrival=NatSplitMath.arrival(false,null,route==null?null:route.soc);
+  set(s.soc,NatSplitMath.percent(current));
+  set(s.arrival,arrival==null?"N/A":NatSplitMath.percent(arrival));
   ((View)s.arrival.getParent()).setVisibility(View.VISIBLE);
-  set(s.arrivalLabel,route!=null&&route.held?"แบตถึง • ล่าสุด":match?"แบตเมื่อถึงปลายทาง":"แบตเมื่อถึง (Maps)");
+  String arrivalTitle=stopKnown&&!finalKnown?"แบตเมื่อถึงจุดชาร์จ":finalKnown?"แบตเมื่อถึงปลายทาง":"แบตเมื่อถึง (Maps)";
+  if(route!=null&&route.held)arrivalTitle+=" • ข้อมูลล่าสุด";
+  set(s.arrivalLabel,arrivalTitle);
   double reserve=a.getSharedPreferences("nat_v34_smart_ev",0).getFloat("reserve",15f);
   if(!Double.isFinite(reserve)||reserve<0||reserve>100)reserve=15;
-  if(arrival!=null&&route!=null&&!route.held&&arrival<reserve)set(s.arrivalLabel,arrival<0?"พลังงานไม่พอ":"ต่ำกว่าแบตสำรอง "+Math.round(reserve)+"%");
+
   metricLabel(s.soc,current!=null&&current<reserve?"แบตปัจจุบัน • เหลือน้อย":"แบตเตอรี่ปัจจุบัน");
   batteryStatus(s,s.soc,current,reserve);
   batteryStatus(s,s.arrival,arrival,reserve);

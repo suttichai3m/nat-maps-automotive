@@ -105,13 +105,37 @@ async function thermal(request,url,db,device){
   }
   return new Response(null,{status:204,headers:baseHeaders});
 }
+async function charging(request,url,db,device){
+  if(request.method==="GET"){
+    const after=url.searchParams.get("after")||"";
+    if(after&&!/^[a-f0-9-]{36}$/.test(after))return json({error:"Invalid cursor"},400);
+    const {results}=await db.prepare("SELECT charging_id,snapshot FROM charging_sessions WHERE device_id=? AND charging_id>? AND snapshot IS NOT NULL ORDER BY charging_id LIMIT 101").bind(device,after).all();
+    return json({sessions:results.slice(0,100).map(row=>JSON.parse(row.snapshot)),next:results.length>100?results[99].charging_id:null});
+  }
+  const body=await payload(request);
+  if(body instanceof Response)return body;
+  const r=body.row;
+  const soc=v=>v===null||numeric(v,0,100);
+  if(!r||typeof r.id!=="string"||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(r.id)
+      ||!integer(r.start_ms,0,Date.now()+300000)||!integer(r.end_ms,r.start_ms+1,Date.now()+300000)
+      ||r.end_ms-r.start_ms>7*86400000||!soc(r.start_soc)||!soc(r.end_soc)
+      ||!numeric(r.energy_kwh,0,150)||!numeric(r.rate,0.000001,100))return json({error:"Invalid charging session"},422);
+  const snapshot=JSON.stringify({id:r.id,start_ms:r.start_ms,end_ms:r.end_ms,start_soc:r.start_soc,end_soc:r.end_soc,energy_kwh:r.energy_kwh,rate:r.rate});
+  const [,stored]=await db.batch([
+    db.prepare("INSERT INTO charging_sessions(device_id,charging_id,start_time,end_time,battery_start,battery_end,energy_added_kwh,electricity_price,data_source,snapshot) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(device_id,charging_id) DO NOTHING")
+      .bind(device,r.id,new Date(r.start_ms).toISOString(),new Date(r.end_ms).toISOString(),r.start_soc,r.end_soc,r.energy_kwh,r.rate,"manual_bms_delta",snapshot),
+    db.prepare("SELECT snapshot FROM charging_sessions WHERE device_id=? AND charging_id=?").bind(device,r.id)
+  ]);
+  if(stored.results[0]?.snapshot!==snapshot)return json({error:"Charging session conflict"},409);
+  return new Response(null,{status:204,headers:baseHeaders});
+}
 async function route(request,env) {
   const url=new URL(request.url),path=url.pathname,method=request.method;
   if(path==="/"&&method==="GET") return new Response(dashboard,{headers:{...baseHeaders,"Content-Type":"text/html; charset=utf-8",
     "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}});
   if(path==="/dashboard.js"&&method==="GET")return new Response(dashboardScript,{headers:{...baseHeaders,"Content-Type":"text/javascript; charset=utf-8"}});
   if(path==="/health"&&method==="GET")return json({service:"nat-maps-cloud-api",version:"4.1"});
-  if(!["/v1/day","/v1/history","/v1/stations","/v1/backup","/v1/live","/v1/thermal","/v1/thermal/backup"].includes(path))return json({error:"Not found"},404);
+  if(!["/v1/day","/v1/history","/v1/stations","/v1/backup","/v1/live","/v1/thermal","/v1/thermal/backup","/v1/charging"].includes(path))return json({error:"Not found"},404);
   const origin=request.headers.get("Origin");
   if(origin && origin!==url.origin)return json({error:"Origin denied"},403);
   const bearer=/^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(request.headers.get("Authorization")||"");
@@ -124,6 +148,7 @@ async function route(request,env) {
   if(path==="/v1/live"&&method==="GET")return live(request,env.DB,auth.device_id);
   if(path==="/v1/thermal"&&method==="GET")return thermal(request,url,env.DB,auth.device_id);
   if(auth.scope!=="sync")return json({error:"Forbidden"},403);
+  if(path==="/v1/charging"&&(method==="GET"||method==="PUT"))return charging(request,url,env.DB,auth.device_id);
   if(path==="/v1/thermal/backup"&&method==="GET"){
     const cursor=url.searchParams.get("after")??"-1";
     if(!/^(?:-1|[0-9]{1,15})$/.test(cursor))return json({error:"Invalid cursor"},400);
