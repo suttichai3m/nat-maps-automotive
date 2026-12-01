@@ -233,6 +233,8 @@ final class NatCloudSync {
     static synchronized void syncNow(Context c){
         next=nextLive=nextThermal=0;
         schedule(c);scheduleThermal(c);
+        BydEnergyReader.Sample sample=latestLiveSample;
+        if(sample!=null)offerLive(c,sample);
     }
 
     private static final class ArrivalReading {
@@ -241,6 +243,7 @@ final class NatCloudSync {
         ArrivalReading(Integer percent,long at){this.percent=percent;this.at=at;}
     }
     private static volatile ArrivalReading arrival;
+    private static volatile BydEnergyReader.Sample latestLiveSample;
     static void observeArrival(Integer percent) {
         if(!NatSplitMath.validSoc(percent)){arrival=null;return;}
         arrival=new ArrivalReading(percent,SystemClock.elapsedRealtime());
@@ -251,6 +254,7 @@ final class NatCloudSync {
     private static long liveDelay = 30000;
 
     static synchronized void offerLive(Context c, BydEnergyReader.Sample sample) {
+        latestLiveSample=sample;
         final long now = SystemClock.elapsedRealtime();
         if (sendingLive || now < nextLive || now < sample.elapsed || now-sample.elapsed > 15000
                 || !Double.isFinite(sample.soc) || sample.soc < 0 || sample.soc > 100

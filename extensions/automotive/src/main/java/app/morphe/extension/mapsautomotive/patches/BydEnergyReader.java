@@ -173,6 +173,9 @@ final class BydEnergyReader implements BydBatterySource {
         sample.consumptionUnit = optionalUnit(consumptionUnitGetter, statistic);
         sample.speedUnit = optionalUnit(speedUnitGetter, instrument);
         sample.mileageUnit = optionalUnit(mileageUnitGetter, instrument);
+        // Refresh with the shared slow sample even when the vehicle panel is closed.
+        NatFieldTelemetry.range(sample.mileageUnit == METRIC_UNIT
+                ? optionalNumber(rangeGetter, statistic) : Double.NaN);
         if (sample.consumptionUnit == METRIC_UNIT) {
             sample.totalConsumptionKwhPer100Km = validConsumption(
                     optionalNumber(totalConsumptionGetter, statistic));
