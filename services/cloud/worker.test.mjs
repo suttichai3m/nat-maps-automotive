@@ -70,7 +70,7 @@ test("live samples respect device scope, source time, and out-of-order delivery"
   for(const data of [row,row,{...row,sampled_ms:row.sampled_ms-1,soc:33}]){
     assert.equal((await req("/v1/live",tokens.onesync,"PUT",data)).status,204);
   }
-  assert.deepEqual((await(await req("/v1/live",tokens.oneview)).json()).sample,row);
+  assert.deepEqual((await(await req("/v1/live",tokens.oneview)).json()).sample,{...row,odometer_km:null,nat_release:null,version_code:null});
   assert.equal((await(await req("/v1/live",tokens.twosync)).json()).sample,null);
 });
 
@@ -118,4 +118,11 @@ test("manual charging retries, conflict detection, isolated backup and estimated
   assert.deepEqual(await (await req("/v1/charging",tokens.onesync)).json(),{sessions:[row],next:null});
   assert.deepEqual(await (await req("/v1/charging",tokens.twosync)).json(),{sessions:[],next:null});
   assert.equal(sql.prepare("SELECT total_cost_thb FROM charging_sessions").get().total_cost_thb,null);
+});
+
+test("device identity requires sync scope and never exposes credentials",async()=>{
+  const {req,tokens}=setup();
+  assert.equal((await req("/v1/device")).status,401);
+  assert.equal((await req("/v1/device",tokens.oneview)).status,403);
+  assert.deepEqual(await (await req("/v1/device",tokens.onesync)).json(),{device:{device_id:"one",label:"one"},scope:"sync"});
 });

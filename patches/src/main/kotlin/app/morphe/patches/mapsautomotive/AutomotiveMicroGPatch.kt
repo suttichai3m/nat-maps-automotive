@@ -139,7 +139,8 @@ internal val compatibility = Compatibility(
     formFactor = FormFactor.AUTOMOTIVE,
 )
 
-private const val DEFAULT_NAT_VERSION_CODE = 1068833415
+private const val MIN_NAT_VERSION_CODE = 1068833415
+private const val DEFAULT_NAT_VERSION_CODE = 1068833416
 private val natVersionCodeOption = stringOption(
     key = "natVersionCode",
     default = DEFAULT_NAT_VERSION_CODE.toString(),
@@ -235,8 +236,8 @@ private fun patchManifest(document: Document, appName: String, requestedCode: St
     require(inputCode == 1068833413) { "Unexpected Maps input version code: $inputCode" }
     val versionCode = requestedCode?.toIntOrNull()
         ?: throw PatchException("Enter an integer NAT version code")
-    if (versionCode !in DEFAULT_NAT_VERSION_CODE..2100000000) {
-        throw PatchException("NAT version code must be at least $DEFAULT_NAT_VERSION_CODE and at most 2100000000")
+    if (versionCode !in MIN_NAT_VERSION_CODE..2100000000) {
+        throw PatchException("NAT version code must be at least $MIN_NAT_VERSION_CODE and at most 2100000000")
     }
     manifest.setAttribute("android:versionCode", versionCode.toString())
     manifest.setAttribute("package", PATCHED_PACKAGE_NAME)

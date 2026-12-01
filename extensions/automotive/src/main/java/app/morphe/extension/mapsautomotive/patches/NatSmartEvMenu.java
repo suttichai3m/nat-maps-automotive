@@ -83,11 +83,14 @@ final class NatSmartEvMenu {
   },100);
  }
  private void home(){
-  heading("Smart EV  •  NAT V4.0");
+  heading("Smart EV  •  NAT "+NatBuildInfo.release());
   line("เลือกฟังก์ชัน • รายละเอียดควรเปิดดูเมื่อจอดรถ");
   action("Grab / Bolt / Private • Driver Mode",()->closeThen(()->NatDriverWork.show(a)));
   action("Favorite Apps Manager",()->closeThen(()->NatV36Shortcuts.favoriteApps(a)));
   action("Daily History • ปฏิทินการขับขี่",()->closeThen(()->NatHistoryScreen.show(a)));
+  action("Cloud Sync • สถานะการเชื่อมต่อ",()->closeThen(()->NatCloudCenter.show(a)));
+  action("Software Update"+(UpdateCheck.hasNewOta()?" • อัปเดตใหม่":""),()->closeThen(()->UpdateCheck.show(a,a.getWindow().peekDecorView())));
+  action("ข้อมูลรุ่นและการวินิจฉัย",()->new AlertDialog.Builder(a).setTitle("NAT Build Info").setMessage(NatBuildInfo.summary(a)).setPositiveButton("ปิด",null).show());
   action("Monthly EV Intelligence",()->closeThen(()->NatMonthlyEv.show(a)));
   action("Smart Resume / Driving Mode",()->closeThen(()->NatSplitScreen.personalize(a)));
   action("★  Favorite Destinations • สถานที่โปรด",()->closeThen(()->NatFavorites.show(a)));

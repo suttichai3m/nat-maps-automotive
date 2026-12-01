@@ -877,6 +877,7 @@ public final class UpdateCheck {
         });
         String installed = installed();
         Integer order = after == null || after.latest == null ? null : compare(after.latest, installed);
+        otaBadge=after!=null&&installable(after,installedCode(context),true)!=null;
         ReportLog.i(TAG, "Update check: " + what[0] + "; installed " + installed + (order == null ? "" : order > 0 ? ", a newer release"
                 : order == 0 ? ", the latest" : ", newer than the release") + (what[1] == null ? "" : "; " + what[1]));
         return after;
@@ -1151,10 +1152,11 @@ public final class UpdateCheck {
         }
     }
 
+    static boolean hasNewOta(){return otaBadge;}
+    private static volatile boolean otaBadge;
     private static String otaMessage(Context app,State state,boolean thai) {
         long installed=installedCode(app);
-        String current=(thai?"รุ่นที่ติดตั้ง ":"Current version ")+installed();
-        if(installed>0)current+=" · "+installed;
+        String current=NatBuildInfo.summary(app);
         if(state.otaAttempt>0)current+="\n"+(thai?"ตรวจล่าสุด ":"Last checked ")
                 +SendToCarStatus.clock(state.otaAttempt,System.currentTimeMillis(),TimeZone.getDefault(),thai);
         current+="\n"+ApkInstaller.safetyStatus(app,thai);

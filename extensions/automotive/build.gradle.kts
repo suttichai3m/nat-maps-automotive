@@ -1,3 +1,5 @@
+import java.time.LocalDate
+import java.time.ZoneOffset
 import com.android.build.api.dsl.ApplicationExtension
 
 dependencies {
@@ -56,12 +58,19 @@ logger.lifecycle(
     },
 )
 
+val natBuildCommit = providers.environmentVariable("GITHUB_SHA").orNull
+    ?.takeIf { it.matches(Regex("[0-9a-f]{40}")) } ?: "unknown"
+val natBuildDate = LocalDate.now(ZoneOffset.UTC).toString()
+
 configure<ApplicationExtension> {
     namespace = "app.morphe.extension"
     compileSdk = 36
 
     defaultConfig {
         minSdk = 29
+        buildConfigField("String", "NAT_RELEASE", "\"V4.3.1\"")
+        buildConfigField("String", "NAT_BUILD_COMMIT", "\"$natBuildCommit\"")
+        buildConfigField("String", "NAT_BUILD_DATE", "\"$natBuildDate\"")
         buildConfigField("String", "MAPS_CAR_REPORT_URL", "\"$reportUrl\"")
         buildConfigField("String", "MAPS_CAR_REPORT_KEY", "\"$reportKey\"")
         buildConfigField("String", "MAPS_CAR_PROJECT_URL", "\"$projectUrl\"")

@@ -1,6 +1,7 @@
 package app.morphe.extension.mapsautomotive.patches;
 
 import android.content.Context;
+import app.morphe.extension.shared.Utils;
 import android.content.SharedPreferences;
 import android.os.SystemClock;
 import android.security.keystore.KeyGenParameterSpec;
@@ -24,6 +25,7 @@ final class NatCloudSync {
     static final String API = "https://nat-maps-cloud-api.mahcomsci50.workers.dev";
     private static final String ALIAS = "nat-history-device-v1";
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
+    private static final ExecutorService LIVE_IO = Executors.newSingleThreadExecutor();
     private static boolean running;
     private static long next, retry=30000;
     private static volatile String status="ยังไม่ได้ซิงก์";
@@ -54,7 +56,9 @@ final class NatCloudSync {
             String enc=Base64.encodeToString(cipher.doFinal(value.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
             if(!prefs(c).edit().putString(name,iv+"."+enc).commit())throw new java.io.IOException();
         }
-        next=0; retry=30000; nextThermal=0; thermalDelay=30000;
+        next=0; retry=30000; nextThermal=0; thermalDelay=30000; nextLive=0; liveDelay=30000;
+        if(name.equals("sync_token"))prefs(c).edit().remove("device_id").remove("device_label")
+            .remove("auth_http").remove("attempt_at").remove("ack_at").remove("last_http").remove("error").apply();
     }
     static String token(Context c,String name) throws Exception {
         String stored=prefs(c).getString(name,"");
@@ -177,6 +181,60 @@ final class NatCloudSync {
         return restored;
     }
 
+    static String connectionInfo(Context c){
+        SharedPreferences p=prefs(c);
+        int auth=p.getInt("auth_http",0);
+        String mode=!p.contains("sync_token")?"Token not configured":auth==200?"CONNECTED (authenticated)":
+            auth==401||auth==403?"AUTHENTICATION FAILED":"Authentication not verified";
+        return mode+"\nDevice: "+p.getString("device_label","N/A")+"\nDevice ID: "+p.getString("device_id","N/A")
+            +"\nToken configured: "+p.contains("sync_token")+"\nLast attempt: "+time(p.getLong("attempt_at",0))
+            +"\nLast server ACK: "+time(p.getLong("ack_at",0))+"\nLast HTTP: "+(p.getInt("last_http",0)==0?"N/A":p.getInt("last_http",0))
+            +"\nLast error: "+p.getString("error","N/A")+"\n"+status(c)+"\n"+thermalStatus(c);
+    }
+
+    private static String time(long at){return at==0?"N/A":new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss z",java.util.Locale.ROOT).format(new java.util.Date(at));}
+    private static void note(Context app,int code,String error,boolean acknowledged){
+        SharedPreferences.Editor e=prefs(app).edit().putLong("attempt_at",System.currentTimeMillis())
+            .putInt("last_http",code).putString("error",error);
+        if(acknowledged)e.putLong("ack_at",System.currentTimeMillis());
+        e.apply();
+    }
+
+    static void testConnection(Context context,Runnable finished){
+        Context app=context.getApplicationContext();
+        IO.execute(()->{
+            HttpsURLConnection con=null;
+            int code=0;
+            try{
+                String access=token(app,"sync_token");
+                if(access.isEmpty())throw new IllegalStateException("Token not configured");
+                con=(HttpsURLConnection)new URL(API+"/v1/device").openConnection();
+                con.setInstanceFollowRedirects(false);con.setConnectTimeout(6000);con.setReadTimeout(8000);
+                con.setRequestProperty("Authorization","Bearer "+access);
+                code=con.getResponseCode();
+                if(code==200){
+                    java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+                    try(InputStream input=con.getInputStream()){
+                        byte[] buf=new byte[1024];int n;
+                        while((n=input.read(buf))!=-1){if(out.size()+n>8192)throw new java.io.IOException("Unexpected identity response");out.write(buf,0,n);}
+                    }
+                    JSONObject device=new JSONObject(out.toString("UTF-8")).getJSONObject("device");
+                    prefs(app).edit().putString("device_id",device.getString("device_id")).putString("device_label",device.getString("label")).apply();
+                }
+                prefs(app).edit().putInt("auth_http",code).apply();
+                note(app,code,code==200?"N/A":"Authentication HTTP "+code,false);
+            }catch(Exception e){
+                prefs(app).edit().putInt("auth_http",0).apply();
+                note(app,code,e.getClass().getSimpleName(),false);
+            }finally{if(con!=null)con.disconnect();Utils.runOnMainThread(finished);}
+        });
+    }
+
+    static synchronized void syncNow(Context c){
+        next=nextLive=nextThermal=0;
+        schedule(c);scheduleThermal(c);
+    }
+
     private static long nextLive;
     private static boolean sendingLive;
     private static long liveDelay = 30000;
@@ -189,8 +247,9 @@ final class NatCloudSync {
         Context app = c.getApplicationContext();
         final long sampled = sample.wall, elapsed = sample.elapsed;
         final double soc = sample.soc, speed = sample.speedKmh;
+        final int odometer=sample.mileage;
         sendingLive = true;
-        IO.execute(() -> {
+        LIVE_IO.execute(() -> {
             HttpsURLConnection con = null;
             boolean success = false;
             try {
@@ -198,7 +257,9 @@ final class NatCloudSync {
                 String access = token(app,"sync_token");
                 if (access.isEmpty()) return;
                 JSONObject row = new JSONObject().put("sampled_ms",sampled).put("soc",soc)
-                        .put("speed_kmh",Double.isFinite(speed) && speed>=0 && speed<=250 ? speed : JSONObject.NULL);
+                        .put("speed_kmh",Double.isFinite(speed) && speed>=0 && speed<=250 ? speed : JSONObject.NULL)
+                        .put("odometer_km",odometer>=0?odometer/10.0:JSONObject.NULL)
+                        .put("nat_release",NatBuildInfo.release()).put("version_code",UpdateCheck.installedCode(app));
                 con = (HttpsURLConnection)new URL(API+"/v1/live").openConnection();
                 con.setInstanceFollowRedirects(false);
                 con.setConnectTimeout(6000); con.setReadTimeout(8000);
@@ -206,9 +267,11 @@ final class NatCloudSync {
                 con.setRequestProperty("Authorization","Bearer "+access);
                 con.setRequestProperty("Content-Type","application/json");
                 try(OutputStream stream=con.getOutputStream()){stream.write(row.toString().getBytes(StandardCharsets.UTF_8));}
-                success = con.getResponseCode()==204;
+                int code=con.getResponseCode();
+                success=code==204;
+                note(app,code,success?"N/A":"Live HTTP "+code,success);
             } catch(Exception unavailable) {
-                // Latest-only feed. Offline daily records use the durable history queue.
+                note(app,0,unavailable.getClass().getSimpleName(),false);
             } finally {
                 if(con!=null)con.disconnect();
                 synchronized(NatCloudSync.class){
@@ -284,6 +347,7 @@ final class NatCloudSync {
                         con.setRequestProperty("Content-Type","application/json");
                         try(OutputStream out=con.getOutputStream()){out.write(row.toString().getBytes(StandardCharsets.UTF_8));}
                         int code=con.getResponseCode();
+                        note(app,code,code==204?"N/A":"Daily HTTP "+code,code==204);
                         if(code!=204){status="HTTP "+code;return;}
                         db.acknowledge(row.getString("day"),row.getLong("revision"));
                     }finally{con.disconnect();}
@@ -294,7 +358,7 @@ final class NatCloudSync {
                     chargeRequest(token,null,row);
                     db.acknowledgeCharging(row.getString("id"));
                 }
-                status="ซิงก์สำเร็จ";success=true;
+                status="ตรวจคิวแล้ว";success=true;
             }catch(Exception e){status="รอซิงก์ • "+e.getClass().getSimpleName();}
             finally{
                 synchronized(NatCloudSync.class){

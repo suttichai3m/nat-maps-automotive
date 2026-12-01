@@ -37,9 +37,9 @@ function admin(doc=document, request=fetch, schedule=setInterval) {
       if(!data.device){vehicleStatus.textContent=data.devices.length?"เลือกรถเพื่อดูข้อมูล":"ยังไม่มีรถในระบบ";return;}
       const fresh=(sample,seconds)=>sample&&data.now>=sample.sampled_ms&&data.now-sample.sampled_ms<=seconds*1000;
       const live=fresh(data.live,90)?data.live:null,thermal=fresh(data.thermal,180)?data.thermal:null;
-      vehicleStatus.textContent=data.live?(live?"ข้อมูลล่าสุด ":"ข้อมูลเก่า ")+bangkok.format(data.live.sampled_ms)+" · เวลาไทย":"ยังไม่มีสัญญาณรถที่ซิงก์";
+      vehicleStatus.textContent=data.live?(live?"ONLINE · ข้อมูลล่าสุด ":"DATA STALE · ข้อมูลเก่า ")+bangkok.format(data.live.sampled_ms)+" · เวลาไทย":"NEVER SYNCED · ยังไม่มีข้อมูลรถ ตรวจ Device Token และสัญญาณ BYD จาก Smart EV → Cloud Sync";
       for(const [label,value] of [
-        ["SOC",measure(live?.soc,"%")],["ความเร็ว",measure(live?.speed_kmh,"กม./ชม.")],["ระยะคงเหลือประมาณ","N/A"],
+        ["รุ่นที่รายงานจากรถ",data.live?.nat_release&&data.live?.version_code?data.live.nat_release+" · "+data.live.version_code:"N/A"],["ODO",measure(live?.odometer_km,"กม.")],["SOC",measure(live?.soc,"%")],["ความเร็ว",measure(live?.speed_kmh,"กม./ชม.")],["ระยะคงเหลือประมาณ","N/A"],
         ["ระยะวันนี้",measure(data.day?.total_distance_km,"กม.")],["พลังงานสุทธิวันนี้",measure(data.day?.net_energy_kwh,"kWh")],
         ["ค่าไฟประมาณวันนี้",measure(data.day?.estimated_energy_cost_thb,"บาท")],["ระยะเดือนนี้",measure(data.month?.distance,"กม.")],
         ["ค่าไฟประมาณเดือนนี้",measure(data.month?.cost,"บาท")],["แบตแรงดันสูงเฉลี่ย",measure(thermal?.average_c,"°C")],

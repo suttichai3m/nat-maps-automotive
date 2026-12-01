@@ -60,7 +60,7 @@ async function history(url,db,device) {
 }
 async function live(request, db, device) {
   if(request.method==="GET"){
-    const sample=await db.prepare("SELECT sampled_ms,soc,speed_kmh FROM latest_vehicle WHERE device_id=?").bind(device).first();
+    const sample=await db.prepare("SELECT sampled_ms,soc,speed_kmh,odometer_km,nat_release,version_code FROM latest_vehicle WHERE device_id=?").bind(device).first();
     return json({sample:sample??null,server_ms:Date.now()});
   }
   const body=await payload(request);
@@ -68,9 +68,12 @@ async function live(request, db, device) {
   const row=body.row, now=Date.now();
   if(!row || !integer(row.sampled_ms,now-90000,now+5000) || !numeric(row.soc,0,100)
       || !(row.speed_kmh===null || numeric(row.speed_kmh,0,250)))return json({error:"Invalid live sample"},422);
-  const put=db.prepare("INSERT INTO latest_vehicle(device_id,sampled_ms,soc,speed_kmh) VALUES(?,?,?,?) "+
-    "ON CONFLICT(device_id) DO UPDATE SET sampled_ms=excluded.sampled_ms,soc=excluded.soc,speed_kmh=excluded.speed_kmh "+
-    "WHERE excluded.sampled_ms>latest_vehicle.sampled_ms").bind(device,row.sampled_ms,row.soc,row.speed_kmh);
+  const odo=row.odometer_km??null,release=row.nat_release??null,code=row.version_code??null;
+  if((odo!==null&&!numeric(odo,0,1e7))||(release!==null&&(typeof release!=="string"||!/^V[0-9]+(?:\.[0-9]+){1,3}$/.test(release)))||
+     (code!==null&&!integer(code,1,2100000000)))return json({error:"Invalid vehicle metadata"},422);
+  const put=db.prepare("INSERT INTO latest_vehicle(device_id,sampled_ms,soc,speed_kmh,odometer_km,nat_release,version_code) VALUES(?,?,?,?,?,?,?) "+
+    "ON CONFLICT(device_id) DO UPDATE SET sampled_ms=excluded.sampled_ms,soc=excluded.soc,speed_kmh=excluded.speed_kmh,odometer_km=excluded.odometer_km,nat_release=excluded.nat_release,version_code=excluded.version_code "+
+    "WHERE excluded.sampled_ms>latest_vehicle.sampled_ms").bind(device,row.sampled_ms,row.soc,row.speed_kmh,odo,release,code);
   await db.batch([put]);
   return new Response(null,{status:204,headers:baseHeaders});
 }
@@ -135,7 +138,7 @@ async function route(request,env) {
     "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}});
   if(path==="/dashboard.js"&&method==="GET")return new Response(dashboardScript,{headers:{...baseHeaders,"Content-Type":"text/javascript; charset=utf-8"}});
   if(path==="/health"&&method==="GET")return json({service:"nat-maps-cloud-api",version:"4.1"});
-  if(!["/v1/day","/v1/history","/v1/stations","/v1/backup","/v1/live","/v1/thermal","/v1/thermal/backup","/v1/charging"].includes(path))return json({error:"Not found"},404);
+  if(!["/v1/day","/v1/history","/v1/stations","/v1/backup","/v1/live","/v1/thermal","/v1/thermal/backup","/v1/charging","/v1/device"].includes(path))return json({error:"Not found"},404);
   const origin=request.headers.get("Origin");
   if(origin && origin!==url.origin)return json({error:"Origin denied"},403);
   const bearer=/^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(request.headers.get("Authorization")||"");
@@ -148,6 +151,10 @@ async function route(request,env) {
   if(path==="/v1/live"&&method==="GET")return live(request,env.DB,auth.device_id);
   if(path==="/v1/thermal"&&method==="GET")return thermal(request,url,env.DB,auth.device_id);
   if(auth.scope!=="sync")return json({error:"Forbidden"},403);
+  if(path==="/v1/device"&&method==="GET"){
+    const device=await env.DB.prepare("SELECT device_id,label FROM devices WHERE device_id=?").bind(auth.device_id).first();
+    return json({device,scope:auth.scope});
+  }
   if(path==="/v1/charging"&&(method==="GET"||method==="PUT"))return charging(request,url,env.DB,auth.device_id);
   if(path==="/v1/thermal/backup"&&method==="GET"){
     const cursor=url.searchParams.get("after")??"-1";
