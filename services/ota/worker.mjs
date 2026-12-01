@@ -1,4 +1,4 @@
-import { page, script } from "./admin.mjs";
+import { page, script, style } from "./admin.mjs";
 const pkg = "app.morphe.android.apps.maps.automotive";
 const hash = /^[a-f0-9]{64}$/;
 const idPattern = /^[a-f0-9-]{36}$/;
@@ -26,7 +26,8 @@ async function vehicle(request,db){
 
 async function route(request,env) {
   const url=new URL(request.url), method=request.method, path=url.pathname;
-  if(path==="/admin"&&method==="GET")return new Response(page,{headers:{...headers,"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+  if(path==="/admin"&&method==="GET")return new Response(page,{headers:{...headers,"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+  if(path==="/admin.css"&&method==="GET")return new Response(style,{headers:{...headers,"Content-Type":"text/css; charset=utf-8"}});
   if(path==="/admin.js"&&method==="GET")return new Response(script,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
   if(path==="/v1/apk"&&method==="GET"){
     if(!await vehicle(request,env.DB))return json({error:"Unauthorized"},401);
