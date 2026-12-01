@@ -20,6 +20,18 @@ final class NatOtaGateTest {
             expect(NatOtaGate.Decision.NAVIGATION_BUSY,"P",0.0,status);
         if(!NatOtaGate.newer(11,10)||NatOtaGate.newer(10,10)||NatOtaGate.newer(9,10)||NatOtaGate.newer(11,-1))
             throw new AssertionError("version gate");
-        System.out.println("PASS 17 OTA safety and version checks");
+        for(var status:NatOtaGate.Navigation.values()){
+            var allowed=NatOtaGate.authorized("P",0.0,status,100,200);
+            boolean expected=status==NatOtaGate.Navigation.IDLE||status==NatOtaGate.Navigation.UNKNOWN;
+            if(NatOtaGate.allowsInstall(allowed)!=expected)throw new AssertionError(status);
+        }
+        var unknown=NatOtaGate.Navigation.UNKNOWN;
+        if(NatOtaGate.authorized("P",0.0,unknown,100,200)!=NatOtaGate.Decision.MANUALLY_CONFIRMED_PARKED
+          ||NatOtaGate.allowsInstall(NatOtaGate.authorized("P",0.0,unknown,200,200))
+          ||NatOtaGate.allowsInstall(NatOtaGate.authorized("D",0.0,unknown,100,200))
+          ||NatOtaGate.allowsInstall(NatOtaGate.authorized("P",0.01,unknown,100,200))
+          ||NatOtaGate.allowsInstall(NatOtaGate.authorized("P",null,unknown,100,200)))
+            throw new AssertionError("manual grant expiration or invalidation");
+        System.out.println("PASS OTA safety, manual authorization, expiration and version checks");
     }
 }

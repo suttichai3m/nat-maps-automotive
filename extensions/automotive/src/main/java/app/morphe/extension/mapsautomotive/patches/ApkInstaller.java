@@ -75,6 +75,8 @@ final class ApkInstaller {
         final boolean thai;
         volatile Listener listener;
         volatile boolean cancelled;
+        volatile long manualExpires;
+        volatile long expectedCode;
         /** Handed to Android: closing the dialog no longer stops it. */
         volatile boolean committed;
         volatile long committedAt;
@@ -148,6 +150,12 @@ final class ApkInstaller {
     static void cleanUp(Context context) {
         try {
             Utils.runOnBackgroundThread(() -> {
+                android.content.SharedPreferences receipt=context.getSharedPreferences("nat_ota_install",0);
+                long expected=receipt.getLong("expected_code",0);
+                if(expected>0&&UpdateCheck.installedCode(context)==expected){
+                    receipt.edit().remove("expected_code").putLong("verified_code",expected).apply();
+                    ReportLog.i(TAG,"OTA installed version verified after restart: "+expected);
+                }
                 File[] files = new File(context.getCacheDir(), DIR).listFiles();
                 if (files == null) return;
                 long now = System.currentTimeMillis();
@@ -179,6 +187,7 @@ final class ApkInstaller {
         }
         Job job = new Job(host, listener, thai);
         current = job;
+        NatV33Telemetry.request();
         status(job, thai ? "กำลังตรวจอัปเดตกับเซิร์ฟเวอร์…" : "Asking the server…", true);
         ReportLog.i(TAG, "Update install: " + offer.version + " (" + megabytes(offer.size) + ") requested");
         try {
@@ -202,9 +211,7 @@ final class ApkInstaller {
                 ReportLog.w(TAG, "install permission screen not opened", error);
             }
         }
-        listener.show((thai ? "Maps ยังไม่มีสิทธิ์ติดตั้งแอป และรถคันนี้ไม่มีหน้าให้อนุญาต รันครั้งเดียวผ่าน ADB:\n"
-                : "Maps has no permission to install apps, and this car has no screen to grant it. Run once over ADB:\n")
-                + adbCommand(app.getPackageName()), false);
+        listener.show(thai?"ต้องมีสิทธิ์ติดตั้งแอป · Android ไม่มีหน้าตั้งค่าสิทธิ์ให้เปิด":"PERMISSION REQUIRED · Android provides no permission screen.",false);
     }
 
     /** A reason for the log, and the dialog's text. */
@@ -246,8 +253,13 @@ final class ApkInstaller {
                 return;
             }
             confirmOffer(app, offer, thai);
-            requireSafety(thai);
-            commit(app, job, file, offer);
+            job.expectedCode=offer.code;
+            NatOtaGate.Decision gate=decision(app,job);
+            if(gate==NatOtaGate.Decision.READY)commit(app,job,file,offer);
+            else if((gate==NatOtaGate.Decision.NAVIGATION_UNKNOWN||gate==NatOtaGate.Decision.VEHICLE_DATA_STALE) && FloatingMaps.otaNavigation(app)==NatOtaGate.Navigation.UNKNOWN){
+                status(job,thai?"ตรวจไฟล์แล้ว · รอยืนยันการจอด":"APK verified · confirm parked state",true);
+                Utils.runOnMainThread(()->manualConfirmation(app,job,file,offer));
+            }else requireSafety(app,job);
         } catch (Failure failure) {
             done(app, job, failure.text, failure.getMessage(), true);
         } catch (Throwable error) {
@@ -275,33 +287,83 @@ final class ApkInstaller {
         }
     }
 
-    private static NatOtaGate.Navigation nativeNavigation() {
-        // The current Maps patch receives display summaries, not an authoritative navigation lifecycle.
-        return NatOtaGate.Navigation.UNKNOWN;
-    }
-
-    static String safetyStatus(boolean thai) {
+    private static NatOtaGate.Decision decision(Context app,Job job) {
         NatReadOnlyVehicle.Values vehicle=NatReadOnlyVehicle.read();
         NatV33Telemetry.Fast speed=NatV33Telemetry.fast();
-        NatOtaGate.Decision decision=NatOtaGate.evaluate(vehicle==null?null:vehicle.gear,
-                speed==null?null:speed.speed,nativeNavigation());
-        switch (decision) {
+        return NatOtaGate.authorized(vehicle==null?null:vehicle.gear,speed==null?null:speed.speed,
+                FloatingMaps.otaNavigation(app),SystemClock.elapsedRealtime(),job==null?0:job.manualExpires);
+    }
+
+    static String safetyStatus(Context app,boolean thai) {return safetyText(decision(app,null),thai);}
+
+    private static String safetyText(NatOtaGate.Decision decision,boolean thai) {
+        switch(decision){
             case READY: return thai?"พร้อมติดตั้ง":"READY TO INSTALL";
+            case MANUALLY_CONFIRMED_PARKED: return "MANUALLY_CONFIRMED_PARKED";
             case VEHICLE_MOVING: return thai?"รถกำลังเคลื่อนที่":"VEHICLE MOVING";
             case NOT_PARKED: return thai?"รถไม่ได้อยู่ในเกียร์ P":"GEAR IS NOT P";
-            case NAVIGATION_BUSY: return thai?"การนำทางยังไม่สิ้นสุด":"NAVIGATION IN PROGRESS";
-            case NAVIGATION_UNKNOWN: return thai?"รถจอด · ยืนยันสถานะการนำทางไม่ได้":"PARKED · NAVIGATION UNKNOWN";
+            case NAVIGATION_BUSY: return thai?"พบว่ากำลังนำทางหรือยังหยุดไม่สมบูรณ์":"NAVIGATION IN PROGRESS";
+            case NAVIGATION_UNKNOWN: return thai?"รถจอด · รอยืนยันการหยุดนำทาง":"PARKED · NAVIGATION UNKNOWN";
             default: return thai?"ข้อมูลสถานะรถไม่พร้อมหรือหมดอายุ":"VEHICLE DATA STALE OR UNAVAILABLE";
         }
     }
 
-    private static void requireSafety(boolean thai) throws Failure {
-        NatReadOnlyVehicle.Values vehicle=NatReadOnlyVehicle.read();
-        NatV33Telemetry.Fast speed=NatV33Telemetry.fast();
-        NatOtaGate.Decision decision=NatOtaGate.evaluate(vehicle==null?null:vehicle.gear,
-                speed==null?null:speed.speed,nativeNavigation());
-        if(decision!=NatOtaGate.Decision.READY)
-            throw new Failure(decision.name(),safetyStatus(thai));
+    private static void requireSafety(Context app,Job job) throws Failure {
+        NatOtaGate.Decision gate=decision(app,job);
+        if(job.cancelled||!NatOtaGate.allowsInstall(gate))
+            throw new Failure("Install gate "+gate.name(),safetyText(gate,job.thai));
+    }
+
+    private static void manualConfirmation(Context app,Job job,File file,UpdateCheck.Offer offer){
+        Activity host=job.host.get();
+        if(current!=job||job.cancelled||host==null||host.isFinishing()||host.isDestroyed()){
+            done(app,job,null,"confirmation unavailable",true);return;
+        }
+        String[] checks=job.thai?new String[]{"ฉันจอดรถในสถานที่ปลอดภัยแล้ว","ฉันหยุดการนำทางเรียบร้อยแล้ว","ฉันต้องการติดตั้ง NAT Maps รุ่นใหม่"}
+            :new String[]{"I am safely parked","I have stopped navigation","I want to install this NAT Maps update"};
+        boolean[] checked=new boolean[3];
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(host)
+            .setTitle(job.thai?"กรุณาจอดรถ เข้าเกียร์ P และหยุดการนำทางก่อนติดตั้งซอฟต์แวร์":"Park safely in P and stop navigation")
+            .setMultiChoiceItems(checks,checked,(d,i,value)->checked[i]=value)
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton("CONFIRM & INSTALL",null).create();
+        dialog.setOnDismissListener(d->{if(job.manualExpires==0)done(app,job,null,"manual confirmation dismissed",true);});
+        dialog.show();
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(current!=job||job.cancelled||!checked[0]||!checked[1]||!checked[2])return;
+            if(decision(app,job)!=NatOtaGate.Decision.NAVIGATION_UNKNOWN||FloatingMaps.otaNavigation(app)!=NatOtaGate.Navigation.UNKNOWN)return;
+            job.manualExpires=SystemClock.elapsedRealtime()+60_000;
+            dialog.dismiss();
+            status(job,safetyText(NatOtaGate.Decision.MANUALLY_CONFIRMED_PARKED,job.thai),true);
+            watchSafety(app,job);
+            Utils.runOnBackgroundThread(()->{
+                try{requireSafety(app,job);commit(app,job,file,offer);}
+                catch(Exception failure){done(app,job,failure instanceof Failure?((Failure)failure).text:
+                        job.thai?"ติดตั้งไม่สำเร็จ":"Installation failed",failure.getClass().getSimpleName(),true);}
+            });
+        });
+        refreshManual(app,job,dialog,checked);
+    }
+
+    private static void refreshManual(Context app,Job job,android.app.AlertDialog dialog,boolean[] checks){
+        if(!dialog.isShowing())return;
+        if(current!=job||job.cancelled){dialog.dismiss();return;}
+        NatV33Telemetry.request();
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setEnabled(checks[0]&&checks[1]&&checks[2]
+                &&decision(app,job)==NatOtaGate.Decision.NAVIGATION_UNKNOWN&&FloatingMaps.otaNavigation(app)==NatOtaGate.Navigation.UNKNOWN);
+        Utils.runOnMainThreadDelayed(()->refreshManual(app,job,dialog,checks),500);
+    }
+
+    private static void watchSafety(Context app,Job job){
+        if(current!=job)return;
+        NatV33Telemetry.request();
+        NatOtaGate.Decision gate=decision(app,job);
+        if(!NatOtaGate.allowsInstall(gate)){
+            job.cancelled=true;
+            if(job.committed)done(app,job,safetyText(gate,job.thai),"manual authority revoked",true);
+            return;
+        }
+        Utils.runOnMainThreadDelayed(()->watchSafety(app,job),500);
     }
 
     /** Writes the APK to [file]; its size. HttpURLConnection follows redirects, but not from https to http. */
@@ -349,6 +411,7 @@ final class ApkInstaller {
                 int read;
                 while ((read = in.read(buffer)) > 0) {
                     if (job.cancelled) return done;
+                    NatV33Telemetry.request();
                     done += read;
                     if (done > total) throw new Failure("over " + MAX_BYTES + " bytes", thai ? "ไฟล์ใหญ่เกินไป" : "The file is too large.");
                     out.write(buffer, 0, read);
@@ -430,6 +493,7 @@ final class ApkInstaller {
         PackageInstaller installer = app.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         params.setAppPackageName(app.getPackageName());
+        if(Build.VERSION.SDK_INT>=31)params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
         params.setSize(file.length());
         int id = installer.createSession(params);
         job.sessionId = id;
@@ -446,12 +510,15 @@ final class ApkInstaller {
                 return;
             }
             confirmOffer(app, offer, job.thai);
-            requireSafety(job.thai);
+            requireSafety(app,job);
             if(job.cancelled)throw new Failure("cancelled",job.thai?"ยกเลิกแล้ว":"Cancelled.");
             register(app, job, id);
             Intent status = new Intent(ACTION_STATUS).setPackage(app.getPackageName()).putExtra(EXTRA_TOKEN, job.token);
             // Android fills in the result, so the intent must be mutable (the default before Android 12).
             int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+            if(!app.getSharedPreferences("nat_ota_install",0).edit().putLong("expected_code",offer.code).commit())
+                throw new IOException("Could not save pending install version");
+            requireSafety(app,job);
             job.committedAt = SystemClock.elapsedRealtime();
             job.committed = true;
             session.commit(PendingIntent.getBroadcast(app, id, status, flags).getIntentSender());
@@ -479,7 +546,11 @@ final class ApkInstaller {
                 String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
                 if (status == PackageInstaller.STATUS_SUCCESS) {
                     // Rarely seen: Android usually closes the app first.
-                    done(app, job, job.thai ? "ติดตั้งแล้ว เปิด Maps ใหม่ได้เลย" : "Installed. Open Maps again.", "installed", false);
+                    boolean verified=UpdateCheck.installedCode(app)==job.expectedCode;
+                    if(verified)app.getSharedPreferences("nat_ota_install",0).edit().remove("expected_code")
+                            .putLong("verified_code",job.expectedCode).apply();
+                    done(app,job,verified?(job.thai?"ติดตั้งแล้วและตรวจเลขรุ่นผ่าน":"Installed and version verified"):
+                            (job.thai?"Android รายงานว่าติดตั้งแล้ว · ตรวจเลขรุ่นเมื่อเปิดใหม่":"Android reports success. Check the installed version after reopening."),"Android install success",false);
                 } else {
                     done(app, job, statusText(status, message, job.thai), "Android answered " + status + (message == null ? "" : " (" + message + ")"), false);
                 }
@@ -494,7 +565,7 @@ final class ApkInstaller {
     /** Android's confirm screen: only a system app's activity, without URI grants or a selector. */
     @SuppressWarnings("deprecation")
     private static void confirm(Context app, Job job, Intent intent) {
-        try {requireSafety(job.thai);}
+        try {requireSafety(app,job);}
         catch(Failure blocked){done(app,job,blocked.text,blocked.getMessage(),true);return;}
         Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
         if (confirm != null) {
@@ -515,6 +586,8 @@ final class ApkInstaller {
     }
 
     private static void open(Context app, Job job, Intent confirm) {
+        try{requireSafety(app,job);}
+        catch(Failure failure){done(app,job,failure.text,failure.getMessage(),true);return;}
         Activity host = job.host.get();
         try {
             if (host != null && !host.isFinishing() && !host.isDestroyed()) host.startActivity(confirm);
@@ -562,6 +635,10 @@ final class ApkInstaller {
             } catch (RuntimeException ignored) {
                 // Already gone.
             }
+        }
+        if(abandon&&job.expectedCode>0){
+            android.content.SharedPreferences receipt=app.getSharedPreferences("nat_ota_install",0);
+            if(receipt.getLong("expected_code",0)==job.expectedCode)receipt.edit().remove("expected_code").apply();
         }
         if (abandon && job.sessionId >= 0) {
             try {

@@ -1157,7 +1157,7 @@ public final class UpdateCheck {
         if(installed>0)current+=" · "+installed;
         if(state.otaAttempt>0)current+="\n"+(thai?"ตรวจล่าสุด ":"Last checked ")
                 +SendToCarStatus.clock(state.otaAttempt,System.currentTimeMillis(),TimeZone.getDefault(),thai);
-        current+="\n"+ApkInstaller.safetyStatus(thai);
+        current+="\n"+ApkInstaller.safetyStatus(app,thai);
         Offer offer=installable(state,installed,true);
         if(offer==null)return current+"\n"+(state.otaChecked
                 ? (state.apkCode==0?(thai?"ยังไม่มีรุ่นเผยแพร่":"No published update"):(thai?"คุณใช้รุ่นล่าสุดแล้ว":"You are up to date"))

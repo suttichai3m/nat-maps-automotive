@@ -109,7 +109,8 @@ public final class FloatingMaps {
     // Main thread only.
     private static Application application;
     private static Handler main;
-    private static boolean installed, guiding, dismissed, cardRequested, noCardLogged, gearTried, homeTried, lastHome;
+    private static volatile boolean guiding;
+    private static boolean installed, dismissed, cardRequested, noCardLogged, gearTried, homeTried, lastHome;
     private static int startFailures, lastGear = BydGear.UNKNOWN, gearMisses;
     /**
      * [offSince]: when guidance was first missed (0: not missed); [retryAt]: no card start before this; [driveSince]:
@@ -379,7 +380,12 @@ public final class FloatingMaps {
 
     // Maps' navigation notification for guidance, or null.
     private static Notification guidanceNotification() {
-        NotificationManager notifications = (NotificationManager) application.getSystemService(Context.NOTIFICATION_SERVICE);
+        return guidanceNotification(application);
+    }
+
+    private static Notification guidanceNotification(Context context) {
+        if(context==null)return null;
+        NotificationManager notifications = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (notifications == null) return null;
         for (StatusBarNotification posted : notifications.getActiveNotifications()) {
             Notification notification = posted.getNotification();
@@ -389,6 +395,15 @@ public final class FloatingMaps {
             }
         }
         return null;
+    }
+
+    static NatOtaGate.Navigation otaNavigation(Context context) {
+        try {
+            if(guidanceNotification(context)!=null)return NatOtaGate.Navigation.ACTIVE;
+            if(guiding)return NatOtaGate.Navigation.STOPPING;
+        } catch(RuntimeException unavailable){return NatOtaGate.Navigation.UNAVAILABLE;}
+        NotificationManager manager=(NotificationManager)context.getSystemService(Context.NOTIFICATION_SERVICE);
+        return manager==null?NatOtaGate.Navigation.UNAVAILABLE:NatOtaGate.Navigation.UNKNOWN;
     }
 
     // The flags and the number of actions of Maps' navigation notification (the guidance one first), or {-1, 0}.
