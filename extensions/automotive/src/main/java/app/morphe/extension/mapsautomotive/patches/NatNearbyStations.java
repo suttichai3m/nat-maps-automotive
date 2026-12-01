@@ -12,7 +12,8 @@ import android.widget.*;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -22,9 +23,17 @@ import org.json.*;
 // A selected result opens in the host map through its supported geo intent.
 final class NatNearbyStations {
     private static final ExecutorService IO=Executors.newSingleThreadExecutor();
+    private static final AtomicBoolean SEARCHING=new AtomicBoolean();
+    private static final long CACHE_MS=90_000;
+    // Accessed only on IO. One bounded response, keyed by endpoint, authorization and exact search.
+    private static JSONArray cached;
+    private static byte[] cachedAuthorization;
+    private static String cachedUrl;
+    private static long cachedAt;
     private static final String WORKER="https://nat-ev-stations-v32.mahcomsci50.workers.dev/stations";
     private static Location location(Activity a) {
         LocationManager lm=(LocationManager)a.getSystemService(Context.LOCATION_SERVICE);
+        if(lm==null)return null;
         Location best=null;
         for(String provider:new String[]{LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER}){
             try {
@@ -38,14 +47,17 @@ final class NatNearbyStations {
     }
     static void show(Activity a){
         if(NatHistoryScreen.moving())return;
-        new AlertDialog.Builder(a).setTitle("สถานี Mfinity ใกล้รถ • 50 กม.")
+        new AlertDialog.Builder(a).setTitle("ค้นหาสถานี Mfinity ใกล้รถ • 50 กม.")
             .setItems(new String[]{"ทุกประเภท","AC","DC","ตั้งค่าโทเคนสถานี"},(d,i)->{
                 if(NatHistoryScreen.moving())return;
                 if(i==3){NatHistoryScreen.credentials(a,"ev_token","โทเคนของ EV Worker");return;}
                 Location loc=location(a);
                 if(loc==null){Toast.makeText(a,"ยังไม่มีตำแหน่ง GPS ล่าสุด หรือไม่ได้รับสิทธิ์ตำแหน่ง",Toast.LENGTH_LONG).show();return;}
                 String type=new String[]{"ALL","AC","DC"}[i];
-                IO.execute(()->search(a,loc,type));
+                if(!SEARCHING.compareAndSet(false,true)){
+                    Toast.makeText(a,"กำลังค้นหาสถานี",Toast.LENGTH_SHORT).show();return;
+                }
+                IO.execute(()->{try{search(a,loc,type);}finally{SEARCHING.set(false);}});
             }).setNegativeButton("ปิด",null).show();
     }
     private static void search(Activity a,Location origin,String type){
@@ -59,35 +71,49 @@ final class NatNearbyStations {
             }
             if(token.isEmpty())throw new IllegalStateException("กรุณาตั้งค่าโทเคนรถใน Daily History");
             URL url=new URL(endpoint+"?lat="+origin.getLatitude()+"&lon="+origin.getLongitude()+"&radius=50&type="+type);
-            connection=(HttpsURLConnection)url.openConnection();
-            connection.setInstanceFollowRedirects(false);connection.setConnectTimeout(6000);connection.setReadTimeout(10000);
-            connection.setRequestProperty("Authorization","Bearer "+token);
-            int code=connection.getResponseCode();if(code!=200)throw new IllegalStateException("EV Worker HTTP "+code);
-            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-            try(InputStream in=connection.getInputStream()){
-                byte[] buf=new byte[8192];int n;
-                while((n=in.read(buf))!=-1){
-                    if(bytes.size()+n>4194304)throw new IllegalStateException("ข้อมูลเกินขนาดที่รองรับ");
-                    bytes.write(buf,0,n);
+            byte[] authorization=MessageDigest.getInstance("SHA-256")
+                    .digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            long now=SystemClock.elapsedRealtime();
+            boolean hit=cached!=null&&url.toString().equals(cachedUrl)
+                    &&MessageDigest.isEqual(authorization,cachedAuthorization)&&now-cachedAt<CACHE_MS;
+            JSONArray rows=cached;
+            if(!hit){
+                connection=(HttpsURLConnection)url.openConnection();
+                connection.setInstanceFollowRedirects(false);connection.setConnectTimeout(6000);connection.setReadTimeout(10000);
+                connection.setRequestProperty("Authorization","Bearer "+token);
+                int code=connection.getResponseCode();
+                if(code==429)throw new IllegalStateException("ค้นหาถี่เกินไป กรุณาลองอีกครั้งภายหลัง");
+                if(code!=200)throw new IllegalStateException("EV Worker HTTP "+code);
+                ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+                try(InputStream in=connection.getInputStream()){
+                    byte[] buffer=new byte[8192];int n;
+                    while((n=in.read(buffer))!=-1){
+                        if(bytes.size()+n>4194304)throw new IllegalStateException("ข้อมูลเกินขนาดที่รองรับ");
+                        bytes.write(buffer,0,n);
+                    }
                 }
+                rows=new JSONObject(bytes.toString("UTF-8")).getJSONArray("stations");
+                cached=bytes.size()<=1048576?rows:null;
+                cachedUrl=url.toString();cachedAuthorization=authorization;cachedAt=SystemClock.elapsedRealtime();
             }
-            JSONArray rows=new JSONObject(bytes.toString("UTF-8")).getJSONArray("stations");
+            final long fetchedAt=SystemClock.elapsedRealtime()-cachedAt;
             List<Station> stations=new ArrayList<>();
             Set<String> ids=new HashSet<>();Set<String> points=new HashSet<>();
+            float[] meters=new float[1];
             for(int i=0;i<rows.length();i++){
                 JSONObject r=rows.optJSONObject(i);
                 if(r==null||r.isNull("stationId"))continue;
                 String id=r.optString("stationId","").trim();
                 double lat=r.optDouble("lat"),lon=r.optDouble("lon");
                 if(id.isEmpty()||!Double.isFinite(lat)||Math.abs(lat)>90||!Double.isFinite(lon)||Math.abs(lon)>180)continue;
-                String point=lat+","+lon;
+                String point=(lat==0?0:lat)+","+(lon==0?0:lon);
                 if(ids.contains(id)||points.contains(point))continue;
                 ids.add(id);points.add(point);
-                float[] meters=new float[1];Location.distanceBetween(origin.getLatitude(),origin.getLongitude(),lat,lon,meters);
+                Location.distanceBetween(origin.getLatitude(),origin.getLongitude(),lat,lon,meters);
                 stations.add(new Station(r,lat,lon,meters[0]));
             }
             stations.sort(Comparator.comparingDouble(s->s.meters));
-            a.runOnUiThread(()->{if(usable(a))list(a,stations);});
+            a.runOnUiThread(()->{if(usable(a))list(a,stations,type,fetchedAt);});
         }catch(Exception error){
             String message=error instanceof IllegalStateException?error.getMessage():"ติดต่อบริการสถานีไม่ได้";
             a.runOnUiThread(()->{if(usable(a))Toast.makeText(a,message,Toast.LENGTH_LONG).show();});
@@ -98,23 +124,29 @@ final class NatNearbyStations {
         final JSONObject data;final double lat,lon;final float meters;final String name;
         Station(JSONObject r,double lat,double lon,float meters){
             data=r;this.lat=lat;this.lon=lon;this.meters=meters;
-            name=r.isNull("name")?"สถานี "+r.optString("stationId"):r.optString("name");
+            String label=r.isNull("name")?null:NatFavoriteRules.name(r.optString("name"));
+            name=label==null?"สถานี "+r.optString("stationId"):label;
         }
         public String toString(){return String.format(Locale.US,"%s  ·  %.1f กม.",name,meters/1000);}
     }
-    private static void list(Activity a,List<Station> rows){
+    private static void list(Activity a,List<Station> rows,String type,long ageMs){
         if(rows.isEmpty()){Toast.makeText(a,"ไม่พบสถานีในพื้นที่ที่ค้นหา",Toast.LENGTH_LONG).show();return;}
         ArrayAdapter<Station> items=new ArrayAdapter<>(a,android.R.layout.simple_list_item_1,rows);
-        new AlertDialog.Builder(a).setTitle("สถานีใกล้รถ • "+rows.size()).setAdapter(items,(d,i)->{
+        new AlertDialog.Builder(a).setTitle("สถานีใกล้รถ • "+type+" • "+rows.size()+" แห่ง"+(ageMs>=1000?" · โหลดเมื่อ "+ageMs/1000+" วินาทีก่อน":"")).setAdapter(items,(d,i)->{
             if(!usable(a))return;
             Station s=rows.get(i);JSONObject kw=s.data.optJSONObject("maxPowerKwByType");
             StringBuilder info=new StringBuilder(s.toString()).append("\n");
             if(kw!=null)for(String kind:new String[]{"AC","DC"}){double v=kw.optDouble(kind);if(Double.isFinite(v)&&v>0)info.append(kind).append("  ").append(v).append(" kW\n");}
-            info.append("สถานะหัวชาร์จและเวลาเปิดบริการ  N/A");
+            info.append("กำลังสูงสุดตามข้อมูลของ API\n")
+                .append("ผู้ให้บริการ / หัวต่อ / สถานะ / เวลาเปิด / ราคา: N/A\n")
+                .append("เปิดพิกัดเพื่อดูสถานี · เพิ่มจุดแวะได้จาก Google Maps เมื่อรองรับ");
+            String coord=s.lat+","+s.lon;
             new AlertDialog.Builder(a).setTitle(s.name).setMessage(info).setNegativeButton("ปิด",null)
-                .setPositiveButton("เปิดจุดนี้บนแผนที่",(dlg,w)->{
+                .setNeutralButton("บันทึกสถานีโปรด",(dlg,w)->{
+                    if(usable(a))NatFavorites.saveStation(a,s.name,coord);
+                })
+                .setPositiveButton("ดูพิกัดบนแผนที่",(dlg,w)->{
                     if(!usable(a))return;
-                    String coord=s.lat+","+s.lon;
                     Intent intent=new Intent(Intent.ACTION_VIEW,Uri.parse("geo:"+coord+"?q="+Uri.encode(coord+"("+s.name+")")));
                     intent.setPackage(a.getPackageName());
                     if(intent.resolveActivity(a.getPackageManager())!=null)a.startActivity(intent);

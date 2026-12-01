@@ -27,6 +27,23 @@ final class NatFavorites {
   if(a==null||a.isDestroyed()||a.isFinishing()||!a.hasWindowFocus()||!SafeMode.on(a,SafeMode.BYD_BATTERY))return;
   new NatFavorites(a).open();
  }
+ static void saveStation(Activity a,String label,String coordinates){
+  NatFavorites favorites=new NatFavorites(a);
+  for(int i: favorites.order()){
+   if(coordinates.equals(favorites.dest(i))){
+    Toast.makeText(a,"สถานีนี้อยู่ในรายการโปรดแล้ว",Toast.LENGTH_SHORT).show();return;
+   }
+  }
+  for(int i: favorites.order()){
+   if(favorites.dest(i).isEmpty()){
+    String name=NatFavoriteRules.name(label);
+    favorites.prefs.edit().putString("name_"+i,name==null?"สถานีชาร์จ":name)
+      .putString("dest_"+i,coordinates).putInt("icon_"+i,4).apply();
+    Toast.makeText(a,"บันทึกสถานีโปรดแล้ว",Toast.LENGTH_SHORT).show();return;
+   }
+  }
+  Toast.makeText(a,"รายการโปรดเต็ม กรุณาเลือกช่องใน Favorite Destinations",Toast.LENGTH_LONG).show();
+ }
  private int dp(int n){return Math.round(n*a.getResources().getDisplayMetrics().density);}
  private int fg(){return dark?0xffedf4f7:0xff263238;}
  private String name(int i){return prefs.getString("name_"+i,NAMES[i]);}
