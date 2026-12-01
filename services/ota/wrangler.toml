@@ -2,6 +2,8 @@ name = "nat-maps-ota"
 main = "worker.mjs"
 compatibility_date = "2026-11-01"
 workers_dev = true
+# admin.mjs serializes its browser initializer; keep it free of bundler helpers.
+keep_names = false
 
 [[d1_databases]]
 binding = "DB"
