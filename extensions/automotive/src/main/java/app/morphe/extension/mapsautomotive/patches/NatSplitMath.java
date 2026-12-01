@@ -18,6 +18,16 @@ final class NatSplitMath {
  }
  static boolean moving(double speed){return Double.isFinite(speed)&&speed>1&&speed<=250;}
 
+ static final int NAVIGATION=1, BYD=2, TRIPLE=NAVIGATION|BYD;
+ static boolean has(int layout,int panel){return (layout&panel)!=0;}
+ static int mapWidth(int width,int layout){
+  if(width<=0||layout<0||layout>TRIPLE)return 0;
+  return width-Integer.bitCount(layout)*(width/4);
+ }
+ static boolean fits(int width,int height,int minMap,int minPanel,int layout){
+  return layout>0&&layout<=TRIPLE&&width>height&&height>0&&minMap>0&&minPanel>0
+      &&width/4>=minPanel&&mapWidth(width,layout)>=minMap;
+ }
  static int side(int width,int height,int minMap,int minSide){if(width<=0||height<=0||width<=height||minMap<=0||minSide<=0)return 0;int s=width/4;return s>=minSide&&width-s>=minMap?s:0;}
  static boolean fresh(long now,long at,long max){return at>=0&&now>=at&&now-at<=max;}
  static double speed(double v,long now,long at,long max){return fresh(now,at,max)&&Double.isFinite(v)&&v>=0&&v<=250?v:Double.NaN;}

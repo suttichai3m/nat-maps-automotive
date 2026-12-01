@@ -266,18 +266,18 @@ final class NatMinimalEv {
             NatSystemDiagnostics.show(a);
         });
         t.setTooltipText("System Diagnostics — CPU / RAM / GPS (hold: Split / Full Map)");
-        t.setOnLongClickListener(v->{if(evMode(a)){State st=STATES.get(a);if(st!=null)exitEv(a,st);}else NatSplitScreen.toggle(a);return true;});
+        t.setOnLongClickListener(v->{if(evMode(a)){State st=STATES.get(a);if(st!=null)exitEv(a,st);}else NatSplitScreen.layoutMenu(a);return true;});
         return t;
     }
     private static TextView snowButton(Activity a){return toolbarButton(a,"❄","Snow AI",()->NatV36Shortcuts.snow(a));}
     private static TextView splitButton(Activity a){
-        TextView button=toolbarButton(a,"▥","Split Screen 75:25",()->{
+        TextView button=toolbarButton(a,"▥","NAT Maps Layout",()->{
             View root=a.getWindow().peekDecorView();
             if(a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus()||root==null||!enabled(a)||!SafeMode.on(a,SafeMode.BYD_BATTERY)||!controls(root).mapControls)return;
             if(evMode(a)){State st=STATES.get(a);if(st!=null)exitEv(a,st);return;}
-            NatSplitScreen.toggle(a);
+            NatSplitScreen.layoutMenu(a);
         });
-        button.setTooltipText("Split Screen 75:25 • hold: Favorite Destinations");
+        button.setTooltipText("NAT Maps Layout • hold: Favorite Destinations");
         button.setOnLongClickListener(v->{NatFavorites.show(a);return true;});
         return button;
     }

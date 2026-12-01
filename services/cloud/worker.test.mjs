@@ -70,7 +70,7 @@ test("live samples respect device scope, source time, and out-of-order delivery"
   for(const data of [row,row,{...row,sampled_ms:row.sampled_ms-1,soc:33}]){
     assert.equal((await req("/v1/live",tokens.onesync,"PUT",data)).status,204);
   }
-  assert.deepEqual((await(await req("/v1/live",tokens.oneview)).json()).sample,{...row,odometer_km:null,nat_release:null,version_code:null});
+  assert.deepEqual((await(await req("/v1/live",tokens.oneview)).json()).sample,{...row,odometer_km:null,nat_release:null,version_code:null,sdk_range_km:null,arrival_soc:null});
   assert.equal((await(await req("/v1/live",tokens.twosync)).json()).sample,null);
 });
 
@@ -125,4 +125,15 @@ test("device identity requires sync scope and never exposes credentials",async()
   assert.equal((await req("/v1/device")).status,401);
   assert.equal((await req("/v1/device",tokens.oneview)).status,403);
   assert.deepEqual(await (await req("/v1/device",tokens.onesync)).json(),{device:{device_id:"one",label:"one"},scope:"sync"});
+});
+
+test("live SDK range and confirmed Arrival Battery are nullable and bounded",async()=>{
+  const {req,tokens}=setup();
+  const row={sampled_ms:Date.now(),soc:68,speed_kmh:0,sdk_range_km:375,arrival_soc:52};
+  assert.equal((await req("/v1/live",tokens.onesync,"PUT",{...row,arrival_soc:101})).status,422);
+  assert.equal((await req("/v1/live",tokens.onesync,"PUT",{...row,sdk_range_km:-1})).status,422);
+  assert.equal((await req("/v1/live",tokens.onesync,"PUT",row)).status,204);
+  const data=await(await req("/v1/live",tokens.oneview)).json();
+  assert.equal(data.sample.sdk_range_km,375);
+  assert.equal(data.sample.arrival_soc,52);
 });

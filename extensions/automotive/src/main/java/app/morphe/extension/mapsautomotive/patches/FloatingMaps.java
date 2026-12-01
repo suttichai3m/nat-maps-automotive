@@ -397,6 +397,25 @@ public final class FloatingMaps {
         return null;
     }
 
+    /** Observed notification text only. A notification does not expose the route's maneuver list. */
+    static String[] guidanceText(Context context) {
+        try {
+            Notification notification=guidanceNotification(context);
+            if(notification==null||notification.extras==null)return null;
+            String title=displayText(notification.extras.getCharSequence(Notification.EXTRA_TITLE));
+            String detail=displayText(notification.extras.getCharSequence(Notification.EXTRA_TEXT));
+            if(title.isEmpty()&&detail.isEmpty())return null;
+            if(title.isEmpty())return new String[]{detail,""};
+            return new String[]{title,title.equals(detail)?"":detail};
+        }catch(RuntimeException unavailable){return null;}
+    }
+
+    private static String displayText(CharSequence source){
+        if(source==null)return "";
+        String value=source.toString().trim();
+        return value.length()>180?value.substring(0,179)+"…":value;
+    }
+
     static NatOtaGate.Navigation otaNavigation(Context context) {
         try {
             if(guidanceNotification(context)!=null)return NatOtaGate.Navigation.ACTIVE;

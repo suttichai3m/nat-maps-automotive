@@ -235,6 +235,17 @@ final class NatCloudSync {
         schedule(c);scheduleThermal(c);
     }
 
+    private static final class ArrivalReading {
+        final Integer percent;
+        final long at;
+        ArrivalReading(Integer percent,long at){this.percent=percent;this.at=at;}
+    }
+    private static volatile ArrivalReading arrival;
+    static void observeArrival(Integer percent) {
+        if(!NatSplitMath.validSoc(percent)){arrival=null;return;}
+        arrival=new ArrivalReading(percent,SystemClock.elapsedRealtime());
+    }
+
     private static long nextLive;
     private static boolean sendingLive;
     private static long liveDelay = 30000;
@@ -248,6 +259,9 @@ final class NatCloudSync {
         final long sampled = sample.wall, elapsed = sample.elapsed;
         final double soc = sample.soc, speed = sample.speedKmh;
         final int odometer=sample.mileage;
+        final double range=NatFieldTelemetry.range();
+        ArrivalReading route=arrival;
+        final Integer arrivalSoc=route!=null&&NatSplitMath.fresh(now,route.at,2500)?route.percent:null;
         sendingLive = true;
         LIVE_IO.execute(() -> {
             HttpsURLConnection con = null;
@@ -259,7 +273,9 @@ final class NatCloudSync {
                 JSONObject row = new JSONObject().put("sampled_ms",sampled).put("soc",soc)
                         .put("speed_kmh",Double.isFinite(speed) && speed>=0 && speed<=250 ? speed : JSONObject.NULL)
                         .put("odometer_km",odometer>=0?odometer/10.0:JSONObject.NULL)
-                        .put("nat_release",NatBuildInfo.release()).put("version_code",UpdateCheck.installedCode(app));
+                        .put("nat_release",NatBuildInfo.release()).put("version_code",UpdateCheck.installedCode(app))
+                        .put("sdk_range_km",Double.isFinite(range)&&range>=0&&range<=1500?range:JSONObject.NULL)
+                        .put("arrival_soc",arrivalSoc==null?JSONObject.NULL:arrivalSoc);
                 con = (HttpsURLConnection)new URL(API+"/v1/live").openConnection();
                 con.setInstanceFollowRedirects(false);
                 con.setConnectTimeout(6000); con.setReadTimeout(8000);

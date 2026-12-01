@@ -60,7 +60,7 @@ async function history(url,db,device) {
 }
 async function live(request, db, device) {
   if(request.method==="GET"){
-    const sample=await db.prepare("SELECT sampled_ms,soc,speed_kmh,odometer_km,nat_release,version_code FROM latest_vehicle WHERE device_id=?").bind(device).first();
+    const sample=await db.prepare("SELECT sampled_ms,soc,speed_kmh,odometer_km,nat_release,version_code,sdk_range_km,arrival_soc FROM latest_vehicle WHERE device_id=?").bind(device).first();
     return json({sample:sample??null,server_ms:Date.now()});
   }
   const body=await payload(request);
@@ -71,9 +71,12 @@ async function live(request, db, device) {
   const odo=row.odometer_km??null,release=row.nat_release??null,code=row.version_code??null;
   if((odo!==null&&!numeric(odo,0,1e7))||(release!==null&&(typeof release!=="string"||!/^V[0-9]+(?:\.[0-9]+){1,3}$/.test(release)))||
      (code!==null&&!integer(code,1,2100000000)))return json({error:"Invalid vehicle metadata"},422);
-  const put=db.prepare("INSERT INTO latest_vehicle(device_id,sampled_ms,soc,speed_kmh,odometer_km,nat_release,version_code) VALUES(?,?,?,?,?,?,?) "+
-    "ON CONFLICT(device_id) DO UPDATE SET sampled_ms=excluded.sampled_ms,soc=excluded.soc,speed_kmh=excluded.speed_kmh,odometer_km=excluded.odometer_km,nat_release=excluded.nat_release,version_code=excluded.version_code "+
-    "WHERE excluded.sampled_ms>latest_vehicle.sampled_ms").bind(device,row.sampled_ms,row.soc,row.speed_kmh,odo,release,code);
+  const range=row.sdk_range_km??null,arrival=row.arrival_soc??null;
+  if((range!==null&&!numeric(range,0,1500))||(arrival!==null&&!integer(arrival,-999,100)))
+    return json({error:"Invalid route metrics"},422);
+  const put=db.prepare("INSERT INTO latest_vehicle(device_id,sampled_ms,soc,speed_kmh,odometer_km,nat_release,version_code,sdk_range_km,arrival_soc) VALUES(?,?,?,?,?,?,?,?,?) "+
+    "ON CONFLICT(device_id) DO UPDATE SET sampled_ms=excluded.sampled_ms,soc=excluded.soc,speed_kmh=excluded.speed_kmh,odometer_km=excluded.odometer_km,nat_release=excluded.nat_release,version_code=excluded.version_code,sdk_range_km=excluded.sdk_range_km,arrival_soc=excluded.arrival_soc "+
+    "WHERE excluded.sampled_ms>latest_vehicle.sampled_ms").bind(device,row.sampled_ms,row.soc,row.speed_kmh,odo,release,code,range,arrival);
   await db.batch([put]);
   return new Response(null,{status:204,headers:baseHeaders});
 }

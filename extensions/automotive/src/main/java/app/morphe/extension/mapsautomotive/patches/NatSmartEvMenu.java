@@ -88,6 +88,8 @@ final class NatSmartEvMenu {
   action("Grab / Bolt / Private • Driver Mode",()->closeThen(()->NatDriverWork.show(a)));
   action("Favorite Apps Manager",()->closeThen(()->NatV36Shortcuts.favoriteApps(a)));
   action("Daily History • ปฏิทินการขับขี่",()->closeThen(()->NatHistoryScreen.show(a)));
+  action("Layout • จัดหน้าจอ",()->closeThen(()->NatSplitScreen.layoutMenu(a)));
+  action("สถานะแผนที่และ GPS",()->new AlertDialog.Builder(a).setTitle("NAT Map Health").setMessage(NatSplitScreen.health(a)).setPositiveButton("ปิด",null).show());
   action("Cloud Sync • สถานะการเชื่อมต่อ",()->closeThen(()->NatCloudCenter.show(a)));
   action("Software Update"+(UpdateCheck.hasNewOta()?" • อัปเดตใหม่":""),()->closeThen(()->UpdateCheck.show(a,a.getWindow().peekDecorView())));
   action("ข้อมูลรุ่นและการวินิจฉัย",()->new AlertDialog.Builder(a).setTitle("NAT Build Info").setMessage(NatBuildInfo.summary(a)).setPositiveButton("ปิด",null).show());

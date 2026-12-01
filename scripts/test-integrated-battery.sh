@@ -307,6 +307,18 @@ package app.morphe.extension.mapsautomotive.patches;
 public class TestNatSplitMapOriginal {
  static int n;static void check(boolean b){if(!b)throw new AssertionError("split case "+n);n++;}
  public static void main(String[] args){
+  int triple=NatSplitMath.TRIPLE;
+  check(NatSplitMath.mapWidth(1672,triple)==836);
+  check(NatSplitMath.mapWidth(1672,NatSplitMath.BYD)==1254);
+  check(NatSplitMath.mapWidth(1672,NatSplitMath.NAVIGATION)==1254);
+  check(NatSplitMath.mapWidth(1672,0)==1672);
+  check(NatSplitMath.mapWidth(1673,triple)+2*(1673/4)==1673);
+  check(NatSplitMath.fits(1280,720,540,200,triple));
+  check(!NatSplitMath.fits(1000,600,540,200,triple));
+  check(NatSplitMath.fits(1000,600,540,200,NatSplitMath.NAVIGATION));
+  check(!NatSplitMath.fits(720,1280,540,200,triple));
+  check(NatSplitMath.has(triple&~NatSplitMath.NAVIGATION,NatSplitMath.BYD));
+  check(!NatSplitMath.has(triple&~NatSplitMath.BYD,NatSplitMath.BYD));
   check(NatSplitMath.side(1920,1080,540,200)==480);check(NatSplitMath.side(1280,720,540,200)==320);check(NatSplitMath.side(800,480,540,200)==200);check(NatSplitMath.side(799,480,540,200)==0);check(NatSplitMath.side(720,1280,540,200)==0);
   check(NatSplitMath.viewportHeight(720,56,260)==664);check(NatSplitMath.viewportHeight(300,56,260)==0);check(NatSplitMath.geometry(960,664,960,664,2));check(!NatSplitMath.geometry(1280,664,960,664,2));check(NatSplitMath.ownsGeometry(960,664,3,960,664,3));check(!NatSplitMath.ownsGeometry(1280,664,3,960,664,3));
   check(NatSplitMath.percent(NatSplitMath.arrival(false,92,-5)).equals("-5%"));check(NatSplitMath.percent(NatSplitMath.arrival(true,92,-5)).equals("92%"));check(NatSplitMath.percent(NatSplitMath.arrival(false,92,null)).equals("—"));check(NatSplitMath.keepViewport(false,5000,0));check(!NatSplitMath.keepViewport(false,5001,0));check(NatSplitMath.turn(350,10,50,1000)==20);check(NatSplitMath.turn(10,350,50,1000)==-20);check(Double.isNaN(NatSplitMath.turn(10,350,0,1000)));

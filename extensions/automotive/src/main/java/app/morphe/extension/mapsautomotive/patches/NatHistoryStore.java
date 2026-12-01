@@ -56,6 +56,16 @@ final class NatHistoryStore extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX manual_charging_pending ON manual_charging(synced,end_ms)");
     }
 
+    String pendingCounts(){
+        String query="SELECT (SELECT COUNT(*) FROM days WHERE revision>synced),"
+                +"(SELECT COUNT(*) FROM manual_charging WHERE synced=0),"
+                +"(SELECT COUNT(*) FROM thermal_samples WHERE synced=0)";
+        try(Cursor c=getReadableDatabase().rawQuery(query,null)){
+            if(c.moveToFirst())return "Pending daily / charging / thermal: "+c.getLong(0)+" / "+c.getLong(1)+" / "+c.getLong(2);
+        }
+        return "Pending records: N/A";
+    }
+
     synchronized boolean saveCharging(JSONObject row, boolean synced) throws org.json.JSONException {
         ContentValues values=new ContentValues();
         values.put("id",row.getString("id"));

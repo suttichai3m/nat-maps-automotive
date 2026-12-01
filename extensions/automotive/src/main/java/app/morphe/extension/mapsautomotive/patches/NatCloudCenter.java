@@ -3,6 +3,7 @@ package app.morphe.extension.mapsautomotive.patches;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import app.morphe.extension.shared.Utils;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -18,6 +19,19 @@ final class NatCloudCenter {
         TextView details=new TextView(activity);
         details.setText(NatCloudSync.connectionInfo(activity));
         content.addView(details);
+        TextView pending=new TextView(activity);
+        content.addView(pending);
+        Runnable refresh=()->{
+            details.setText(NatCloudSync.connectionInfo(activity));
+            pending.setText("กำลังอ่านคิวในเครื่อง…");
+            Utils.runOnBackgroundThread(()->{
+                String text;
+                try{text=NatHistoryStore.get(activity.getApplicationContext()).pendingCounts();}
+                catch(RuntimeException unavailable){text="Pending records: N/A";}
+                final String report=text;
+                Utils.runOnMainThread(()->{if(pending.isAttachedToWindow())pending.setText(report);});
+            });
+        };
         Button test=new Button(activity);
         test.setText("Test Connection");
         content.addView(test);
@@ -27,7 +41,7 @@ final class NatCloudCenter {
             details.setText("กำลังตรวจสิทธิ์กับ Cloud…");
             NatCloudSync.testConnection(activity,()->{
                 if(!activity.isDestroyed()&&test.isAttachedToWindow()){
-                    details.setText(NatCloudSync.connectionInfo(activity));
+                    refresh.run();
                     test.setEnabled(true);
                 }
             });
@@ -36,7 +50,7 @@ final class NatCloudCenter {
             NatCloudSync.syncNow(activity);
             details.setText(NatCloudSync.connectionInfo(activity)+"\nขอซิงก์แล้ว · กด Refresh เพื่อตรวจการตอบรับ");
         });
-        addButton(activity,content,"Refresh",()->details.setText(NatCloudSync.connectionInfo(activity)));
+        addButton(activity,content,"Refresh",refresh);
         addButton(activity,content,"Configure Device Token",()->NatHistoryScreen.credentials(activity,"sync_token","โทเคนซิงก์ของรถ"));
         addButton(activity,content,"Export Diagnostics",()->{
             Intent share=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,
@@ -46,6 +60,7 @@ final class NatCloudCenter {
         ScrollView scroll=new ScrollView(activity);
         scroll.addView(content);
         new AlertDialog.Builder(activity).setTitle("NAT Cloud Sync").setView(scroll).setNegativeButton("ปิด",null).show();
+        refresh.run();
     }
 
     private static void addButton(Activity a,LinearLayout content,String label,Runnable action){
