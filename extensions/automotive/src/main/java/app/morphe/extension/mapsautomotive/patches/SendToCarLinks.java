@@ -178,10 +178,11 @@ public final class SendToCarLinks {
         }
     }
 
-    private static final java.util.WeakHashMap<Activity, Boolean> ROUTE_PROMPTS = new java.util.WeakHashMap<>();
+    private static boolean promptScheduled;
 
     private static final long PENDING_ROUTE_MS = 10 * 60 * 1000L;
     private static PendingRoute pendingRoute;
+    private static android.app.AlertDialog routeDialog;
 
     private static final class PendingRoute {
         final WeakReference<Target> target;
@@ -213,33 +214,113 @@ public final class SendToCarLinks {
     }
 
     private static boolean routeChangeParked() {
-        return NatCloudPairing.parked() && "P".equals(NatReadOnlyVehicle.freshGear());
+        NatV33Telemetry.Fast sample = NatV33Telemetry.fast();
+        return sample != null && sample.speed == 0 && "P".equals(NatReadOnlyVehicle.freshGear())
+                && !NatHistoryScreen.moving();
+    }
+
+    private static void scheduleRoutePrompt() {
+        if (promptScheduled || !hasPendingRoute()) return;
+        promptScheduled = mainHandler().postDelayed(() -> {
+            promptScheduled = false;
+            if (!hasPendingRoute()) {
+                if (routeDialog != null) routeDialog.dismiss();
+                return;
+            }
+            Activity screen = pendingRoute.screen.get();
+            if (screen == null || !SendToCarPush.screenVisible() || !SafeMode.on(screen, SafeMode.SEND_TO_CAR)) {
+                if (routeDialog != null) routeDialog.dismiss();
+            } else {
+                NatV33Telemetry.request();
+                if (routeDialog != null && !routeChangeParked()) routeDialog.dismiss();
+                if (routeDialog == null && screen.hasWindowFocus() && routeChangeParked()) showPendingRoute(screen);
+            }
+            scheduleRoutePrompt();
+        }, 750);
     }
 
     static void showPendingRoute(Activity screen) {
-        if (!hasPendingRoute() || pendingRoute.screen.get() != screen || screen.isDestroyed() || screen.isFinishing()) return;
+        if (!hasPendingRoute() || pendingRoute.screen.get() != screen || screen.isDestroyed() || screen.isFinishing()
+                || !SafeMode.on(screen, SafeMode.SEND_TO_CAR)) return;
+        if (routeDialog != null) return;
         if (!screen.hasWindowFocus() || !routeChangeParked()) {
             NatV33Telemetry.request();
             android.widget.Toast.makeText(screen,"จอดรถเข้าเกียร์ P ก่อนเปิดปลายทาง",android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
-        if (ROUTE_PROMPTS.putIfAbsent(screen, Boolean.TRUE) != null) return;
         PendingRoute shown = pendingRoute;
         android.app.AlertDialog prompt = new android.app.AlertDialog.Builder(screen).setTitle("ได้รับปลายทางจากโทรศัพท์")
-                .setMessage("เปิดปลายทางใหม่ใน Maps หรือเก็บเส้นทางปัจจุบัน")
-                .setNegativeButton("ยกเลิก", (dialog, which) -> {
-                    if (pendingRoute == shown) pendingRoute = null;
-                })
-                .setPositiveButton("เปิดปลายทางใหม่", (dialog, which) -> {
-                    if (pendingRoute != shown || !hasPendingRoute() || !routeChangeParked()
-                            || screen.isDestroyed() || screen.isFinishing()) return;
-                    Target target = shown.target.get();
-                    if (target == null) return;
-                    pendingRoute = null;
-                    openResolved(target, shown.intent, shown.referrer, shown.result, true, shown.type);
+                .setItems(new String[]{"เพิ่มเป็นจุดแวะถัดไป", "เริ่มเส้นทางใหม่", "ยกเลิก"}, (dialog, choice) -> {
+                    if (choice == 2) {
+                        cancelPending(shown);
+                        return;
+                    }
+                    if (!maySubmit(screen, shown)) return;
+                    if (choice == 0) {
+                        dialog.dismiss();
+                        mainHandler().post(() -> openStopReview(screen, shown));
+                    } else {
+                        submitRoute(shown, shown.result);
+                    }
                 }).create();
-        prompt.setOnDismissListener(dialog -> ROUTE_PROMPTS.remove(screen));
-        prompt.show();
+        prompt.setOnCancelListener(dialog -> cancelPending(shown));
+        showRouteDialog(prompt);
+    }
+
+    private static void showRouteDialog(android.app.AlertDialog dialog) {
+        routeDialog = dialog;
+        dialog.setOnDismissListener(ignored -> {
+            if (routeDialog == dialog) routeDialog = null;
+        });
+        dialog.show();
+    }
+
+    private static void cancelPending(PendingRoute shown) {
+        if (pendingRoute != shown) return;
+        pendingRoute = null;
+        Target target = shown.target.get();
+        if (target == null) return;
+        try {
+            target.morpheClearSentTrip();
+        } catch (RuntimeException failure) {
+            ReportLog.w(TAG, "could not clear canceled sent trip", failure);
+        }
+    }
+
+    private static boolean maySubmit(Activity screen, PendingRoute shown) {
+        return hasPendingRoute() && pendingRoute == shown && shown.screen.get() == screen
+                && !screen.isFinishing() && !screen.isDestroyed()
+                && SafeMode.on(screen, SafeMode.SEND_TO_CAR)
+                && SendToCarPush.screenVisible() && routeChangeParked();
+    }
+
+    private static void openStopReview(Activity screen, PendingRoute shown) {
+        if (!maySubmit(screen, shown) || routeDialog != null) return;
+        if (FloatingMaps.guidanceText(screen) == null) {
+            Toast.makeText(screen, "เริ่มนำทางใน Maps ก่อนเพิ่มจุดแวะให้เส้นทางเดิม", Toast.LENGTH_LONG).show();
+            return;
+        }
+        android.app.AlertDialog review = NatSendToCarRoute.createStopReview(screen, shown.result.url, url -> {
+            if (!maySubmit(screen, shown) || FloatingMaps.guidanceText(screen) == null) {
+                Toast.makeText(screen, "ตรวจเกียร์ P และเส้นทางปัจจุบันอีกครั้ง", Toast.LENGTH_LONG).show();
+                return false;
+            }
+            return submitRoute(shown, new Result(url, "reviewed itinerary"));
+        });
+        showRouteDialog(review);
+    }
+
+    private static boolean submitRoute(PendingRoute shown, Result route) {
+        Target target = shown.target.get();
+        if (target == null) return false;
+        Intent mapsIntent = shown.intent;
+        if (route != shown.result) {
+            // Forward the reviewed route through the same Maps parser without the old link as Intent data.
+            mapsIntent = new Intent(shown.intent).setAction(Intent.ACTION_VIEW).setData(Uri.parse(route.url));
+        }
+        if (!openResolved(target, mapsIntent, shown.referrer, route, true, shown.type)) return false;
+        if (pendingRoute == shown) pendingRoute = null;
+        return true;
     }
 
     private static void deliver(Target target, WeakReference<Activity> asking, Intent intent, Uri referrer, String link,
@@ -278,15 +359,18 @@ public final class SendToCarLinks {
         }
         if (sentTrip) {
             if (screen == null) return;
-            if (!hasPendingRoute() || !result.url.equals(pendingRoute.result.url))
+            if (!hasPendingRoute() || !result.url.equals(pendingRoute.result.url)) {
+                if (routeDialog != null) routeDialog.dismiss();
                 pendingRoute = new PendingRoute(screen, target, intent, referrer, result, type);
+            }
             if (routeChangeParked() && screen.hasWindowFocus()) showPendingRoute(screen);
+            scheduleRoutePrompt();
             return;
         }
         openResolved(target, intent, referrer, result, sentTrip, type);
     }
 
-    private static void openResolved(Target target, Intent intent, Uri referrer, Result result,
+    private static boolean openResolved(Target target, Intent intent, Uri referrer, Result result,
                                      boolean sentTrip, String type) {
         try {
             ReportLog.i(TAG, "short link expanded (" + result.detail + "), opening it in Maps");
@@ -295,17 +379,18 @@ public final class SendToCarLinks {
             ReportLog.w(TAG, "Maps did not open the expanded link", error);
             if (sentTrip) SendToCarStatus.recordTrip(Utils.getContext(), type, SendToCarStatus.MAPS_FAILED);
             toast();
-            return;
+            return false;
         }
-        if (sentTrip) SendToCarStatus.recordTrip(Utils.getContext(), type, SendToCarStatus.OPENED);
+        if (sentTrip) SendToCarStatus.recordTrip(Utils.getContext(), type, SendToCarStatus.HANDED_TO_MAPS);
         String sendToCar = intent.getStringExtra(SEND_TO_CAR_EXTRA);
-        if (sendToCar == null || "NONE".equals(sendToCar)) return;
+        if (sendToCar == null || "NONE".equals(sendToCar)) return true;
         try {
             target.morpheClearSentTrip();
-            ReportLog.i(TAG, "sent trip opened; Maps will not show it again at the next start");
+            ReportLog.i(TAG, "sent trip handed to Maps; pending notification cleared");
         } catch (Throwable error) {
             ReportLog.w(TAG, "sent trip not cleared", error);
         }
+        return true;
     }
 
     /**

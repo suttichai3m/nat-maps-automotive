@@ -41,7 +41,8 @@ final class SendToCarStatus {
      * A trip's results as stored: opened, Maps did not open it, the link (with its detail) failed, or Maps' screen
      * closed before the link was expanded.
      */
-    static final String OPENED = "opened", MAPS_FAILED = "maps_failed", LINK_FAILED = "link:", SCREEN_CLOSED = "screen_closed";
+    static final String HANDED_TO_MAPS = "handed_to_maps", MAPS_FAILED = "maps_failed",
+            LINK_FAILED = "link:", SCREEN_CLOSED = "screen_closed";
     /**
      * A trip push later than the last trip by more than 5 s and under a day old: in a notification it waits for a tap;
      * one Maps started its screen for that has not reached the screen within 60 s did not open.
@@ -401,7 +402,9 @@ final class SendToCarStatus {
         if (s.tripAt <= 0) return thai ? "ทริปล่าสุด: ยังไม่เคยได้รับ" : "Last trip: none received yet";
         String result = s.tripResult == null ? "" : s.tripResult;
         String outcome;
-        if (result.equals(OPENED)) outcome = thai ? "เปิดแล้ว" : "opened";
+        if (result.equals(HANDED_TO_MAPS) || result.equals("opened")) {
+            outcome = thai ? "ส่งให้ Maps แล้ว ยังไม่ยืนยันเส้นทาง" : "Sent to Maps; route unconfirmed";
+        }
         else if (result.equals(MAPS_FAILED)) outcome = thai ? "Maps เปิดไม่ได้" : "Maps did not open it";
         else if (result.equals(SCREEN_CLOSED)) outcome = thai ? "ไม่ได้เปิดเพราะปิดหน้า Maps ไปก่อน" : "not opened, Maps' screen closed first";
         else if (result.startsWith(LINK_FAILED)) outcome = linkProblem(result.substring(LINK_FAILED.length()).trim(), thai);

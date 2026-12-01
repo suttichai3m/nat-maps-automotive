@@ -91,7 +91,7 @@ final class NatSplitScreen {
  private static int dp(Context c,int n){return Math.round(n*c.getResources().getDisplayMetrics().density);}
  private static final class State {
   FrameLayout host;View nativeView;FrameLayout.LayoutParams original,applied;
-  LinearLayout panel,navigation,footer,detailsBody;TextView nextTurn,navDetail,navRoute,navSignal;TextView driverSummary;Button evButton,smartButton;TextView soc,arrival,arrivalLabel,speed,power,remaining,rate,distance,eta,gps,byd,heading;
+  LinearLayout panel,navigation,footer,detailsBody;TextView nextTurn,navDetail,navRoute,navSignal,upcoming;TextView driverSummary;Button evButton,smartButton;TextView soc,arrival,arrivalLabel,speed,power,remaining,rate,distance,eta,gps,byd,heading;
   ImageView hero;FrameLayout heroFrame;LinearLayout zoomCard;TextView zoomTitle,zoomValue,zoomHint,zoomSource,zoomLabel;TextView todayDuration,todayRate,todayPerKm;TextView range,odo,acDriver,acPassenger,todayKm,todayEnergy,tariff,todayCost,dayNote,outside,battTemp,motorTemp,thermalStatus,soh,tyresFront,tyresRear;LocationManager lm;LocationListener listener;
   WeakReference<View> blocked;int blockedW,blockedH;
   long navReadAt=-1,uiAt=-1,gpsRetryAt,navChangedAt=-1,routeChangedAt=-1,gpsListeningAt=-1;
@@ -377,8 +377,11 @@ final class NatSplitScreen {
   s.navDetail=text(a,"",16,fg(s),false);s.navDetail.setMaxLines(2);s.navDetail.setEllipsize(android.text.TextUtils.TruncateAt.END);
   add(primary,s.nextTurn,-2);add(primary,s.navDetail,-2);add(panel,primary,-2);
   add(panel,text(a,"การเลี้ยวล่วงหน้า",15,fg(s),true),dp(a,42));
-  add(panel,text(a,"Maps ยังไม่ส่งข้อมูลการเลี้ยวล่วงหน้า",13,muted(s),false),dp(a,54));
-  panel.addView(new View(a),new LinearLayout.LayoutParams(-1,0,1));
+  ScrollView steps=new ScrollView(a);steps.setFillViewport(true);
+  s.upcoming=text(a,"รอรายการจาก Maps",14,fg(s),false);
+  s.upcoming.setGravity(Gravity.TOP);
+  steps.addView(s.upcoming,new ScrollView.LayoutParams(-1,-2));
+  panel.addView(steps,new LinearLayout.LayoutParams(-1,0,1));
   s.navRoute=text(a,"ETA และระยะทาง: N/A",17,fg(s),true);s.navRoute.setMaxLines(3);
   add(panel,s.navRoute,dp(a,74));
   s.navSignal=text(a,"ระดับการจราจร: N/A · ดูสีบนแผนที่",12,muted(s),false);add(panel,s.navSignal,dp(a,28));
@@ -393,6 +396,13 @@ final class NatSplitScreen {
    String oldTitle=s.nextTurn.getText().toString(),oldDetail=s.navDetail.getText().toString();
    set(s.nextTurn,guidance==null?(route==null?"ยังไม่มีเส้นทางที่ยืนยันได้":"ไม่มีคำแนะนำจาก Maps"):NatNavigationSummary.turnIcon(guidance[0])+guidance[0]);
    set(s.navDetail,guidance==null?"":guidance[1]);
+   List<String> upcoming=NatUpcomingTurns.read(a.getWindow().peekDecorView(),guidance);
+   StringBuilder turns=new StringBuilder();
+   for(int i=0;i<upcoming.size();i++){
+    if(i>0)turns.append("\n\n");
+    turns.append(i+1).append(". ").append(upcoming.get(i));
+   }
+   set(s.upcoming,turns.length()==0?"Maps ยังไม่แสดงรายการเลี้ยวล่วงหน้า":turns.toString());
    if(guidance==null)s.navChangedAt=-1;
    else if(!oldTitle.contentEquals(s.nextTurn.getText())||!oldDetail.contentEquals(s.navDetail.getText()))s.navChangedAt=now;
   }
