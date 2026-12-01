@@ -495,6 +495,7 @@ public final class BydBatteryPatch {
         try{
             if((NatV33Telemetry.wanted(SystemClock.elapsedRealtime())||NatSignalRecorder.running())&&reader instanceof BydEnergyReader){
                 NatV33Telemetry.fast(((BydEnergyReader)reader).readFast());
+                NatReadOnlyVehicle.pollGear(context);
                 NatFieldTelemetry.request(context);
                 NatVehicleExtras.poll(context);
             }

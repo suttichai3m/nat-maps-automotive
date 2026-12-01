@@ -180,6 +180,58 @@ public final class SendToCarLinks {
 
     private static final java.util.WeakHashMap<Activity, Boolean> ROUTE_PROMPTS = new java.util.WeakHashMap<>();
 
+    private static final long PENDING_ROUTE_MS = 10 * 60 * 1000L;
+    private static PendingRoute pendingRoute;
+
+    private static final class PendingRoute {
+        final WeakReference<Target> target;
+        final Intent intent;
+        final Uri referrer;
+        final Result result;
+        final String type;
+        final long received = SystemClock.elapsedRealtime();
+        PendingRoute(Target target, Intent intent, Uri referrer, Result result, String type) {
+            this.target = new WeakReference<>(target);
+            this.intent = new Intent(intent);
+            this.referrer = referrer;
+            this.result = result;
+            this.type = type;
+        }
+    }
+
+    static boolean hasPendingRoute() {
+        if (pendingRoute == null) return false;
+        if (SystemClock.elapsedRealtime() - pendingRoute.received >= PENDING_ROUTE_MS
+                || pendingRoute.target.get() == null) pendingRoute = null;
+        return pendingRoute != null;
+    }
+
+    static void showPendingRoute(Activity screen) {
+        if (!hasPendingRoute() || screen.isDestroyed() || screen.isFinishing()) return;
+        if (!screen.hasWindowFocus() || !NatCloudPairing.parked()) {
+            NatV33Telemetry.request();
+            android.widget.Toast.makeText(screen,"จอดรถเข้าเกียร์ P ก่อนเปิดปลายทาง",android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (ROUTE_PROMPTS.putIfAbsent(screen, Boolean.TRUE) != null) return;
+        PendingRoute shown = pendingRoute;
+        android.app.AlertDialog prompt = new android.app.AlertDialog.Builder(screen).setTitle("ได้รับปลายทางจากโทรศัพท์")
+                .setMessage("เปิดปลายทางใหม่ใน Maps หรือเก็บเส้นทางปัจจุบัน")
+                .setNegativeButton("ยกเลิก", (dialog, which) -> {
+                    if (pendingRoute == shown) pendingRoute = null;
+                })
+                .setPositiveButton("เปิดปลายทางใหม่", (dialog, which) -> {
+                    if (pendingRoute != shown || !hasPendingRoute() || !NatCloudPairing.parked()
+                            || screen.isDestroyed() || screen.isFinishing()) return;
+                    Target target = shown.target.get();
+                    if (target == null) return;
+                    pendingRoute = null;
+                    openResolved(target, shown.intent, shown.referrer, shown.result, true, shown.type);
+                }).create();
+        prompt.setOnDismissListener(dialog -> ROUTE_PROMPTS.remove(screen));
+        prompt.show();
+    }
+
     private static void deliver(Target target, WeakReference<Activity> asking, Intent intent, Uri referrer, String link,
                                 InFlight entry, Result result) {
         synchronized(expanding){
@@ -214,24 +266,15 @@ public final class SendToCarLinks {
             }
             return;
         }
-        if (sentTrip && screen != null && FloatingMaps.otaNavigation(screen) == NatOtaGate.Navigation.ACTIVE) {
-            if (!screen.hasWindowFocus() || !NatCloudPairing.parked()) {
-                android.widget.Toast.makeText(screen, "จอดรถก่อนเปิดปลายทางจากโทรศัพท์", android.widget.Toast.LENGTH_LONG).show();
+        if (sentTrip) {
+            if (screen == null) return;
+            if (!NatCloudPairing.parked() || !screen.hasWindowFocus()
+                    || FloatingMaps.otaNavigation(screen) == NatOtaGate.Navigation.ACTIVE) {
+                if (!hasPendingRoute() || !result.url.equals(pendingRoute.result.url))
+                    pendingRoute = new PendingRoute(target, intent, referrer, result, type);
+                if (NatCloudPairing.parked() && screen.hasWindowFocus()) showPendingRoute(screen);
                 return;
             }
-            if (ROUTE_PROMPTS.putIfAbsent(screen, Boolean.TRUE) != null) return;
-            final String tripType = type;
-            android.app.AlertDialog prompt = new android.app.AlertDialog.Builder(screen).setTitle("Send to Car")
-                    .setItems(new String[]{"Replace Current Route", "Add Stop • ยังยืนยันการรองรับไม่ได้", "Cancel"},
-                            (dialog, option) -> {
-                                if (option == 0 && NatCloudPairing.parked() && !screen.isFinishing() && !screen.isDestroyed())
-                                    openResolved(target, intent, referrer, result, true, tripType);
-                                if (option == 1)
-                                    android.widget.Toast.makeText(screen, "Maps ยังไม่มีช่องทางเพิ่มจุดแวะที่ยืนยันได้", android.widget.Toast.LENGTH_LONG).show();
-                            }).create();
-            prompt.setOnDismissListener(dialog -> ROUTE_PROMPTS.remove(screen));
-            prompt.show();
-            return;
         }
         openResolved(target, intent, referrer, result, sentTrip, type);
     }

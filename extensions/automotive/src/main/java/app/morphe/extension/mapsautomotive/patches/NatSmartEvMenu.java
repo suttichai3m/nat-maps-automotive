@@ -89,6 +89,8 @@ final class NatSmartEvMenu {
   action("Favorite Apps Manager",()->closeThen(()->NatV36Shortcuts.favoriteApps(a)));
   action("Daily History • ปฏิทินการขับขี่",()->closeThen(()->NatHistoryScreen.show(a)));
   action("Layout • จัดหน้าจอ",()->closeThen(()->NatSplitScreen.layoutMenu(a)));
+  if(SendToCarLinks.hasPendingRoute())
+   action("ปลายทางจากโทรศัพท์ที่รออยู่",()->closeThen(()->SendToCarLinks.showPendingRoute(a)));
   action("สถานะแผนที่และ GPS",()->new AlertDialog.Builder(a).setTitle("NAT Map Health").setMessage(NatSplitScreen.health(a)).setPositiveButton("ปิด",null).show());
   action("Electricity Price Settings",()->closeThen(()->NatTariffDialog.show(a,()->{})));
   action("Cloud Sync • สถานะการเชื่อมต่อ",()->closeThen(()->NatCloudCenter.show(a)));
