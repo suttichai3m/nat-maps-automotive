@@ -96,3 +96,14 @@ test("thermal sync validates, isolates, retries and aggregates Bangkok dates",as
   assert.equal((await(await req("/v1/thermal",tokens.twosync)).json()).latest,null);
   assert.equal(sql.prepare("SELECT count(*) AS n FROM thermal_samples").get().n,2);
 });
+
+test("raw thermal backup requires sync scope and preserves sample identity",async()=>{
+  const {req,tokens}=setup();
+  const samples=[{sampled_ms:Date.parse("2026-11-30T17:00:00Z"),day:"2026-12-01",
+    average_c:30,highest_c:null,lowest_c:28}];
+  assert.equal((await req("/v1/thermal",tokens.onesync,"PUT",{samples})).status,204);
+  assert.equal((await req("/v1/thermal/backup",tokens.oneview)).status,403);
+  assert.deepEqual(await (await req("/v1/thermal/backup",tokens.twosync)).json(),{samples:[],next:null});
+  assert.deepEqual(await (await req("/v1/thermal/backup",tokens.onesync)).json(),{samples,next:null});
+  assert.deepEqual(await (await req("/v1/thermal/backup?after="+samples[0].sampled_ms,tokens.onesync)).json(),{samples:[],next:null});
+});

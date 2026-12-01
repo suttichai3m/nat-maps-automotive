@@ -93,6 +93,37 @@ final class NatHistoryStore extends SQLiteOpenHelper {
         return rows;
     }
 
+    synchronized int restoreThermal(org.json.JSONArray rows) throws org.json.JSONException {
+        SQLiteDatabase db=getWritableDatabase();
+        int restored=0;
+        db.beginTransaction();
+        try {
+            for(int i=0;i<rows.length();i++){
+                JSONObject row=rows.getJSONObject(i);
+                long wall=row.getLong("sampled_ms");
+                String date=row.getString("day");
+                if(wall<0 || wall>System.currentTimeMillis()+300000 || !day(wall).equals(date))
+                    throw new org.json.JSONException("Invalid sample time");
+                ContentValues v=new ContentValues();
+                v.put("wall",wall);v.put("day",date);v.put("synced",1);
+                for(String key:new String[]{"average_c","highest_c","lowest_c"}){
+                    if(row.isNull(key)){v.putNull(key);continue;}
+                    Object reading=row.get(key);
+                    if(!(reading instanceof Integer)||((Integer)reading)<-30||((Integer)reading)>70)
+                        throw new org.json.JSONException("Invalid temperature");
+                    v.put(key,(Integer)reading);
+                }
+                Integer a=v.getAsInteger("average_c"),h=v.getAsInteger("highest_c"),l=v.getAsInteger("lowest_c");
+                if((a==null&&h==null&&l==null)||(l!=null&&h!=null&&l>h)
+                        ||(a!=null&&((h!=null&&a>h)||(l!=null&&a<l))))
+                    throw new org.json.JSONException("Invalid temperature range");
+                if(db.insertWithOnConflict("thermal_samples",null,v,SQLiteDatabase.CONFLICT_IGNORE)>=0)restored++;
+            }
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+        return restored;
+    }
+
     synchronized void acknowledgeThermal(org.json.JSONArray rows) throws org.json.JSONException {
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();

@@ -111,7 +111,7 @@ async function route(request,env) {
     "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}});
   if(path==="/dashboard.js"&&method==="GET")return new Response(dashboardScript,{headers:{...baseHeaders,"Content-Type":"text/javascript; charset=utf-8"}});
   if(path==="/health"&&method==="GET")return json({service:"nat-maps-cloud-api",version:"4.1"});
-  if(!["/v1/day","/v1/history","/v1/stations","/v1/backup","/v1/live","/v1/thermal"].includes(path))return json({error:"Not found"},404);
+  if(!["/v1/day","/v1/history","/v1/stations","/v1/backup","/v1/live","/v1/thermal","/v1/thermal/backup"].includes(path))return json({error:"Not found"},404);
   const origin=request.headers.get("Origin");
   if(origin && origin!==url.origin)return json({error:"Origin denied"},403);
   const bearer=/^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(request.headers.get("Authorization")||"");
@@ -124,6 +124,13 @@ async function route(request,env) {
   if(path==="/v1/live"&&method==="GET")return live(request,env.DB,auth.device_id);
   if(path==="/v1/thermal"&&method==="GET")return thermal(request,url,env.DB,auth.device_id);
   if(auth.scope!=="sync")return json({error:"Forbidden"},403);
+  if(path==="/v1/thermal/backup"&&method==="GET"){
+    const cursor=url.searchParams.get("after")??"-1";
+    if(!/^(?:-1|[0-9]{1,15})$/.test(cursor))return json({error:"Invalid cursor"},400);
+    const {results}=await env.DB.prepare("SELECT sampled_ms,day,average_c,highest_c,lowest_c FROM thermal_samples WHERE device_id=? AND sampled_ms>? ORDER BY sampled_ms LIMIT 101").bind(auth.device_id,Number(cursor)).all();
+    const samples=results.slice(0,100);
+    return json({samples,next:results.length>100?samples.at(-1).sampled_ms:null});
+  }
   if(path==="/v1/thermal"&&method==="PUT")return thermal(request,url,env.DB,auth.device_id);
   if(path==="/v1/live"&&method==="PUT")return live(request,env.DB,auth.device_id);
   if(path==="/v1/backup"&&method==="GET"){

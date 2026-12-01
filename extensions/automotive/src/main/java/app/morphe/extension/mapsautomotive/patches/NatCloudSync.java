@@ -98,11 +98,42 @@ final class NatCloudSync {
                         after=cursor;
                     }finally{con.disconnect();}
                 }
-                message="กู้คืนประวัติ "+restored+" วัน";
+                int thermal=restoreThermal(store,token);
+                message="กู้คืนประวัติ "+restored+" วัน · อุณหภูมิ "+thermal+" รายการ";
             }catch(Exception e){message="กู้คืนไม่ได้ กรุณาตรวจโทเคนและการเชื่อมต่อ";}
             final String display=message;
             activity.runOnUiThread(()->{if(!activity.isDestroyed())android.widget.Toast.makeText(activity,display,android.widget.Toast.LENGTH_LONG).show();});
         });
+    }
+
+    private static int restoreThermal(NatHistoryStore store,String token) throws Exception {
+        long cursor=-1;
+        int restored=0;
+        while(true){
+            HttpsURLConnection con=(HttpsURLConnection)new URL(API+"/v1/thermal/backup?after="+cursor).openConnection();
+            try{
+                con.setInstanceFollowRedirects(false);con.setConnectTimeout(6000);con.setReadTimeout(8000);
+                con.setRequestProperty("Authorization","Bearer "+token);
+                if(con.getResponseCode()!=200)throw new java.io.IOException("Thermal backup unavailable");
+                JSONObject page;
+                try(InputStream in=con.getInputStream()){
+                    java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+                    byte[] buffer=new byte[4096];int count;
+                    while((count=in.read(buffer))!=-1){
+                        if(bytes.size()+count>65536)throw new java.io.IOException("Thermal backup too large");
+                        bytes.write(buffer,0,count);
+                    }
+                    page=new JSONObject(bytes.toString("UTF-8"));
+                }
+                org.json.JSONArray samples=page.getJSONArray("samples");
+                if(samples.length()>100)throw new java.io.IOException("Invalid thermal page");
+                restored+=store.restoreThermal(samples);
+                if(page.isNull("next"))return restored;
+                long next=page.getLong("next");
+                if(next<=cursor)throw new java.io.IOException("Invalid thermal cursor");
+                cursor=next;
+            }finally{con.disconnect();}
+        }
     }
 
     private static long nextLive;
