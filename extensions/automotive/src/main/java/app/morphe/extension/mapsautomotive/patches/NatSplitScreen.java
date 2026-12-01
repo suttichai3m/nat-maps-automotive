@@ -1,6 +1,7 @@
 package app.morphe.extension.mapsautomotive.patches;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.*;
 import android.graphics.drawable.Drawable;
