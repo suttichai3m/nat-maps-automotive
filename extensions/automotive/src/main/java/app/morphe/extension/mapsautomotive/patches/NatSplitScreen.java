@@ -54,7 +54,7 @@ final class NatSplitScreen {
  private static final class State {
   FrameLayout host;View nativeView;FrameLayout.LayoutParams original,applied;
   LinearLayout panel,footer,detailsBody;TextView driverSummary;Button evButton,smartButton;TextView soc,arrival,arrivalLabel,speed,power,remaining,rate,distance,eta,gps,byd,heading;
-  ImageView hero;FrameLayout heroFrame;LinearLayout zoomCard;TextView zoomTitle,zoomValue,zoomHint,zoomSource,zoomLabel;TextView todayDuration,todayRate,todayPerKm;TextView range,odo,acDriver,acPassenger,todayKm,todayEnergy,tariff,todayCost,dayNote,outside,battTemp,soh,tyresFront,tyresRear;LocationManager lm;LocationListener listener;
+  ImageView hero;FrameLayout heroFrame;LinearLayout zoomCard;TextView zoomTitle,zoomValue,zoomHint,zoomSource,zoomLabel;TextView todayDuration,todayRate,todayPerKm;TextView range,odo,acDriver,acPassenger,todayKm,todayEnergy,tariff,todayCost,dayNote,outside,battTemp,motorTemp,thermalStatus,soh,tyresFront,tyresRear;LocationManager lm;LocationListener listener;
   WeakReference<View> blocked;int blockedW,blockedH;
   long bearingAt=-1,fixAt=-1,started,lastEvidence=-1,retryAt;
   long forecastAt=-1,forecastSession=-1;double forecastEnergy=Double.NaN,forecastKm=Double.NaN;int forecastSoc;WeakReference<View> forecastPanel;
@@ -87,7 +87,7 @@ final class NatSplitScreen {
  private static void removeUi(State s){
   NatV33Telemetry.stop();
   remove(s.panel);remove(s.footer);s.panel=s.footer=s.detailsBody=null;s.hero=null;s.heroFrame=null;s.zoomCard=null;s.zoomTitle=s.zoomValue=s.zoomHint=s.zoomSource=s.zoomLabel=null;s.todayDuration=s.todayRate=s.todayPerKm=null;s.evButton=null;s.smartButton=null;s.driverSummary=null;
-  s.range=s.odo=s.acDriver=s.acPassenger=s.todayKm=s.todayEnergy=s.tariff=s.todayCost=s.dayNote=s.outside=s.battTemp=s.soh=s.tyresFront=s.tyresRear=null;
+  s.range=s.odo=s.acDriver=s.acPassenger=s.todayKm=s.todayEnergy=s.tariff=s.todayCost=s.dayNote=s.outside=s.battTemp=s.motorTemp=s.thermalStatus=s.soh=s.tyresFront=s.tyresRear=null;
   s.soc=s.arrival=s.arrivalLabel=s.speed=s.power=s.remaining=s.rate=s.distance=s.eta=s.gps=s.byd=s.heading=null;
  }
  private static void restore(State s){
@@ -196,19 +196,24 @@ final class NatSplitScreen {
   cell.setBackground(bg(a,card(s),battery?accent:(s.dark?0xff2c4154:0xffd4dfe6),11));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMargins(dp(a,2),dp(a,2),dp(a,2),dp(a,2));row.addView(cell,lp);
   TextView label=text(a,name,battery?12:11,muted(s),false);label.setMaxLines(2);add(cell,label,-2);
-  TextView value=text(a,"—",battery?30:17,accent,true);value.setSingleLine(true);value.setAutoSizeTextTypeUniformWithConfiguration(battery?24:12,battery?34:19,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+  TextView value=text(a,"—",battery?30:17,accent,true);value.setSingleLine(true);value.setAutoSizeTextTypeUniformWithConfiguration(arrival?26:battery?24:12,arrival?42:battery?34:19,1,android.util.TypedValue.COMPLEX_UNIT_SP);
   add(cell,value,-2);if(arrival)s.arrivalLabel=label;
   cell.setClickable(true);cell.setFocusable(true);cell.setTooltipText("แตะเพื่อขยาย "+name);cell.setOnClickListener(v->zoom(a,s,label,value));return value;
  }
  private static void zoom(Activity a,State s,TextView label,TextView value){
-  if(!active(a)||s.zoomCard==null||!a.hasWindowFocus())return;
+  if(!active(a)||s.zoomCard==null||!a.hasWindowFocus()||!parkedForZoom())return;
   if(s.zoomSource==value){closeZoom(s);return;}
   s.zoomLabel=label;s.zoomSource=value;if(s.heroFrame!=null){ViewGroup.LayoutParams lp=s.heroFrame.getLayoutParams();lp.height=s.heroZoomHeight;s.heroFrame.setLayoutParams(lp);}s.hero.setVisibility(View.INVISIBLE);s.zoomCard.setVisibility(View.VISIBLE);refreshZoom(s);
  }
  private static void closeZoom(State s){s.zoomSource=s.zoomLabel=null;if(s.heroFrame!=null){ViewGroup.LayoutParams lp=s.heroFrame.getLayoutParams();if(lp!=null){lp.height=s.heroNormalHeight;s.heroFrame.setLayoutParams(lp);}}if(s.zoomCard!=null)s.zoomCard.setVisibility(View.GONE);if(s.hero!=null)s.hero.setVisibility(View.VISIBLE);}
+ private static boolean parkedForZoom(){
+  NatReadOnlyVehicle.Values vehicle=NatReadOnlyVehicle.read();
+  NatV33Telemetry.Fast speed=NatV33Telemetry.fast();
+  return vehicle!=null&&"P".equals(vehicle.gear)&&speed!=null&&speed.speed==0;
+ }
  private static void refreshZoom(State s){
   if(s.zoomSource==null||s.zoomLabel==null||s.zoomCard==null)return;
-  if(!s.zoomSource.isShown()){closeZoom(s);return;}
+  if(!parkedForZoom()||!s.zoomSource.isShown()){closeZoom(s);return;}
   set(s.zoomTitle,s.zoomLabel.getText().toString());set(s.zoomValue,s.zoomSource.getText().toString());s.zoomValue.setTextColor(s.zoomSource.getCurrentTextColor());
   s.zoomCard.setContentDescription(s.zoomTitle.getText()+" "+s.zoomValue.getText()+" แตะเพื่อปิด");
  }
@@ -263,7 +268,10 @@ final class NatSplitScreen {
   LinearLayout todayMore=row(a);todayMore.setTag("nat_custom_daily");add(body,todayMore,metricsH);s.todayDuration=metric(a,s,todayMore,"เวลาขับที่บันทึก",fg(s),false,false);s.todayRate=metric(a,s,todayMore,"สิ้นเปลืองช่วงที่วัด",fg(s),false,false);
   LinearLayout perKm=row(a);perKm.setTag("nat_custom_cost");add(body,perKm,metricsH);s.todayPerKm=metric(a,s,perKm,"ค่าไฟช่วงที่วัด / km",green(s),false,false);
   s.dayNote=text(a,"รอข้อมูลรถ • เริ่มนับจากการเปิดแอปวันนี้",10,muted(s),false);add(body,s.dayNote,dp(a,34));
-  LinearLayout v1=row(a);v1.setTag("nat_custom_temperature");add(body,v1,metricsH);s.outside=metric(a,s,v1,"อุณหภูมิภายนอก",fg(s),false,false);s.battTemp=metric(a,s,v1,"อุณหภูมิแบตเฉลี่ย",fg(s),false,false);
+  LinearLayout v1=row(a);v1.setTag("nat_custom_temperature");add(body,v1,metricsH);s.outside=metric(a,s,v1,"อุณหภูมิภายนอก",fg(s),false,false);s.battTemp=metric(a,s,v1,"แบตแรงดันสูง • เฉลี่ย",fg(s),false,false);
+  LinearLayout thermal=row(a);add(body,thermal,metricsH);
+  s.motorTemp=metric(a,s,thermal,"อุณหภูมิมอเตอร์",fg(s),false,false);
+  s.thermalStatus=metric(a,s,thermal,"สัญญาณอุณหภูมิ",fg(s),false,false);
   LinearLayout v2=row(a);v2.setTag("nat_custom_tyres");add(body,v2,metricsH);s.tyresFront=metric(a,s,v2,"ยางหน้า L / R (PSI)",fg(s),false,false);s.tyresRear=metric(a,s,v2,"ยางหลัง L / R (PSI)",fg(s),false,false);
   LinearLayout v3=row(a);v3.setTag("nat_custom_health");add(body,v3,metricsH);s.soh=metric(a,s,v3,"SOH จาก BMS",green(s),false,false);s.byd=metric(a,s,v3,"ข้อมูล BYD",fg(s),false,false);
   LinearLayout m4=row(a);m4.setTag("nat_custom_gps");add(body,m4,metricsH);s.gps=metric(a,s,m4,"GPS",fg(s),false,false);
@@ -415,15 +423,19 @@ final class NatSplitScreen {
   set(s.acDriver,extra==null?"—":extra.driver);set(s.acPassenger,extra==null?"—":extra.passenger);
   int outside=BydBatteryPatch.natFreshOutsideC();set(s.outside,outside==BydOutsideTemperature.UNAVAILABLE?"—":outside+"°C");
   set(s.tyresFront,extra==null?"—":extra.front);set(s.tyresRear,extra==null?"—":extra.rear);
-  String temp="—",health="—";try{
+  String temp="N/A",health="—",thermal="NO SIGNAL";try{
    org.json.JSONObject j=BydBatteryPatch.natHealthSnapshot();
    if(j!=null){long age=j.optLong("soh_read_age_s",-1),ta=j.optLong("temp_read_age_s",-1);
     org.json.JSONObject t=j.optJSONObject("temp_c");
     if(age>=0&&age<=3600&&!j.isNull("soh_percent"))health=j.optString("soh_percent")+"%";
-    if(ta>=0&&ta<=180&&t!=null&&!t.isNull("average"))temp=t.optString("average")+"°C";
+    thermal=NatThermalWarning.dataStatus(ta,t);
+    if(thermal.startsWith("AVAILABLE")||thermal.startsWith("PARTIAL")){
+     Object average=t.opt("average");
+     if(average instanceof Number&&((Number)average).doubleValue()>=-30&&((Number)average).doubleValue()<=70)temp=average+"°C";
+    }
    }
   }catch(Exception ignored){}
-  set(s.battTemp,temp);set(s.soh,health);updateDaily(a,s);
+  set(s.battTemp,temp);set(s.motorTemp,"N/A");set(s.thermalStatus,thermal.split(" • ",2)[0]);set(s.soh,health);updateDaily(a,s);
   boolean finalMatch=route!=null&&!route.held&&f!=null&&route.session==f.session&&NatStabilityMath.matches(route.soc,route.km,f.google,f.km);
   double energy=finalMatch&&Double.isFinite(f.remainingKwh)&&f.remainingKwh>=0?f.remainingKwh:Double.NaN;
   boolean estimated=false;

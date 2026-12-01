@@ -214,6 +214,7 @@ final class NatSmartEvMenu {
   metric("น้ำหล่อเย็น / Inverter","N/A • SDK ยังไม่ยืนยัน");
   metric("สถานะเตือนความร้อน","UNKNOWN • ECU/BMS ยังไม่ยืนยัน");
   metric("สถานะข้อมูล",NatThermalWarning.dataStatus(age,t));
+  metric("คำเตือน ECU/BMS",NatThermalWarning.warningStatus());
   action("คำแนะนำเมื่อหน้าปัดเตือนความร้อน",()->new AlertDialog.Builder(a).setTitle("คำเตือน BYD").setMessage(NatThermalWarning.guidance()).setPositiveButton("ปิด",null).show());
   line("ให้ยึดคำเตือนบนหน้าปัดรถและคู่มือ BYD เป็นหลัก ระบบนี้ไม่ใช่ระบบเตือนความปลอดภัยของรถ");
   line("วันนี้ • "+NatThermalMonitor.today());

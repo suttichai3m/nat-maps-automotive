@@ -20,6 +20,9 @@ final class NatThermalWarning {
         // Existing SDK decoder's validity interval, not an overheat threshold.
         return Double.isFinite(n)&&n==Math.rint(n)&&n>=-30&&n<=70?(int)n:null;
     }
+    static String warningStatus(){
+        return "UNKNOWN • ยังไม่มีสัญญาณเตือน ECU/BMS ที่ยืนยันได้";
+    }
     static String guidance(){
         return "หากหน้าปัด BYD เตือนแบตเตอรี่แรงดันสูงร้อนเกินไป ให้หยุดรถอย่างปลอดภัยเพื่อให้ระบบเย็นลง\n"
             +"หากไฟเตือนแบตเตอรี่ร้อนเกินไปกะพริบ ให้หยุดรถในที่ปลอดภัยทันทีและออกจากรถโดยเร็ว\n"

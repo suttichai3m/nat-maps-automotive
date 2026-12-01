@@ -144,7 +144,8 @@ public final class UpdateCheck {
         /** The newest version a notification was posted for or the dialog showed as newer. */
         String notified;
         /** The APK the report server last offered: its patches version, direct link and size (null, 0: none). */
-        String apkVersion, apkUrl;
+        String apkVersion, apkUrl, apkHash;
+        long apkCode;
         long apkSize;
 
         JSONObject toJson() throws JSONException {
@@ -152,7 +153,7 @@ public final class UpdateCheck {
                     .putOpt("failure", failure).putOpt("tag", tag).putOpt("latest", latest)
                     .putOpt("published_at", publishedAt).putOpt("notes", notes)
                     .put("no_release", noRelease).putOpt("etag", etag).putOpt("notified", notified)
-                    .putOpt("apk_version", apkVersion).putOpt("apk_url", apkUrl).put("apk_size", apkSize);
+                    .putOpt("apk_version", apkVersion).putOpt("apk_url", apkUrl).put("apk_size", apkSize).putOpt("apk_hash",apkHash).put("apk_code",apkCode);
         }
 
         /**
@@ -177,6 +178,8 @@ public final class UpdateCheck {
                 state.notified = text(json, "notified");
                 state.apkVersion = text(json, "apk_version");
                 state.apkUrl = text(json, "apk_url");
+                state.apkHash = text(json,"apk_hash");
+                state.apkCode = json.optLong("apk_code");
                 state.apkSize = json.optLong("apk_size", 0);
             } catch (JSONException | RuntimeException error) {
                 return unreadable();
@@ -268,6 +271,8 @@ public final class UpdateCheck {
     static final class Offer {
         final String version, url;
         final long size;
+        String sha256;
+        long code;
 
         Offer(String version, String url, long size) {
             this.version = version;
@@ -298,6 +303,11 @@ public final class UpdateCheck {
      */
     static Offer installable(State s, String installed, boolean asks) {
         if (!asks || s.apkVersion == null || s.apkUrl == null || s.apkSize <= 0) return null;
+        if (s.apkHash != null && s.apkCode > 0) {
+            Offer offer=new Offer(s.apkVersion,s.apkUrl,s.apkSize);
+            offer.sha256=s.apkHash;offer.code=s.apkCode;
+            return offer;
+        }
         Integer order = compare(s.apkVersion, installed);
         if (order == null || order <= 0) return null;
         if (s.apkVersion.contains("-dev.") && (installed == null || !installed.contains("-dev."))) return null;
@@ -315,7 +325,8 @@ public final class UpdateCheck {
     static String applyOffer(State state, OfferResponse response) {
         if (response.status == 204) {
             state.apkVersion = state.apkUrl = null;
-            state.apkSize = 0;
+            state.apkSize = state.apkCode = 0;
+            state.apkHash = null;
             return "no APK offered";
         }
         if (response.status == 200) {
@@ -323,12 +334,18 @@ public final class UpdateCheck {
                 JSONObject json = new JSONObject(response.body == null ? "" : response.body);
                 String version = text(json, "version"), url = text(json, "url");
                 long size = json.optLong("size", 0);
+                String hash = text(json,"sha256");
+                long code = json.optLong("version_code");
+                if (hash==null || !hash.matches("[0-9a-f]{64}") || code<=0
+                        || json.optInt("min_sdk",Integer.MAX_VALUE)>Build.VERSION.SDK_INT)
+                    throw new JSONException("invalid APK identity");
                 if (version(version) == null || url == null || !url.startsWith("https://") || size <= 0 || size > ApkInstaller.MAX_BYTES) {
                     throw new JSONException("not an offer");
                 }
                 state.apkVersion = version;
                 state.apkUrl = url;
                 state.apkSize = size;
+                state.apkHash = hash;state.apkCode = code;
                 return "APK " + version + " offered (" + ApkInstaller.megabytes(size) + ")";
             } catch (JSONException | RuntimeException error) {
                 return "APK offer unreadable";
@@ -343,8 +360,9 @@ public final class UpdateCheck {
         return expected == null || expected.isEmpty() ? null : sameSigner(context, expected);
     }
 
+    private static final String NAT_OTA = "https://nat-maps-ota.mahcomsci50.workers.dev";
     static boolean asksServer(Boolean sameSigner) {
-        return asksServer(Build.VERSION.SDK_INT, ReportPatch.URL, BuildConfig.MAPS_CAR_APK_SIGNER, sameSigner);
+        return Build.VERSION.SDK_INT >= 29;
     }
 
     /** Whether this app's one signing certificate has the SHA-256 [expected] (hex); null when it cannot be read. */
@@ -779,7 +797,7 @@ public final class UpdateCheck {
             connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
             connection.setReadTimeout(READ_TIMEOUT_MS);
             connection.setRequestProperty("Accept", "application/json");
-            connection.setRequestProperty("X-MapsCar-Key", key);
+            if (!key.isEmpty()) connection.setRequestProperty("X-MapsCar-Key", key);
             connection.setRequestProperty("User-Agent", userAgent);
             int status = connection.getResponseCode();
             if (status == 200) {
@@ -827,7 +845,7 @@ public final class UpdateCheck {
             String etag = before.latest != null || before.noRelease ? before.etag : null;
             response = fetch(api, etag, "MapsCar/" + installed());
         }
-        OfferResponse offer = asksServer(sameSigner(context)) ? fetchOffer(ReportPatch.URL, ReportPatch.KEY, "MapsCar/" + installed()) : null;
+        OfferResponse offer = asksServer(sameSigner(context)) ? fetchOffer(NAT_OTA, "", "MapsCar/" + installed()) : null;
         long now = System.currentTimeMillis();
         String[] what = new String[2];
         State after = update(context, state -> {

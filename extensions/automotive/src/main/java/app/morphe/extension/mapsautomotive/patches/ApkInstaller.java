@@ -240,12 +240,16 @@ final class ApkInstaller {
             }
             ReportLog.i(TAG, "Update install: downloaded " + megabytes(size) + " in " + (SystemClock.elapsedRealtime() - started) / 1000 + " s");
             status(job, thai ? "กำลังตรวจไฟล์…" : "Checking the file…", true);
-            verify(app, file, thai);
+            verify(app, file, thai, offer);
             if (job.cancelled) {
                 done(app, job, null, "stopped (the dialog closed)", false);
                 return;
             }
-            commit(app, job, file);
+            // The existing Maps hooks expose positive route observations, but no authoritative idle state.
+            // A missing or expired route observation must never authorize installation.
+            throw new Failure("native navigation idle state unavailable",
+                    thai ? "ระงับการติดตั้ง · ยืนยันว่าไม่มีการนำทางไม่ได้"
+                         : "Installation blocked: navigation idle state cannot be verified.");
         } catch (Failure failure) {
             done(app, job, failure.text, failure.getMessage(), true);
         } catch (Throwable error) {
@@ -274,7 +278,7 @@ final class ApkInstaller {
         }
         UpdateCheck.State now = new UpdateCheck.State();
         UpdateCheck.applyOffer(now, response);
-        if (now.apkVersion != null && (!offer.version.equals(now.apkVersion) || !offer.url.equals(now.apkUrl))) {
+        if (now.apkVersion != null && (!offer.version.equals(now.apkVersion) || !offer.url.equals(now.apkUrl) || !java.util.Objects.equals(offer.sha256,now.apkHash) || offer.code!=now.apkCode)) {
             UpdateCheck.update(app, state -> UpdateCheck.applyOffer(state, response));
             throw new Failure("changed to " + now.apkVersion, thai ? "อัปเดตที่มีให้เปลี่ยนเป็น " + now.apkVersion + " แล้ว แตะ \"ตรวจตอนนี้\" แล้วลองใหม่"
                     : "The update on offer changed to " + now.apkVersion + ". Tap Check now, then try again.");
@@ -358,7 +362,17 @@ final class ApkInstaller {
      * are asked for.
      */
     @SuppressWarnings("deprecation")
-    private static void verify(Context app, File file, boolean thai) throws Failure {
+    private static void verify(Context app, File file, boolean thai, UpdateCheck.Offer offer) throws Failure {
+        try (InputStream stream = new FileInputStream(file)) {
+            MessageDigest digest=MessageDigest.getInstance("SHA-256");
+            byte[] buffer=new byte[65536];
+            int count;
+            while ((count=stream.read(buffer))!=-1) digest.update(buffer,0,count);
+            if (file.length()!=offer.size || !UpdateCheck.hex(digest.digest()).equals(offer.sha256))
+                throw new IOException("hash or size mismatch");
+        } catch (Exception error) {
+            throw new Failure("APK integrity check failed",thai?"ตรวจ SHA-256 ของ APK ไม่ผ่าน":"APK SHA-256 verification failed.");
+        }
         PackageManager manager = app.getPackageManager();
         PackageInfo info = manager.getPackageArchiveInfo(file.getPath(), PackageManager.GET_SIGNATURES | PackageManager.GET_SIGNING_CERTIFICATES);
         if (info == null) throw new Failure("not a readable APK", (thai ? "ไฟล์เสียหรือไม่ใช่ APK" : "The file is damaged or not an APK.") + tryAgain(thai));
@@ -369,24 +383,19 @@ final class ApkInstaller {
         if (signers == null || signers.length != 1) {
             throw new Failure("signers unreadable", thai ? "อ่านลายเซ็นของไฟล์ไม่ได้" : "The file's signature is unreadable.");
         }
-        String signer;
         try {
-            signer = UpdateCheck.hex(MessageDigest.getInstance("SHA-256").digest(signers[0].toByteArray()));
-        } catch (Exception error) {
-            throw new Failure("signer unreadable: " + error, thai ? "อ่านลายเซ็นของไฟล์ไม่ได้" : "The file's signature is unreadable.");
-        }
-        if (!signer.equalsIgnoreCase(BuildConfig.MAPS_CAR_APK_SIGNER)) {
-            throw new Failure("another signer " + signer.substring(0, 12), thai ? "APK นี้เซ็นด้วย key อื่น จึงติดตั้งทับแอปนี้ไม่ได้"
-                    : "The APK is signed with another key, so it cannot install over this app.");
-        }
-        try {
-            long installed = manager.getPackageInfo(app.getPackageName(), 0).getLongVersionCode();
-            if (info.getLongVersionCode() < installed) {
-                throw new Failure("older version code " + info.getLongVersionCode() + " < " + installed, thai
-                        ? "APK นี้เป็น Maps เวอร์ชันเก่ากว่าที่ติดตั้งอยู่ Android จึงไม่ติดตั้งทับ" : "This APK has an older Maps than the one installed, so Android won't install it over it.");
+            PackageInfo installed = manager.getPackageInfo(app.getPackageName(),
+                    PackageManager.GET_SIGNATURES | PackageManager.GET_SIGNING_CERTIFICATES);
+            Signature[] current = installed.signingInfo != null
+                    ? installed.signingInfo.getApkContentsSigners() : installed.signatures;
+            if (current == null || current.length != 1 || !current[0].equals(signers[0])) {
+                throw new Failure("installed signer mismatch", thai ? "ลายเซ็นไม่ตรงกับแอปที่ติดตั้ง" : "Installed app signer differs.");
+            }
+            if (info.getLongVersionCode() != offer.code || info.getLongVersionCode() <= installed.getLongVersionCode()) {
+                throw new Failure("version code must increase", thai ? "ต้องใช้รุ่นที่ใหม่กว่ารุ่นที่ติดตั้ง" : "Version code must increase.");
             }
         } catch (PackageManager.NameNotFoundException error) {
-            // Not reached for this app's own package.
+            throw new Failure("installed app unavailable", thai ? "ตรวจแอปที่ติดตั้งไม่ได้" : "Installed app unavailable.");
         }
         ReportLog.i(TAG, "Update install: the file is " + info.packageName + " " + info.versionName + " with the expected signer");
     }
