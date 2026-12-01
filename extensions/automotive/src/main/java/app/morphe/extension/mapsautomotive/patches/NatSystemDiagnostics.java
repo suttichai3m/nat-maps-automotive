@@ -121,7 +121,7 @@ final class NatSystemDiagnostics {
             surface=dark?0xff14232b:0xffedf2ef;cardColor=dark?0xff20303a:0xffffffff;accent=dark?0xff74dba8:0xff137548;
             LinearLayout body=new LinearLayout(host);body.setOrientation(1);body.setPadding(dp(16),dp(12),dp(16),dp(12));body.setBackgroundColor(surface);
             LinearLayout header=card(body);heading(header,"NAT SYSTEM DIAGNOSTICS");monitorStatus=text(header,"Waiting for sample",14);monitorStatus.setTextColor(accent);
-            text(header,"V2.0.4 • Maps process including NAT • Use while parked",12).setTextColor(muted);
+            text(header,NatBuildInfo.release()+" • Maps process including NAT • Use while parked",12).setTextColor(muted);
             LinearLayout resourcesCard=card(body);heading(resourcesCard,"01  Performance");
             LinearLayout metrics=row(resourcesCard);cpuMetric=metric(metrics,"APP CPU");pssMetric=metric(metrics,"APP RAM / PSS");
             ramMetric=metric(row(resourcesCard),"SYSTEM RAM USED");
@@ -142,7 +142,7 @@ final class NatSystemDiagnostics {
             button(actions,"Export Diagnostic TXT + JSON",this::export);
             button(actions,"Vehicle Signal Monitor • บันทึกค่าดิบ",()->{dialog.dismiss();MAIN.postDelayed(()->NatSignalRecorder.show(host),200);});
             ScrollView scroll=new ScrollView(host);scroll.setFillViewport(true);scroll.addView(body);
-            dialog=new AlertDialog.Builder(host,dark?android.R.style.Theme_DeviceDefault_Dialog_Alert:android.R.style.Theme_DeviceDefault_Light_Dialog_Alert).setTitle("NAT V2.0.4 • System Diagnostics").setView(scroll).setPositiveButton("Close",null).create();
+            dialog=new AlertDialog.Builder(host,dark?android.R.style.Theme_DeviceDefault_Dialog_Alert:android.R.style.Theme_DeviceDefault_Light_Dialog_Alert).setTitle("NAT "+NatBuildInfo.release()+" • System Diagnostics").setView(scroll).setPositiveButton("Close",null).create();
             dialog.setOnDismissListener(d->{closed=true;stop();if(current.get()==this)current.clear();});
             dialog.show();if(dialog.getWindow()!=null){int width=host.getWindow().getDecorView().getWidth();if(width>0)dialog.getWindow().setLayout(Math.min(width,dp(760)),android.view.ViewGroup.LayoutParams.WRAP_CONTENT);}
             start();
@@ -209,7 +209,7 @@ final class NatSystemDiagnostics {
             return new JSONObject().put("schema","nat-diagnostics-2.0.3").put("app_version","2.0.4").put("captured_wall_ms",System.currentTimeMillis()).put("monitoring",running).put("process_scope","Maps process including NAT; no other processes").put("cpu_normalization","all logical cores").put("history",hist).put("byd",bydSnapshot==null?JSONObject.NULL:bydSnapshot).put("gps",new JSONObject().put("status",running?gpsStatus:"PAUSED").put("last_observed_status",gpsStatus).put("permission",permission).put("provider_enabled",enabled==null?JSONObject.NULL:enabled).put("request_active",requested).put("callback_registered",registered).put("fix_age_ms",number(fixAt<0?Double.NaN:NatDiagnosticMath.age(now,fixAt))).put("fix_cached",fixCached).put("accuracy_m",number(accuracy)).put("gnss_age_ms",number(gnssAt<0?Double.NaN:NatDiagnosticMath.age(now,gnssAt))).put("seen",count(f?satCount:-1)).put("used",count(f?usedCount:-1)).put("satellites",sat));
         }
         void export(){
-            final String json,txt;try{json=report().toString(2);txt="NAT V2.0.4 System Diagnostics\n"+resources.getText()+"\n"+gps.getText()+"\n"+byd.getText()+"\n"+notes.getText()+"\n\n"+json;}catch(Exception e){Toast.makeText(host,"Export unavailable",Toast.LENGTH_SHORT).show();return;}
+            final String json,txt;try{json=report().toString(2);txt="NAT "+NatBuildInfo.release()+" System Diagnostics\n"+resources.getText()+"\n"+gps.getText()+"\n"+byd.getText()+"\n"+notes.getText()+"\n\n"+json;}catch(Exception e){Toast.makeText(host,"Export unavailable",Toast.LENGTH_SHORT).show();return;}
             IO.execute(()->{String result;try{
                 File dir=app.getExternalFilesDir("nat_diagnostics");if(dir==null)dir=new File(app.getFilesDir(),"nat_diagnostics");if(!dir.isDirectory()&&!dir.mkdirs())throw new java.io.IOException();
                 String base="NAT-diagnostic-"+System.currentTimeMillis();write(new File(dir,base+".json"),json);write(new File(dir,base+".txt"),txt);result="Exported TXT + JSON: "+dir.getAbsolutePath()+"/"+base;

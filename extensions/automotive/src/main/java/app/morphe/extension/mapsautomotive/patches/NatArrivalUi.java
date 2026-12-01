@@ -27,14 +27,10 @@ public final class NatArrivalUi {
     private static final Pattern ARRIVAL = Pattern.compile("(?iu)^\\s*(?:Arrive with|Arrival battery|ไปถึงโดยเหลือ|แบตเมื่อถึง|แบตเตอรี่เมื่อถึง(?:ปลายทาง)?|แบตเมื่อไปถึง)\\s*([+−-]?[0-9]{1,3}\\s*[%％])\\s*$");
     // Only accept an unlabelled percentage in a route summary containing distance and time.
     private static final Pattern PERCENT = Pattern.compile("(?<![0-9+−-])([+−-]?[0-9]{1,3}\\s*[%％])");
-    private static final Pattern DISTANCE = Pattern.compile("(?iu)[0-9]+(?:[.,][0-9]+)?\\s*(?:กม\\.?|km|mi|เมตร|m\\b)");
+    private static final Pattern DISTANCE = Pattern.compile("(?iu)[0-9]+(?:[.,][0-9]+)?\\s*(?:กม\\.?|km|mi|เมตร|ม\\.|m\\b)");
     private static final Pattern TIME = Pattern.compile("(?iu)(?:[0-9]{1,2}:[0-9]{2}|[0-9]+\\s*(?:นาที|ชม\\.?|min|hr|hours?))");
     static double routeKm(CharSequence text) {
-        Matcher m=Pattern.compile("(?iu)([0-9]+(?:[.,][0-9]+)?)\\s*(?:กม\\.?|km)").matcher(text);
-        if(!m.find()) return Double.NaN;
-        String number=m.group(1);
-        if(m.find()) return Double.NaN;
-        try { return Double.parseDouble(number.replace(',','.')); } catch(NumberFormatException e) { return Double.NaN; }
+        return NatNavigationSummary.routeKm(text);
     }
     private static boolean routeSummary(CharSequence text) {
         return DISTANCE.matcher(text).find() && TIME.matcher(text).find();

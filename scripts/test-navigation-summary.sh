@@ -21,7 +21,16 @@ class TestNav {
  Integer[] sexp={75,75,-66,32,null,null,null,null,null};
  for(int i=0;i<split.length;i++) if(!java.util.Objects.equals(sexp[i],NatNavigationSummary.parseParts(java.util.Arrays.asList(split[i])))) throw new AssertionError(java.util.Arrays.toString(split[i]));
  if(NatNavigationSummary.isExplicitSoc("75%") || !NatNavigationSummary.isExplicitSoc("Arrival battery: 75%") || NatNavigationSummary.isExplicitSoc("Arrival battery: 101%")) throw new AssertionError("explicit label");
- System.out.println("PASS: 53 navigation summary cases (25 original + 16 expanded + 9 split + 3 explicit-label)");
+ String shortRoute="5 นาที · 800 ม. · 19:55 · 71%";
+ if(!Integer.valueOf(71).equals(NatNavigationSummary.parse(shortRoute))) throw new AssertionError(shortRoute);
+ for(String meters:new String[]{"800 m","800 ม.","800 เมตร",shortRoute}){
+  if(NatNavigationSummary.routeKm(meters)!=.8)throw new AssertionError(meters);
+ }
+ if(!"5 นาที".equals(NatNavigationSummary.travelTime(shortRoute)))throw new AssertionError(shortRoute);
+ if(!"1 hr 25 min".equals(NatNavigationSummary.travelTime("1 hr 25 min · 67 km · 19:55")))throw new AssertionError("long duration");
+ if(!Double.isNaN(NatNavigationSummary.routeKm("5 min")) || !Double.isNaN(NatNavigationSummary.routeKm("800 m 900 m")))throw new AssertionError("invalid distance");
+ if(!"← ".equals(NatNavigationSummary.turnIcon("Turn left onto Main Street")) || !NatNavigationSummary.turnIcon("Main Street").isEmpty())throw new AssertionError("maneuver icon");
+ System.out.println("PASS: navigation summary including sub-kilometer routes, duration and turn icon");
  }
 }
 JAVA

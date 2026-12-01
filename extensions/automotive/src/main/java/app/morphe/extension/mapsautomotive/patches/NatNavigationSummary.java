@@ -6,9 +6,38 @@ import java.util.regex.Pattern;
 /** Only distance + ETA + one arrival SOC; bare percentages are not navigation summaries. */
 final class NatNavigationSummary {
     private static final String SEP = "(?:\\s*[·•・|]\\s*|\\s+)";
-    private static final String DIST = "[0-9]+(?:[.,][0-9]+)?\\s*(?:กม\\.?|km|mi|เมตร|m)";
+    private static final String DIST = "[0-9]+(?:[.,][0-9]+)?\\s*(?:กม\\.?|km|mi|เมตร|ม\\.|m)";
     private static final String ETA = "(?:(?:ถึง|Arrive at|Arrival at|ETA)\\s*)?(?:[01]?[0-9]|2[0-3]):[0-5][0-9](?:\\s*(?:น\\.?|AM|PM))?";
     private static final String DURATION = "[0-9]+\\s*(?:ชม\\.?|h|hr|hours?)(?:\\s*[0-9]+\\s*(?:นาที|min|minutes?))?|[0-9]+\\s*(?:นาที|min|minutes?)";
+    private static final Pattern ROUTE_DISTANCE = Pattern.compile("(?iu)(?<![0-9.,])([0-9]+(?:[.,][0-9]+)?)\\s*(กม\\.?|km|mi|เมตร|ม\\.|m)(?![\\p{L}])");
+    private static final Pattern TRAVEL_TIME = Pattern.compile("(?iu)^(?:" + DURATION + ")(?=$|\\s|[·•・|])");
+
+    static double routeKm(CharSequence text) {
+        Matcher match = ROUTE_DISTANCE.matcher(normalize(text));
+        if (!match.find()) return Double.NaN;
+        double value = Double.parseDouble(match.group(1).replace(',', '.'));
+        String unit = match.group(2).toLowerCase(java.util.Locale.ROOT);
+        if (match.find() || !Double.isFinite(value)) return Double.NaN;
+        if (unit.equals("เมตร") || unit.equals("ม.") || unit.equals("m")) return value / 1000;
+        return unit.equals("mi") ? value * 1.609344 : value;
+    }
+
+    static String travelTime(CharSequence text) {
+        String normalized = normalize(text);
+        Matcher match = TRAVEL_TIME.matcher(normalized);
+        if (!match.find()) return null;
+        return match.end() == normalized.length() || Double.isFinite(routeKm(normalized))
+                ? match.group() : null;
+    }
+    // Only decorate explicit next-maneuver verbs supplied by Maps.
+    static String turnIcon(CharSequence instruction) {
+        String text = normalize(instruction).toLowerCase(java.util.Locale.ROOT);
+        if (text.startsWith("เลี้ยวซ้าย") || text.startsWith("turn left")) return "← ";
+        if (text.startsWith("เลี้ยวขวา") || text.startsWith("turn right")) return "→ ";
+        if (text.startsWith("ตรงไป") || text.startsWith("continue straight")) return "↑ ";
+        if (text.startsWith("กลับรถ") || text.startsWith("make a u-turn")) return "↶ ";
+        return "";
+    }
     private static final String LABEL = "(?:Arrival battery|Arrive with|Battery on arrival|แบตเมื่อถึง(?:ปลายทาง)?|แบตเตอรี่เมื่อถึง(?:ปลายทาง)?|ไปถึงโดยเหลือ)";
     private static final String ICON = "(?:\\uFFFC|🔋)";
     private static final Pattern NAV = Pattern.compile("(?iu)^\\s*(?:(?:"+DURATION+")"+SEP+")?"+DIST+SEP+ETA+SEP+"(?:(?:"+LABEL+")\\s*[:：]?\\s*)?(?:"+ICON+"\\s*)?("+NatSignedSoc.TOKEN+")(?:\\s|\\uFFFC|🔋)*$");

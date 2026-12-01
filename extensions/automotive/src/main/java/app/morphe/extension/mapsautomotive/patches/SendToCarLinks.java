@@ -178,6 +178,8 @@ public final class SendToCarLinks {
         }
     }
 
+    private static final java.util.WeakHashMap<Activity, Boolean> ROUTE_PROMPTS = new java.util.WeakHashMap<>();
+
     private static void deliver(Target target, WeakReference<Activity> asking, Intent intent, Uri referrer, String link,
                                 InFlight entry, Result result) {
         synchronized(expanding){
@@ -212,6 +214,30 @@ public final class SendToCarLinks {
             }
             return;
         }
+        if (sentTrip && screen != null && FloatingMaps.otaNavigation(screen) == NatOtaGate.Navigation.ACTIVE) {
+            if (!screen.hasWindowFocus() || !NatCloudPairing.parked()) {
+                android.widget.Toast.makeText(screen, "จอดรถก่อนเปิดปลายทางจากโทรศัพท์", android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (ROUTE_PROMPTS.putIfAbsent(screen, Boolean.TRUE) != null) return;
+            final String tripType = type;
+            android.app.AlertDialog prompt = new android.app.AlertDialog.Builder(screen).setTitle("Send to Car")
+                    .setItems(new String[]{"Replace Current Route", "Add Stop • ยังยืนยันการรองรับไม่ได้", "Cancel"},
+                            (dialog, option) -> {
+                                if (option == 0 && NatCloudPairing.parked() && !screen.isFinishing() && !screen.isDestroyed())
+                                    openResolved(target, intent, referrer, result, true, tripType);
+                                if (option == 1)
+                                    android.widget.Toast.makeText(screen, "Maps ยังไม่มีช่องทางเพิ่มจุดแวะที่ยืนยันได้", android.widget.Toast.LENGTH_LONG).show();
+                            }).create();
+            prompt.setOnDismissListener(dialog -> ROUTE_PROMPTS.remove(screen));
+            prompt.show();
+            return;
+        }
+        openResolved(target, intent, referrer, result, sentTrip, type);
+    }
+
+    private static void openResolved(Target target, Intent intent, Uri referrer, Result result,
+                                     boolean sentTrip, String type) {
         try {
             ReportLog.i(TAG, "short link expanded (" + result.detail + "), opening it in Maps");
             target.morpheOpenMapsLink(intent, referrer, result.url);

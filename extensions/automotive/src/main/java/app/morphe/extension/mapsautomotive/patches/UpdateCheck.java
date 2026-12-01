@@ -538,7 +538,7 @@ public final class UpdateCheck {
         if (s.latest != null) return (thai ? "ล่าสุดบน GitHub: " : "Latest on GitHub: ") + s.latest;
         if (s.noRelease) return thai ? "ยังไม่มีเวอร์ชันที่ปล่อย" : "No release yet";
         if (s.failedAt > 0) return thai ? "ตรวจไม่สำเร็จ · แตะเพื่อดู" : "Check failed · tap for details";
-        return s.auto ? (thai ? "ตรวจวันละครั้ง · แตะเพื่อดู" : "Checks once a day · tap for details")
+        return s.auto ? (thai ? "เปิดการตรวจอัตโนมัติ · แตะเพื่อดู" : "Checks once a day · tap for details")
                 : (thai ? "ตรวจอัตโนมัติปิดอยู่ · แตะเพื่อดู" : "Automatic check off · tap for details");
     }
 

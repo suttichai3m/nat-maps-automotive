@@ -244,7 +244,12 @@ final class NatSplitScreen {
   cell.setClickable(true);cell.setFocusable(true);cell.setTooltipText("แตะเพื่อขยาย "+name);cell.setOnClickListener(v->zoom(a,s,label,value));return value;
  }
  private static void zoom(Activity a,State s,TextView label,TextView value){
-  if(s.panel==null||!active(a)||s.zoomCard==null||!a.hasWindowFocus()||!parkedForZoom())return;
+  if(s.panel==null||!active(a)||s.zoomCard==null||!a.hasWindowFocus())return;
+  if(!parkedForZoom()){
+   NatV33Telemetry.request();
+   Toast.makeText(a,"ขยายตัวเลขได้เมื่อเข้าเกียร์ P และมีความเร็ว 0 ล่าสุด",Toast.LENGTH_SHORT).show();
+   return;
+  }
   if(s.zoomSource==value){closeZoom(s);return;}
   s.zoomLabel=label;s.zoomSource=value;if(s.heroFrame!=null){ViewGroup.LayoutParams lp=s.heroFrame.getLayoutParams();lp.height=s.heroZoomHeight;s.heroFrame.setLayoutParams(lp);}s.hero.setVisibility(View.INVISIBLE);s.zoomCard.setVisibility(View.VISIBLE);refreshZoom(s);
  }
@@ -286,7 +291,7 @@ final class NatSplitScreen {
   s.heroFrame=new FrameLayout(a);add(panel,s.heroFrame,heroH);s.heroFrame.addView(s.hero,new FrameLayout.LayoutParams(-1,-1));
   s.zoomCard=vertical(a);s.zoomCard.setGravity(Gravity.CENTER);s.zoomCard.setPadding(dp(a,6),dp(a,3),dp(a,6),dp(a,3));s.zoomCard.setBackground(bg(a,card(s),blue(s),10));
   s.zoomTitle=text(a,"",16,fg(s),true);s.zoomTitle.setSingleLine(true);s.zoomTitle.setAutoSizeTextTypeUniformWithConfiguration(11,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);add(s.zoomCard,s.zoomTitle,dp(a,23));
-  s.zoomValue=text(a,"—",48,fg(s),true);s.zoomValue.setMaxLines(2);s.zoomValue.setAutoSizeTextTypeUniformWithConfiguration(16,58,1,android.util.TypedValue.COMPLEX_UNIT_SP);s.zoomCard.addView(s.zoomValue,new LinearLayout.LayoutParams(-1,0,1));
+  s.zoomValue=text(a,"—",48,fg(s),true);s.zoomValue.setMaxLines(2);s.zoomValue.setAutoSizeTextTypeUniformWithConfiguration(16,64,1,android.util.TypedValue.COMPLEX_UNIT_SP);s.zoomCard.addView(s.zoomValue,new LinearLayout.LayoutParams(-1,0,1));
   s.zoomHint=text(a,"แตะเพื่อปิด ×",12,muted(s),false);add(s.zoomCard,s.zoomHint,dp(a,18));
   s.heroFrame.addView(s.zoomCard,new FrameLayout.LayoutParams(-1,-1));s.zoomCard.setVisibility(View.GONE);s.zoomCard.setClickable(true);s.zoomCard.setFocusable(true);s.zoomCard.setOnClickListener(v->closeZoom(s));
   
@@ -312,7 +317,7 @@ final class NatSplitScreen {
   add(body,text(a,"TODAY  •  ช่วงที่แอปบันทึกวันนี้",12,fg(s),true),dp(a,22));
   LinearLayout daily=row(a);daily.setTag("nat_custom_daily");add(body,daily,metricsH);s.todayKm=metric(a,s,daily,"ระยะจาก ODO ที่บันทึก",fg(s),false,false);s.todayEnergy=metric(a,s,daily,"พลังงานสุทธิช่วงที่วัด",fg(s),false,false);
   LinearLayout costs=row(a);costs.setTag("nat_custom_cost");add(body,costs,metricsH);s.tariff=metric(a,s,costs,"ค่าไฟ / kWh  ⚙",blue(s),false,false);s.todayCost=metric(a,s,costs,"ค่าไฟช่วงที่วัด (ประมาณ)",green(s),false,false);
-  View tariffCell=(View)s.tariff.getParent();tariffCell.setTooltipText("แตะขยาย • กดค้างเพื่อตั้งค่าไฟเมื่อจอด");tariffCell.setOnLongClickListener(v->{NatV33Telemetry.Fast f=NatV33Telemetry.fast();if(f!=null&&Double.isFinite(f.speed)&&f.speed<=1)editTariff(a,s);else Toast.makeText(a,"ตั้งค่าเมื่อจอดรถ",Toast.LENGTH_SHORT).show();return true;});
+  View tariffCell=(View)s.tariff.getParent();tariffCell.setTooltipText("แตะขยาย • กดค้างเพื่อตั้งค่าไฟเมื่อจอด");tariffCell.setOnLongClickListener(v->{editTariff(a,s);return true;});
   LinearLayout todayMore=row(a);todayMore.setTag("nat_custom_daily");add(body,todayMore,metricsH);s.todayDuration=metric(a,s,todayMore,"เวลาขับที่บันทึก",fg(s),false,false);s.todayRate=metric(a,s,todayMore,"สิ้นเปลืองช่วงที่วัด",fg(s),false,false);
   LinearLayout perKm=row(a);perKm.setTag("nat_custom_cost");add(body,perKm,metricsH);s.todayPerKm=metric(a,s,perKm,"ค่าไฟช่วงที่วัด / km",green(s),false,false);
   s.dayNote=text(a,"รอข้อมูลรถ • เริ่มนับจากการเปิดแอปวันนี้",10,muted(s),false);add(body,s.dayNote,dp(a,34));
@@ -359,9 +364,9 @@ final class NatSplitScreen {
   add(panel,text(a,"การเลี้ยวล่วงหน้า",15,fg(s),true),dp(a,42));
   add(panel,text(a,"Maps ยังไม่ส่งข้อมูลการเลี้ยวล่วงหน้า",13,muted(s),false),dp(a,54));
   panel.addView(new View(a),new LinearLayout.LayoutParams(-1,0,1));
-  s.navRoute=text(a,"ETA และระยะทาง: N/A",17,fg(s),true);s.navRoute.setMaxLines(2);
-  add(panel,s.navRoute,dp(a,52));
-  s.navSignal=text(a,"การจราจร · ดูสีบนแผนที่",12,muted(s),false);add(panel,s.navSignal,dp(a,28));
+  s.navRoute=text(a,"ETA และระยะทาง: N/A",17,fg(s),true);s.navRoute.setMaxLines(3);
+  add(panel,s.navRoute,dp(a,74));
+  s.navSignal=text(a,"ระดับการจราจร: N/A · ดูสีบนแผนที่",12,muted(s),false);add(panel,s.navSignal,dp(a,28));
   FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(width,mapH,Gravity.TOP|Gravity.LEFT);
   params.leftMargin=s.applied.width;s.host.addView(panel,params);
  }
@@ -370,12 +375,16 @@ final class NatSplitScreen {
   if(s.navReadAt<0||now-s.navReadAt>=1000){
    s.navReadAt=now;
    String[] guidance=FloatingMaps.guidanceText(a);
-   set(s.nextTurn,guidance==null?(route==null?"ยังไม่มีเส้นทางที่ยืนยันได้":"ไม่มีคำแนะนำจาก Maps"):guidance[0]);
+   set(s.nextTurn,guidance==null?(route==null?"ยังไม่มีเส้นทางที่ยืนยันได้":"ไม่มีคำแนะนำจาก Maps"):NatNavigationSummary.turnIcon(guidance[0])+guidance[0]);
    set(s.navDetail,guidance==null?"":guidance[1]);
   }
-  String distance=route!=null&&Double.isFinite(route.km)?fmt(route.km,"กม."):"N/A";
+  String distance=route!=null&&Double.isFinite(route.km)?routeDistance(route.km):"N/A";
   String eta=route!=null&&route.eta!=null?route.eta:"N/A";
-  set(s.navRoute,"ถึง "+eta+"  ·  เหลือ "+distance+(route!=null&&route.held?"\nข้อมูลล่าสุด":""));
+  String duration=route!=null&&route.duration!=null?route.duration:"N/A";
+  set(s.navRoute,"เวลาเดินทาง "+duration+"\nถึง "+eta+"  ·  ระยะ "+distance+(route!=null&&route.held?"\nข้อมูลล่าสุด":""));
+ }
+ private static String routeDistance(double km){
+  return km<1 ? String.format(Locale.US,"%.0f ม.",km*1000) : fmt(km,"กม.");
  }
  private static void buildFooter(Activity a,State s,int footerH){
   LinearLayout footer=row(a);footer.setTag(OWN);footer.setBackgroundColor(surface(s));footer.setPadding(dp(a,3),0,dp(a,3),0);s.footer=footer;
@@ -426,7 +435,7 @@ final class NatSplitScreen {
     s.fixAt=t;
     if(!l.hasBearing()||!l.hasSpeed()||l.getAccuracy()>25||(l.hasBearingAccuracy()&&l.getBearingAccuracyDegrees()>30)){s.turn=s.bearing=Double.NaN;s.bearingAt=-1;return;}
     s.turn=NatSplitMath.turn(s.bearing,l.getBearing(),l.getSpeed()*3.6,t-s.bearingAt);s.bearing=l.getBearing();s.bearingAt=t;
-   }public void onProviderDisabled(String x){s.bearingAt=-1;s.turn=s.bearing=Double.NaN;}
+   }public void onProviderDisabled(String x){s.fixAt=s.bearingAt=-1;s.turn=s.bearing=Double.NaN;}
     public void onProviderEnabled(String x){s.gpsRetryAt=0;}public void onStatusChanged(String x,int y,Bundle z){}};
    s.lm.requestLocationUpdates(LocationManager.GPS_PROVIDER,500,0,s.listener,Looper.getMainLooper());
   }catch(RuntimeException e){stopGps(s);}
@@ -444,15 +453,7 @@ final class NatSplitScreen {
   }
  }
  private static void editTariff(Activity a,State s){
-  if(!active(a))return;
-  EditText input=new EditText(a);input.setSingleLine(true);input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
-  input.setText(String.format(Locale.US,"%.2f",NatV33Telemetry.tariff(a)));input.selectAll();
-  android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(a).setTitle("ตั้งราคาค่าไฟ (บาท/kWh)").setMessage("ค่าเริ่มต้น 7.00 บาท/kWh").setView(input).setNegativeButton("ยกเลิก",null).setPositiveButton("บันทึก",null).create();
-  dialog.setOnShowListener(x->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-   double rate;try{rate=Double.parseDouble(input.getText().toString().trim());}catch(NumberFormatException e){rate=Double.NaN;}
-   if(!NatDailyMath.validRate(rate)){input.setError("กรอกมากกว่า 0 และไม่เกิน 100");return;}
-   NatV33Telemetry.tariff(a,rate);updateDaily(a,s);dialog.dismiss();
-  }));dialog.show();
+  if(active(a))NatTariffDialog.show(a,()->updateDaily(a,s));
  }
  private static void updateDaily(Activity a,State s){
   if(s.tariff==null)return;
@@ -565,7 +566,7 @@ final class NatSplitScreen {
   set(s.remaining,fmt(energy,"kWh"));set(s.rate,fmt(NatDailyMath.forecastRate(energy,energyKm),"kWh/100km"));
   metricLabel(s.remaining,held?"พลังงาน • ล่าสุด":estimated?"พลังงานที่ต้องใช้อีก ≈":"พลังงานที่ต้องใช้อีก (Maps)");
   metricLabel(s.rate,held?"สิ้นเปลือง • ล่าสุด":estimated?"สิ้นเปลืองคาดการณ์ ≈":"สิ้นเปลืองคาดการณ์ (Maps)");
-  set(s.distance,fmt(route==null?Double.NaN:route.km,"km"));
+  set(s.distance,route!=null&&Double.isFinite(route.km)?routeDistance(route.km):"—");
   String eta=route==null?null:route.eta;set(s.eta,eta==null?"—":eta);
   String gps;
   if(a.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)!=android.content.pm.PackageManager.PERMISSION_GRANTED)gps="No permission";

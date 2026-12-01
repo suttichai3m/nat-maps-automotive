@@ -163,10 +163,10 @@ final class NatNavigationCard {
     static boolean recentlyVerified(View root){Long t=VERIFIED.get(root);long now=android.os.SystemClock.elapsedRealtime();return root.hasWindowFocus()&&t!=null&&now>=t&&now-t<=2000;}
     private static final WeakHashMap<View,RouteRead> SPLIT_READS=new WeakHashMap<>();
     static final class RouteRead {
-        final int soc; final double km; final String eta; final long at,session; final boolean held;
+        final int soc; final double km; final String eta, duration; final long at,session; final boolean held;
         final java.lang.ref.WeakReference<View> panel;
-        RouteRead(int soc,double km,String eta,long at,long session,View panel,boolean held){
-            this.soc=soc;this.km=km;this.eta=eta;this.at=at;this.session=session;this.panel=new java.lang.ref.WeakReference<>(panel);this.held=held;
+        RouteRead(int soc,double km,String eta,String duration,long at,long session,View panel,boolean held){
+            this.soc=soc;this.km=km;this.eta=eta;this.duration=duration;this.at=at;this.session=session;this.panel=new java.lang.ref.WeakReference<>(panel);this.held=held;
         }
     }
     static void invalidateSplitRead(View root){SPLIT_READS.remove(root);}
@@ -177,7 +177,7 @@ final class NatNavigationCard {
         if(list.size()==1&&list.get(0).panel!=null){
             Match m=list.get(0);double km=matchKm(m);String eta=panelEta(m.panel);
             boolean linked=f!=null&&(NatStabilityMath.matches(m.soc,km,f.google,f.km)||(f.charges>0&&NatStabilityMath.matches(m.soc,km,f.next,f.nextKm)));
-            RouteRead read=new RouteRead(m.soc,km,eta,now,linked?f.session:-1,m.panel,false);
+            RouteRead read=new RouteRead(m.soc,km,eta,panelDuration(m.panel),now,linked?f.session:-1,m.panel,false);
             SPLIT_READS.put(root,read);return read;
         }
         // Never hold across ambiguous summaries, focus loss, missing panel, or a changed forecast session.
@@ -194,7 +194,7 @@ final class NatNavigationCard {
         String eta=panelEta(panel);
         boolean forecastAgrees=NatStabilityMath.matches(last.soc,last.km,f.google,f.km)||(f.charges>0&&NatStabilityMath.matches(last.soc,last.km,f.next,f.nextKm));
         if(contradictory||count!=1||!forecastAgrees||!NatSplitMath.holdArrival(now,last.at,last.session,f.session,last.km,km,last.eta,eta)){SPLIT_READS.remove(root);return null;}
-        return new RouteRead(last.soc,km,eta,last.at,last.session,panel,true);
+        return new RouteRead(last.soc,km,eta,panelDuration(panel),last.at,last.session,panel,true);
     }
     static boolean hasVisibleCard(View root){Card c=CARDS.get(root);return c!=null&&!c.getBounds().isEmpty()&&c.hidden!=null;}
     static Integer verifiedSoc(View root){double[] m=ROUTES.get(root);return m!=null&&recentlyVerified(root)?(int)m[0]:null;}
@@ -204,6 +204,19 @@ final class NatNavigationCard {
         List<Match> list=matches(root);if(list.size()!=1||list.get(0).panel==null)return null;
         return panelEta(list.get(0).panel);
     }
+    private static String panelDuration(View panel) {
+        List<TextView> fields = new ArrayList<>();
+        collect(panel, fields, 0);
+        String found = null;
+        for (TextView field : fields) {
+            String value = NatNavigationSummary.travelTime(field.getText());
+            if (value == null) continue;
+            if (found != null && !found.equals(value)) return null;
+            found = value;
+        }
+        return found;
+    }
+
     private static String panelEta(View panel){
         List<TextView> all=new ArrayList<>();collect(panel,all,0);
         java.util.regex.Pattern p=java.util.regex.Pattern.compile("(?<![0-9])(?:[01]?[0-9]|2[0-3]):[0-5][0-9](?:\\s*(?:AM|PM|น\\.?))?",java.util.regex.Pattern.CASE_INSENSITIVE);
