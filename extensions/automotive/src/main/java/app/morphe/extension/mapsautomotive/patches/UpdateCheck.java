@@ -84,7 +84,7 @@ public final class UpdateCheck {
     static final String API_PREFIX = "https://api.github.com/";
     private static final String DIR = "morphe_update", STATE = "state.json", LOCK = "lock";
     /** The first automatic look about a minute after a start, then every 30 min, or 5 min while a due check waits for a network. */
-    private static final long FIRST_DELAY_MS = 60_000, TICK_MS = 30 * 60_000L, NETWORK_WAIT_MS = 5 * 60_000L;
+    private static final long FIRST_DELAY_MS = 5_000, TICK_MS = 15 * 60_000L, NETWORK_WAIT_MS = 60_000L;
     /**
      * A check is due 20 h after GitHub's last answer (so a daily drive at the same hour checks), 1 h after a failure,
      * 20 h after a redirect off GitHub's API; "no internet" from the dialog does not delay it.
@@ -145,7 +145,7 @@ public final class UpdateCheck {
         String notified;
         /** The APK the report server last offered: its patches version, direct link and size (null, 0: none). */
         String apkVersion, apkUrl, apkHash, apkNotes;
-        long apkPublished;
+        long apkPublished, otaAttempt, otaNotified;
         boolean otaChecked;
         long apkCode;
         long apkSize;
@@ -155,7 +155,7 @@ public final class UpdateCheck {
                     .putOpt("failure", failure).putOpt("tag", tag).putOpt("latest", latest)
                     .putOpt("published_at", publishedAt).putOpt("notes", notes)
                     .put("no_release", noRelease).putOpt("etag", etag).putOpt("notified", notified)
-                    .putOpt("apk_version", apkVersion).putOpt("apk_url", apkUrl).put("apk_size", apkSize).putOpt("apk_hash",apkHash).put("apk_code",apkCode).putOpt("apk_notes",apkNotes).put("apk_published",apkPublished).put("ota_checked",otaChecked);
+                    .putOpt("apk_version", apkVersion).putOpt("apk_url", apkUrl).put("apk_size", apkSize).putOpt("apk_hash",apkHash).put("apk_code",apkCode).putOpt("apk_notes",apkNotes).put("apk_published",apkPublished).put("ota_checked",otaChecked).put("ota_attempt",otaAttempt).put("ota_notified",otaNotified);
         }
 
         /**
@@ -183,6 +183,7 @@ public final class UpdateCheck {
                 state.apkHash = text(json,"apk_hash");
                 state.apkCode = json.optLong("apk_code");
                 state.apkNotes=text(json,"apk_notes");state.apkPublished=json.optLong("apk_published");state.otaChecked=json.optBoolean("ota_checked");
+                state.otaAttempt=json.optLong("ota_attempt");state.otaNotified=json.optLong("ota_notified");
                 state.apkSize = json.optLong("apk_size", 0);
             } catch (JSONException | RuntimeException error) {
                 return unreadable();
@@ -305,7 +306,7 @@ public final class UpdateCheck {
      * a test version ("-dev.") only for a test build.
      */
     static Offer installable(State s, long installedCode, boolean asks) {
-        if (!asks || !s.otaChecked || installedCode<=0 || s.apkCode<=installedCode || s.apkVersion==null
+        if (!asks || !s.otaChecked || !NatOtaGate.newer(s.apkCode,installedCode) || s.apkVersion==null
                 || s.apkUrl==null || s.apkHash==null || s.apkSize<=0) return null;
         Offer offer=new Offer(s.apkVersion,s.apkUrl,s.apkSize);
         offer.sha256=s.apkHash;
@@ -857,7 +858,7 @@ public final class UpdateCheck {
         String api = apiUrl(BuildConfig.MAPS_CAR_PROJECT_URL);
         State before = read(context);
         Response response;
-        if (api == null) {
+        if (api == null || !due(before,System.currentTimeMillis())) {
             response = new Response();
             response.failure = NO_PROJECT;
         } else {
@@ -868,8 +869,11 @@ public final class UpdateCheck {
         long now = System.currentTimeMillis();
         String[] what = new String[2];
         State after = update(context, state -> {
-            what[0] = apply(state, response, now);
-            if (offer != null) what[1] = applyOffer(state, offer);
+            if(api!=null&&due(before,now))what[0] = apply(state, response, now);
+            if (offer != null) {
+                state.otaAttempt=now;
+                what[1] = applyOffer(state, offer);
+            }
         });
         String installed = installed();
         Integer order = after == null || after.latest == null ? null : compare(after.latest, installed);
@@ -887,6 +891,8 @@ public final class UpdateCheck {
             return update(context, state -> {
                 state.failedAt = now;
                 state.failure = NO_NETWORK;
+                state.otaChecked=false;
+                state.otaAttempt=now;
             });
         }
         return check(context);
@@ -898,14 +904,37 @@ public final class UpdateCheck {
      * From the main process's start (ReportPatch.onAppStart): the first look about a minute later, then every
      * 30 min, or every 5 min while a due check waits for a network (the head unit often starts before its Wi-Fi).
      */
+    private static final java.util.concurrent.atomic.AtomicBoolean started=new java.util.concurrent.atomic.AtomicBoolean();
     static void start(Context context) {
+        if(!started.compareAndSet(false,true))return;
         try {
             Context app = context.getApplicationContext();
             ApkInstaller.cleanUp(app);
+            if(app instanceof android.app.Application){
+                ((android.app.Application)app).registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks(){
+                    public void onActivityResumed(Activity activity){checkAfterWake(app);}
+                    public void onActivityCreated(Activity activity,android.os.Bundle state){}
+                    public void onActivityStarted(Activity activity){}
+                    public void onActivityPaused(Activity activity){}
+                    public void onActivityStopped(Activity activity){}
+                    public void onActivitySaveInstanceState(Activity activity,android.os.Bundle state){}
+                    public void onActivityDestroyed(Activity activity){}
+                });
+            }
+            try {
+                android.net.ConnectivityManager network=(android.net.ConnectivityManager)app.getSystemService(Context.CONNECTIVITY_SERVICE);
+                if(network!=null)network.registerDefaultNetworkCallback(new android.net.ConnectivityManager.NetworkCallback(){
+                    @Override public void onAvailable(android.net.Network available){checkAfterWake(app);}
+                });
+            } catch(RuntimeException unavailable){ReportLog.w(TAG,"OTA network callback unavailable",unavailable);}
             Utils.runOnMainThreadDelayed(() -> tick(app), FIRST_DELAY_MS);
         } catch (RuntimeException error) {
             ReportLog.w(TAG, "update check not scheduled", error);
         }
+    }
+
+    private static void checkAfterWake(Context app){
+        Utils.runOnBackgroundThread(()->automatic(app,NETWORK_WAIT_MS));
     }
 
     private static void tick(Context app) {
@@ -913,7 +942,7 @@ public final class UpdateCheck {
             Utils.runOnBackgroundThread(() -> {
                 boolean waiting = false;
                 try {
-                    waiting = automatic(app);
+                    waiting = automatic(app,TICK_MS);
                 } catch (Throwable error) {
                     ReportLog.w(TAG, "automatic update check failed", error);
                 } finally {
@@ -926,10 +955,12 @@ public final class UpdateCheck {
     }
 
     /** One automatic look; true when a due check waits for a network. */
-    private static boolean automatic(Context app) {
+    private static boolean automatic(Context app,long minimumInterval) {
         if (SafeMode.automatic()) return false;
         State state = read(app);
-        if (!state.auto || !due(state, System.currentTimeMillis())) return false;
+        long now=System.currentTimeMillis();
+        if (!state.auto || (state.otaAttempt>0 && now>=state.otaAttempt
+                && now-state.otaAttempt<minimumInterval)) return false;
         ReportDiagnostics.NetworkState network = ReportDiagnostics.readNetwork(app);
         boolean known = network != null;
         if (dailyWaits(known, known ? network.type : null, known && network.validated, validationWaits)) {
@@ -950,13 +981,18 @@ public final class UpdateCheck {
 
     /** One silent notification per newer version. */
     private static void notifyIfNewer(Context app, State state) {
-        if (!shouldNotify(state, installed())) return;
-        String latest = state.latest;
-        if (!post(app, latest)) return;
-        update(app, s -> {
-            if (newerThanNotified(latest, s.notified)) s.notified = latest;
-        });
-        ReportLog.i(TAG, "Update notification for " + latest);
+        Offer offer=installable(state,installedCode(app),true);
+        if(offer==null){
+            clearNotice(app);
+            return;
+        }
+        if(offer.code<=state.otaNotified || !post(app,offer.version+" · "+offer.code))return;
+        update(app,s->s.otaNotified=Math.max(s.otaNotified,offer.code));
+    }
+
+    private static void clearNotice(Context context) {
+        NotificationManager manager=(NotificationManager)context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if(manager!=null)manager.cancel(NOTIFICATION_ID);
     }
 
     private static boolean post(Context context, String latest) {
@@ -989,25 +1025,11 @@ public final class UpdateCheck {
     }
 
     /** The dialog showed [state]: a newer version counts as seen, so it gets no notification and an old one goes. */
-    private static void seen(Context context, State state) {
-        String latest = state.latest;
-        Integer order = latest == null ? null : compare(latest, installed());
-        if (order == null || order <= 0) return;
-        try {
-            NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (manager != null) manager.cancel(NOTIFICATION_ID);
-        } catch (RuntimeException error) {
-            ReportLog.w(TAG, "update notification not removed", error);
-        }
-        if (!newerThanNotified(latest, state.notified)) return;
-        try {
-            // Under the lock, against what is stored then: a newer version notified meanwhile is kept.
-            Utils.runOnBackgroundThread(() -> update(context, s -> {
-                if (newerThanNotified(latest, s.notified)) s.notified = latest;
-            }));
-        } catch (RuntimeException error) {
-            ReportLog.w(TAG, "update not marked as seen", error);
-        }
+    private static void seen(Context app,State state) {
+        clearNotice(app);
+        Offer offer=installable(state,installedCode(app),true);
+        if(offer!=null&&offer.code>state.otaNotified)
+            Utils.runOnBackgroundThread(()->update(app,s->s.otaNotified=Math.max(s.otaNotified,offer.code)));
     }
 
     private static void setAuto(Context context, boolean on) {
@@ -1133,9 +1155,12 @@ public final class UpdateCheck {
         long installed=installedCode(app);
         String current=(thai?"รุ่นที่ติดตั้ง ":"Current version ")+installed();
         if(installed>0)current+=" · "+installed;
+        if(state.otaAttempt>0)current+="\n"+(thai?"ตรวจล่าสุด ":"Last checked ")
+                +SendToCarStatus.clock(state.otaAttempt,System.currentTimeMillis(),TimeZone.getDefault(),thai);
+        current+="\n"+ApkInstaller.safetyStatus(thai);
         Offer offer=installable(state,installed,true);
         if(offer==null)return current+"\n"+(state.otaChecked
-                ? (thai?"คุณใช้รุ่นล่าสุดแล้ว":"You are up to date")
+                ? (state.apkCode==0?(thai?"ยังไม่มีรุ่นเผยแพร่":"No published update"):(thai?"คุณใช้รุ่นล่าสุดแล้ว":"You are up to date"))
                 : (thai?"ยังยืนยันรุ่นล่าสุดไม่ได้ · กดตรวจตอนนี้":"Update status unavailable. Select Check now."));
         String date=state.apkPublished>0 ? new java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.ROOT)
                 .format(new java.util.Date(state.apkPublished)) : "";

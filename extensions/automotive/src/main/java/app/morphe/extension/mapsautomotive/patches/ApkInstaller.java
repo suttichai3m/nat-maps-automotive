@@ -246,12 +246,8 @@ final class ApkInstaller {
                 return;
             }
             confirmOffer(app, offer, thai);
-            requireParked(thai);
-            // The existing Maps hooks expose positive route observations, but no authoritative idle state.
-            // A missing or expired route observation must never authorize installation.
-            throw new Failure("native navigation idle state unavailable",
-                    thai ? "ระงับการติดตั้ง · ยืนยันว่าไม่มีการนำทางไม่ได้"
-                         : "Installation blocked: navigation idle state cannot be verified.");
+            requireSafety(thai);
+            commit(app, job, file, offer);
         } catch (Failure failure) {
             done(app, job, failure.text, failure.getMessage(), true);
         } catch (Throwable error) {
@@ -279,12 +275,33 @@ final class ApkInstaller {
         }
     }
 
-    private static void requireParked(boolean thai) throws Failure {
+    private static NatOtaGate.Navigation nativeNavigation() {
+        // The current Maps patch receives display summaries, not an authoritative navigation lifecycle.
+        return NatOtaGate.Navigation.UNKNOWN;
+    }
+
+    static String safetyStatus(boolean thai) {
         NatReadOnlyVehicle.Values vehicle=NatReadOnlyVehicle.read();
         NatV33Telemetry.Fast speed=NatV33Telemetry.fast();
-        if(vehicle==null || !"P".equals(vehicle.gear) || speed==null || speed.speed!=0)
-            throw new Failure("fresh park and zero speed required",
-                    thai?"ต้องยืนยันเกียร์ P และความเร็ว 0 จากข้อมูลล่าสุด":"Fresh Park gear and zero speed are required.");
+        NatOtaGate.Decision decision=NatOtaGate.evaluate(vehicle==null?null:vehicle.gear,
+                speed==null?null:speed.speed,nativeNavigation());
+        switch (decision) {
+            case READY: return thai?"พร้อมติดตั้ง":"READY TO INSTALL";
+            case VEHICLE_MOVING: return thai?"รถกำลังเคลื่อนที่":"VEHICLE MOVING";
+            case NOT_PARKED: return thai?"รถไม่ได้อยู่ในเกียร์ P":"GEAR IS NOT P";
+            case NAVIGATION_BUSY: return thai?"การนำทางยังไม่สิ้นสุด":"NAVIGATION IN PROGRESS";
+            case NAVIGATION_UNKNOWN: return thai?"รถจอด · ยืนยันสถานะการนำทางไม่ได้":"PARKED · NAVIGATION UNKNOWN";
+            default: return thai?"ข้อมูลสถานะรถไม่พร้อมหรือหมดอายุ":"VEHICLE DATA STALE OR UNAVAILABLE";
+        }
+    }
+
+    private static void requireSafety(boolean thai) throws Failure {
+        NatReadOnlyVehicle.Values vehicle=NatReadOnlyVehicle.read();
+        NatV33Telemetry.Fast speed=NatV33Telemetry.fast();
+        NatOtaGate.Decision decision=NatOtaGate.evaluate(vehicle==null?null:vehicle.gear,
+                speed==null?null:speed.speed,nativeNavigation());
+        if(decision!=NatOtaGate.Decision.READY)
+            throw new Failure(decision.name(),safetyStatus(thai));
     }
 
     /** Writes the APK to [file]; its size. HttpURLConnection follows redirects, but not from https to http. */
@@ -314,7 +331,9 @@ final class ApkInstaller {
                 throw new Failure("redirected off https", thai ? "โหลดไม่สำเร็จ (ลิงก์ไม่ใช่ https)" : "Download failed (the link left https).");
             }
             long length = connection.getContentLengthLong();
-            long total = length > 0 ? length : offer.size;
+            long total = offer.size;
+            if (length >= 0 && length != total)
+                throw new Failure("unexpected Content-Length",thai?"ขนาดไฟล์ไม่ตรงกับรุ่นที่เผยแพร่":"Download size differs from the published update.");
             if (total > MAX_BYTES) throw new Failure("too large: " + total, thai ? "ไฟล์ใหญ่เกินไป" : "The file is too large.");
             // The file, then Android's copy of it while installing.
             long needed = 2 * total + 50L * 1024 * 1024;
@@ -324,28 +343,29 @@ final class ApkInstaller {
             }
             long done = 0, shownAt = 0;
             int shownPercent = -1;
+            long progressStart=SystemClock.elapsedRealtime();
             try (InputStream in = connection.getInputStream(); OutputStream out = new FileOutputStream(file)) {
                 byte[] buffer = new byte[64 * 1024];
                 int read;
                 while ((read = in.read(buffer)) > 0) {
                     if (job.cancelled) return done;
                     done += read;
-                    if (done > MAX_BYTES) throw new Failure("over " + MAX_BYTES + " bytes", thai ? "ไฟล์ใหญ่เกินไป" : "The file is too large.");
+                    if (done > total) throw new Failure("over " + MAX_BYTES + " bytes", thai ? "ไฟล์ใหญ่เกินไป" : "The file is too large.");
                     out.write(buffer, 0, read);
                     long now = SystemClock.elapsedRealtime();
                     int percent = total > 0 ? (int) Math.min(99, done * 100 / total) : 0;
                     if (percent != shownPercent && now - shownAt >= PROGRESS_MS) {
                         shownPercent = percent;
                         shownAt = now;
-                        status(job, downloading(done, total, thai), true);
+                        status(job, downloading(done, total, thai)+" · "+megabytes(done*1000/Math.max(1,now-progressStart))+"/s", true);
                     }
                 }
             } catch (IOException error) {
                 throw new Failure("cut off after " + done + " bytes: " + error.getClass().getSimpleName(),
                         (thai ? "โหลดไม่ครบ (เน็ตหลุด?)" : "The download stopped (network lost?).") + tryAgain(thai));
             }
-            if (length > 0 && done != length) {
-                throw new Failure("got " + done + " of " + length + " bytes", (thai ? "โหลดไม่ครบ" : "The download is incomplete.") + tryAgain(thai));
+            if (done != total) {
+                throw new Failure("got " + done + " of " + total + " bytes", (thai ? "โหลดไม่ครบ" : "The download is incomplete.") + tryAgain(thai));
             }
             return done;
         } finally {
@@ -379,6 +399,8 @@ final class ApkInstaller {
         PackageManager manager = app.getPackageManager();
         PackageInfo info = manager.getPackageArchiveInfo(file.getPath(), PackageManager.GET_SIGNATURES | PackageManager.GET_SIGNING_CERTIFICATES);
         if (info == null) throw new Failure("not a readable APK", (thai ? "ไฟล์เสียหรือไม่ใช่ APK" : "The file is damaged or not an APK.") + tryAgain(thai));
+        if (info.applicationInfo == null || info.applicationInfo.minSdkVersion > Build.VERSION.SDK_INT)
+            throw new Failure("unsupported Android",thai?"APK ไม่รองรับ Android รุ่นนี้":"APK does not support this Android version.");
         if (!app.getPackageName().equals(info.packageName)) {
             throw new Failure("another package: " + info.packageName, thai ? "ไฟล์นี้เป็นแอปอื่น ไม่ใช่ Maps Car" : "The file is another app, not Maps Car.");
         }
@@ -404,7 +426,7 @@ final class ApkInstaller {
     }
 
     /** Copies the file into an install session (then deletes it) and commits; Android answers through the receiver. */
-    private static void commit(Context app, Job job, File file) throws IOException {
+    private static void commit(Context app, Job job, File file, UpdateCheck.Offer offer) throws IOException, Failure {
         PackageInstaller installer = app.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         params.setAppPackageName(app.getPackageName());
@@ -423,6 +445,9 @@ final class ApkInstaller {
                 done(app, job, null, "stopped (the dialog closed)", true);
                 return;
             }
+            confirmOffer(app, offer, job.thai);
+            requireSafety(job.thai);
+            if(job.cancelled)throw new Failure("cancelled",job.thai?"ยกเลิกแล้ว":"Cancelled.");
             register(app, job, id);
             Intent status = new Intent(ACTION_STATUS).setPackage(app.getPackageName()).putExtra(EXTRA_TOKEN, job.token);
             // Android fills in the result, so the intent must be mutable (the default before Android 12).
@@ -432,7 +457,7 @@ final class ApkInstaller {
             session.commit(PendingIntent.getBroadcast(app, id, status, flags).getIntentSender());
             status(job, job.thai ? "ส่งให้ Android ติดตั้งแล้ว…" : "Handing it to Android…", true);
             ReportLog.i(TAG, "Update install: handed to Android (session " + id + ")");
-        } catch (IOException | RuntimeException error) {
+        } catch (IOException | RuntimeException | Failure error) {
             job.committed = false;
             throw error;
         }
@@ -469,6 +494,8 @@ final class ApkInstaller {
     /** Android's confirm screen: only a system app's activity, without URI grants or a selector. */
     @SuppressWarnings("deprecation")
     private static void confirm(Context app, Job job, Intent intent) {
+        try {requireSafety(job.thai);}
+        catch(Failure blocked){done(app,job,blocked.text,blocked.getMessage(),true);return;}
         Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
         if (confirm != null) {
             confirm.setSelector(null);
