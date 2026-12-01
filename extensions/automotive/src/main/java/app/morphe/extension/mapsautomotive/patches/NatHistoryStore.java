@@ -23,7 +23,7 @@ final class NatHistoryStore extends SQLiteOpenHelper {
     }
 
     private NatHistoryStore(Context context) {
-        super(context, "nat-history.db", null, 2);
+        super(context, "nat-history.db", null, 3);
         setWriteAheadLoggingEnabled(true);
     }
 
@@ -36,6 +36,7 @@ final class NatHistoryStore extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE trips(id TEXT PRIMARY KEY,day TEXT NOT NULL,start_ms INTEGER NOT NULL,"
                 + "end_ms INTEGER NOT NULL,start_odo REAL NOT NULL,end_odo REAL NOT NULL,km REAL NOT NULL DEFAULT 0)");
         createSamples(db);
+        createThermal(db);
     }
 
     private static void createSamples(SQLiteDatabase db) {
@@ -43,9 +44,35 @@ final class NatHistoryStore extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX samples_trip ON samples(trip,wall)");
     }
 
+    private static void createThermal(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS thermal_samples(wall INTEGER PRIMARY KEY,day TEXT NOT NULL,average_c INTEGER,highest_c INTEGER,lowest_c INTEGER)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS thermal_day ON thermal_samples(day,wall)");
+    }
+
     @Override public void onUpgrade(SQLiteDatabase db,int from,int to) {
-        if(from==1 && to==2)createSamples(db);
-        else throw new IllegalStateException("Unsupported history schema");
+        if (from < 1 || from > 2 || to < 2 || to > 3 || from >= to)
+            throw new IllegalStateException("Unsupported history schema");
+        if (from < 2) createSamples(db);
+        if (to >= 3) createThermal(db);
+    }
+
+    // Worker only; append a real sample once. Existing history/sync rows are untouched.
+    synchronized String recordThermal(long wall,int avg,int high,int low) {
+        String date=day(wall);
+        ContentValues v=new ContentValues();
+        v.put("wall",wall);v.put("day",date);
+        if(avg!=BydBatteryHealth.UNAVAILABLE)v.put("average_c",avg);
+        if(high!=BydBatteryHealth.UNAVAILABLE)v.put("highest_c",high);
+        if(low!=BydBatteryHealth.UNAVAILABLE)v.put("lowest_c",low);
+        SQLiteDatabase db=getWritableDatabase();
+        db.insertWithOnConflict("thermal_samples",null,v,SQLiteDatabase.CONFLICT_IGNORE);
+        try(Cursor c=db.rawQuery("SELECT COUNT(*),AVG(average_c),MAX(highest_c),MIN(lowest_c) FROM thermal_samples WHERE day=?",new String[]{date})){
+            if(!c.moveToFirst())return "No data";
+            String mean=c.isNull(1)?"—":String.format(java.util.Locale.US,"%.1f°C",c.getDouble(1));
+            String max=c.isNull(2)?"—":c.getInt(2)+"°C";
+            String min=c.isNull(3)?"—":c.getInt(3)+"°C";
+            return c.getLong(0)+" samples • avg "+mean+" • max "+max+" • min "+min;
+        }
     }
 
     private void recover(BydEnergyReader.Sample next) {

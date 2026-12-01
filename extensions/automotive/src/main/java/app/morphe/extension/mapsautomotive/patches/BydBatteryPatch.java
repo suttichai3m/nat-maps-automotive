@@ -523,6 +523,7 @@ public final class BydBatteryPatch {
                 health = created;
                 ReportLog.i(TAG, "battery health " + healthStatus);
             }
+            if (reader instanceof BydEnergyReader && reader.ready()) NatThermalMonitor.discoverOnce();
             if (forecastProvider == null) {
                 boolean found;
                 try {
@@ -779,6 +780,7 @@ public final class BydBatteryPatch {
                 sampleTemperatures = raw;
                 temperatureReadAt = now;
                 nextTemperatureAt = now + TEMPERATURE_EVERY_MS;
+                NatThermalMonitor.record(context, raw, System.currentTimeMillis());
             }
             // The report screen reads the main process's snapshot, saved before these reads at the first battery reading.
             if (first) ReportBuilder.saveSnapshot(context, true);

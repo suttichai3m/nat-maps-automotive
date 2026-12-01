@@ -96,6 +96,7 @@ final class NatSmartEvMenu {
   action("◷  Driving Timeline Pro",()->closeThen(()->NatTripTimeline.show(a)));
   action("▥  Energy Intelligence",this::energy);
   action("＋  Vehicle Health Center",this::health);
+  action("NAT EV Thermal Monitor • อุณหภูมิรถ",this::thermal);
   action("Vehicle Signal Monitor • บันทึกค่าดิบ",()->closeThen(()->NatSignalRecorder.show(a)));
   action("❄  Snow AI",()->closeThen(()->NatV36Shortcuts.snow(a)));
   action("OverDrive",()->closeThen(()->NatV36Shortcuts.control(a)));
@@ -198,6 +199,27 @@ final class NatSmartEvMenu {
   line("ระยะที่ผู้ใช้กำหนดเอง • ไม่ใช่กำหนดการจาก BYD");action("‹ กลับเมนู",this::home);
  }
  private String jsonValue(JSONObject j,String key,String suffix){return j==null||j.isNull(key)?"—":j.optString(key,"—")+suffix;}
+ private void thermal(){
+  heading("NAT EV Thermal Monitor");
+  line("อ่านข้อมูลจริงจาก BYD • เปิดรายละเอียดเมื่อจอดรถ");
+  JSONObject j=null;try{j=BydBatteryPatch.natHealthSnapshot();}catch(Exception ignored){}
+  JSONObject t=j==null?null:j.optJSONObject("temp_c");
+  long age=j==null?-1:j.optLong("temp_read_age_s",-1);
+  boolean fresh=age>=0&&age<=180&&t!=null;
+  metric("แบตเตอรี่แรงดันสูง • เฉลี่ย",jsonValue(fresh?t:null,"average"," °C"));
+  metric("เซลล์สูงสุด",jsonValue(fresh?t:null,"highest"," °C"));
+  metric("เซลล์ต่ำสุด",jsonValue(fresh?t:null,"lowest"," °C"));
+  metric("อายุข้อมูลแบตเตอรี่",age<0?"NO SIGNAL":age+" s"+(fresh?"":" • STALE"));
+  metric("อุณหภูมิมอเตอร์หลัง","N/A • SDK ยังไม่ยืนยัน");
+  metric("น้ำหล่อเย็น / Inverter","N/A • SDK ยังไม่ยืนยัน");
+  metric("สถานะเตือนความร้อน","UNKNOWN");
+  line("ให้ยึดคำเตือนบนหน้าปัดรถและคู่มือ BYD เป็นหลัก ระบบนี้ไม่ใช่ระบบเตือนความปลอดภัยของรถ");
+  line("วันนี้ • "+NatThermalMonitor.today());
+  line(NatThermalMonitor.historyStatus());
+  action("SDK Diagnostics • ชื่อสัญญาณที่พบ",()->new AlertDialog.Builder(a).setTitle("Unverified SDK declarations").setMessage(NatThermalMonitor.candidates()).setPositiveButton("ปิด",null).show());
+  action("รีเฟรชข้อมูล",this::thermal);
+  action("‹ กลับเมนู",this::home);
+ }
  private void health(){
   heading("Vehicle Health Center");
   JSONObject j=null;try{j=BydBatteryPatch.natHealthSnapshot();}catch(Exception ignored){}

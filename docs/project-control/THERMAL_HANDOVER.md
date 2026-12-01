@@ -1,0 +1,7 @@
+# Thermal Monitor candidate — 2026-12-01
+
+Base: 19f6aec8ee7991c3b3195ac3fa8e440dc5fa95a1. Isolated branch: nat-v4.3-thermal-monitor.
+
+Implemented: Smart EV > NAT EV Thermal Monitor, reuse existing BydBatteryHealth average/highest/lowest cached readings, reject stale UI readings, no additional sensor polling; append valid battery readings to existing nat-history.db schema v3 via additive thermal_samples migration, daily summary from SQLite. Metadata-only discovery of public thermal declarations on existing worker; diagnostics names are NOT verified signals and are never invoked. No new permission wrappers. Motor, coolant, inverter and BMS overheat signals are unverified; show N/A/UNKNOWN and do not invent thresholds. Existing dashboard battery display remains unchanged. No cloud deployment, D1 sync or thermal warning logic is implemented by this patch.
+
+Next: compile MPP, test migration 1→3 and 2→3 with real old databases, install a test APK via Morphe (user), park safely, open Smart EV > Thermal Monitor, capture SDK Diagnostics and compare battery readings to known vehicle telemetry. Verify motor FID/getter, permission, unit, sentinel and axis before implementing it. Integrate thermal table into planned D1 sync/report schema with Codex/Claude; retain existing data and avoid migration-number collisions. Do not merge production or build APK automatically. POWER/REGEN and TPMS unchanged. No vehicle safety controls, no mock production data. Full thermal feature remains incomplete pending hardware verification and cloud integration.
