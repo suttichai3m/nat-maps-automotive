@@ -14,6 +14,7 @@ import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.ResourcePatchContext
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.resourcePatch
+import app.morphe.patcher.patch.stringOption
 import app.morphe.patcher.util.getFreeRegisterProvider
 import app.morphe.patcher.util.getReference
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
@@ -138,12 +139,21 @@ internal val compatibility = Compatibility(
     formFactor = FormFactor.AUTOMOTIVE,
 )
 
+private const val DEFAULT_NAT_VERSION_CODE = 1068833415
+private val natVersionCodeOption = stringOption(
+    key = "natVersionCode",
+    default = DEFAULT_NAT_VERSION_CODE.toString(),
+    title = "NAT version code",
+    description = "Set a higher Android version code for each signed NAT OTA release.",
+    required = true,
+)
+
 internal val manifestPatch = resourcePatch {
     execute {
         val appName = appLabel(appNameOption.value)
         addReportIcon()
         document("AndroidManifest.xml").use { document ->
-            patchManifest(document, appName)
+            patchManifest(document, appName, natVersionCodeOption.value)
         }
     }
 }
@@ -172,6 +182,7 @@ val automotiveMicroGPatch = bytecodePatch(
     dependsOn(manifestPatch)
     extendWith("extensions/automotive.mpe")
     appNameOption()
+    natVersionCodeOption()
 
     execute {
         // The separate patches execute after this one, which they depend on.
@@ -211,7 +222,7 @@ val automotiveMicroGPatch = bytecodePatch(
     }
 }
 
-private fun patchManifest(document: Document, appName: String) {
+private fun patchManifest(document: Document, appName: String, requestedCode: String?) {
     val manifest = document.documentElement
     // Phone and AAOS Maps share a package name and the GUI may offer this patch for both.
     // Reject anything but the AAOS build before changing the manifest.
@@ -222,7 +233,12 @@ private fun patchManifest(document: Document, appName: String) {
     // rather than producing a candidate with a lower version code.
     val inputCode = manifest.getAttribute("android:versionCode").toIntOrNull()
     require(inputCode == 1068833413) { "Unexpected Maps input version code: $inputCode" }
-    manifest.setAttribute("android:versionCode", "1068833414")
+    val versionCode = requestedCode?.toIntOrNull()
+        ?: throw PatchException("Enter an integer NAT version code")
+    if (versionCode !in DEFAULT_NAT_VERSION_CODE..2100000000) {
+        throw PatchException("NAT version code must be at least $DEFAULT_NAT_VERSION_CODE and at most 2100000000")
+    }
+    manifest.setAttribute("android:versionCode", versionCode.toString())
     manifest.setAttribute("package", PATCHED_PACKAGE_NAME)
     usesSdk.setAttribute("android:minSdkVersion", OUTPUT_MIN_SDK)
     leaveSharedUser(manifest)
