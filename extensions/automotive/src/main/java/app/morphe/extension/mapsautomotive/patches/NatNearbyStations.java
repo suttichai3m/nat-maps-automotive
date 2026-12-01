@@ -48,9 +48,9 @@ final class NatNearbyStations {
     static void show(Activity a){
         if(NatHistoryScreen.moving())return;
         new AlertDialog.Builder(a).setTitle("ค้นหาสถานี Mfinity ใกล้รถ • 50 กม.")
-            .setItems(new String[]{"ทุกประเภท","AC","DC","ตั้งค่าโทเคนสถานี"},(d,i)->{
+            .setItems(new String[]{"ทุกประเภท","AC","DC","Cloud Sync"},(d,i)->{
                 if(NatHistoryScreen.moving())return;
-                if(i==3){NatHistoryScreen.credentials(a,"ev_token","โทเคนของ EV Worker");return;}
+                if(i==3){NatCloudCenter.show(a);return;}
                 Location loc=location(a);
                 if(loc==null){Toast.makeText(a,"ยังไม่มีตำแหน่ง GPS ล่าสุด หรือไม่ได้รับสิทธิ์ตำแหน่ง",Toast.LENGTH_LONG).show();return;}
                 String type=new String[]{"ALL","AC","DC"}[i];
@@ -69,7 +69,7 @@ final class NatNearbyStations {
                 token=NatCloudSync.token(a,"sync_token");
                 endpoint=NatCloudSync.API+"/v1/stations";
             }
-            if(token.isEmpty())throw new IllegalStateException("กรุณาตั้งค่าโทเคนรถใน Daily History");
+            if(token.isEmpty())throw new IllegalStateException("เชื่อมต่อรถผ่าน Smart EV → Cloud Sync");
             URL url=new URL(endpoint+"?lat="+origin.getLatitude()+"&lon="+origin.getLongitude()+"&radius=50&type="+type);
             byte[] authorization=MessageDigest.getInstance("SHA-256")
                     .digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8));

@@ -1,3 +1,4 @@
+import { pair } from "./pairing.mjs";
 import { page, script, style } from "./admin.mjs";
 const pkg = "app.morphe.android.apps.maps.automotive";
 const hash = /^[a-f0-9]{64}$/;
@@ -78,6 +79,7 @@ async function report(url,db){
 
 async function route(request,env) {
   const url=new URL(request.url), method=request.method, path=url.pathname;
+  if(path.startsWith("/pair/"))return pair(request,env.DB,path.slice(6),()=>adminAuthorized(request,env),digest,json);
   if(path==="/session")return session(request,env);
   if(path==="/reports"&&method==="GET"){
     if(!await adminAuthorized(request,env))return json({error:"Unauthorized"},401);

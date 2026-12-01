@@ -50,8 +50,19 @@ final class NatCloudCenter {
             NatCloudSync.syncNow(activity);
             details.setText(NatCloudSync.connectionInfo(activity)+"\nขอซิงก์แล้ว · กด Refresh เพื่อตรวจการตอบรับ");
         });
-        addButton(activity,content,"Refresh",refresh);
-        addButton(activity,content,"Configure Device Token",()->NatHistoryScreen.credentials(activity,"sync_token","โทเคนซิงก์ของรถ"));
+        addButton(activity,content,"Connect Automatically",()->{
+            details.setText("กำลังตรวจสิทธิ์กับ Cloud…");
+            NatCloudSync.connect(activity,refresh);
+        });
+        addButton(activity,content,"Refresh Status",refresh);
+        addButton(activity,content,"Pair with Phone",()->NatCloudPairing.show(activity,refresh));
+        addButton(activity,content,"Disconnect",()->{
+            if(!NatCloudPairing.parked()){
+                details.setText("เข้าเกียร์ P และจอดรถก่อนยกเลิกการเชื่อมต่อ");
+                return;
+            }
+            NatCloudSync.disconnect(activity,refresh);
+        });
         addButton(activity,content,"Export Diagnostics",()->{
             Intent share=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,
                     NatBuildInfo.summary(activity)+"\n"+NatCloudSync.connectionInfo(activity));
@@ -59,7 +70,15 @@ final class NatCloudCenter {
         });
         ScrollView scroll=new ScrollView(activity);
         scroll.addView(content);
-        new AlertDialog.Builder(activity).setTitle("NAT Cloud Sync").setView(scroll).setNegativeButton("ปิด",null).show();
+        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("NAT Cloud Sync").setView(scroll)
+                .setNegativeButton("ปิด",null).show();
+        content.post(new Runnable(){
+            @Override public void run(){
+                if(!dialog.isShowing()||activity.isFinishing()||activity.isDestroyed())return;
+                NatV33Telemetry.request();
+                content.postDelayed(this,750);
+            }
+        });
         refresh.run();
     }
 

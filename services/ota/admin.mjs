@@ -100,6 +100,44 @@ function admin(doc=document, request=fetch, schedule=setInterval) {
     await run(async()=>{await api("/session",{method:"POST",headers:{Authorization:"Bearer "+candidate}});sessionActive=true;},"กำลังตรวจสอบสิทธิ์…");
   });
   el("toggleSecret").onclick=()=>{const input=el("secret");input.type=input.type==="password"?"text":"password";el("toggleSecret").textContent=input.type==="password"?"แสดง":"ซ่อน";};
+  const pairingPanel=element("form");
+  const pairingCode=element("input");
+  pairingCode.placeholder="รหัสจับคู่จากรถ";
+  pairingCode.setAttribute("aria-label","รหัสจับคู่จากรถ");
+  pairingCode.maxLength=16;
+  pairingCode.required=true;
+  const pairingDevice=element("select");
+  pairingDevice.setAttribute("aria-label","รถที่ลงทะเบียน");
+  const pairingSubmit=element("button","อนุมัติจับคู่");
+  pairingPanel.append(pairingCode,pairingDevice,pairingSubmit);
+  pairingPanel.hidden=true;
+  const pairingOpen=element("button","จับคู่รถ");
+  pairingOpen.type="button";
+  el("refresh").after(pairingOpen,pairingPanel);
+  pairingOpen.onclick=async()=>{
+    try{
+      const {devices}=await api("/pair/devices");
+      pairingDevice.replaceChildren(...devices.map(device=>{
+        const option=element("option",device.label);
+        option.value=device.device_id;
+        return option;
+      }));
+      pairingPanel.hidden=false;
+    }catch(error){message(explain(error),"error");}
+  };
+  pairingPanel.onsubmit=async event=>{
+    event.preventDefault();
+    const code=pairingCode.value.trim().toLowerCase();
+    if(!/^[a-f0-9]{16}$/.test(code)||!pairingDevice.value)return;
+    pairingSubmit.disabled=true;
+    try{
+      await api("/pair/approve",{method:"POST",headers:{"X-Pairing-Code":code,"X-Device-ID":pairingDevice.value}});
+      pairingCode.value="";
+      pairingPanel.hidden=true;
+      message("อนุมัติแล้ว · รถจะเชื่อมต่อโดยอัตโนมัติ","ok");
+    }catch(error){message(explain(error),"error");}
+    finally{pairingSubmit.disabled=false;}
+  };
   el("refresh").onclick=()=>run();
   for(const [name,entry] of Object.entries(views))el(entry[0]).onclick=()=>{if(!busy){selectView(name);run();}};
   el("theme").onclick=()=>doc.body.classList.toggle("light");

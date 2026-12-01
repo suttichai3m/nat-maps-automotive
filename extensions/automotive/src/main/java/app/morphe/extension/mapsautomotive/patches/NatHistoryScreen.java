@@ -3,7 +3,6 @@ package app.morphe.extension.mapsautomotive.patches;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
-import android.text.InputType;
 import android.widget.*;
 import java.time.LocalDate;
 import java.util.Locale;
@@ -32,26 +31,12 @@ final class NatHistoryScreen {
                 now.getYear(),now.getMonthValue()-1,now.getDayOfMonth()).show();});
         if (!(a instanceof ReportActivity)) {
         Button sync=new Button(a);sync.setText("ตั้งค่าการซิงก์");layout.addView(sync);
-        sync.setOnClickListener(v->credentials(a,"sync_token","โทเคนซิงก์ของรถ"));
+        sync.setOnClickListener(v->NatCloudCenter.show(a));
         Button restore=new Button(a);restore.setText("กู้คืนวันที่ยังไม่มีจากคลาวด์");layout.addView(restore);
         restore.setOnClickListener(v->NatCloudSync.restore(a));
         }
         ScrollView scroll=new ScrollView(a);scroll.addView(layout);
         new AlertDialog.Builder(a).setTitle("Daily History").setView(scroll).setPositiveButton("ปิด",null).show();
-    }
-    static void credentials(Activity a,String name,String title){
-        if(moving())return;
-        EditText field=new EditText(a);field.setSingleLine();field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        field.setHint("กรอกโทเคนที่มีอยู่");
-        new AlertDialog.Builder(a).setTitle(title).setView(field).setNegativeButton("ยกเลิก",null)
-            .setNeutralButton("ปิดการเชื่อมต่อ",(d,w)->save(a,name,""))
-            .setPositiveButton("บันทึก",(d,w)->{String val=field.getText().toString().trim();if(!val.isEmpty())save(a,name,val);}).show();
-    }
-    private static void save(Activity a,String name,String val){
-        if(moving())return;
-        try{NatCloudSync.configure(a,name,val);NatCloudSync.schedule(a);
-            Toast.makeText(a,"บันทึกแล้ว",Toast.LENGTH_SHORT).show();}
-        catch(Exception e){Toast.makeText(a,"บันทึกไม่ได้ กรุณาตรวจโทเคนและ Android Keystore",Toast.LENGTH_LONG).show();}
     }
     private static void render(Activity a,TextView text,LocalDate date){
         try{

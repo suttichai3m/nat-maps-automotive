@@ -444,6 +444,7 @@ final class NatMinimalEv {
         else if(action==4)NatSystemDiagnostics.show(a);
     }
     static void refresh(Activity a,View root){
+        NatCloudSync.checkOnStartup(a);
         if(NatSplitScreen.active(a)){
             State s=STATES.get(a);
             if(s!=null&&root!=null){NatPrediction.Snapshot f=NatPrediction.freshSnapshot();if(f!=null&&s.previousSession>=0&&s.previousSession!=f.session)resetSearch(s);if(f!=null)s.previousSession=f.session;Controls c=controls(root);updateSearch(s,c);layerEvidence(s,c);}

@@ -57,6 +57,7 @@ final class NatCloudSync {
             if(!prefs(c).edit().putString(name,iv+"."+enc).commit())throw new java.io.IOException();
         }
         next=0; retry=30000; nextThermal=0; thermalDelay=30000; nextLive=0; liveDelay=30000;
+        if(name.equals("sync_token"))nextIdentity=0;
         if(name.equals("sync_token"))prefs(c).edit().remove("device_id").remove("device_label")
             .remove("auth_http").remove("attempt_at").remove("ack_at").remove("last_http").remove("error").apply();
     }
@@ -184,8 +185,8 @@ final class NatCloudSync {
     static String connectionInfo(Context c){
         SharedPreferences p=prefs(c);
         int auth=p.getInt("auth_http",0);
-        String mode=!p.contains("sync_token")?"Token not configured":auth==200?"CONNECTED (authenticated)":
-            auth==401||auth==403?"AUTHENTICATION FAILED":"Authentication not verified";
+        String mode=!p.contains("sync_token")?"PAIRING REQUIRED":auth==200?"CONNECTED (authenticated)":
+            auth==401||auth==403?"AUTHENTICATION FAILED · Pair with Phone":checkingIdentity?"CONNECTING":"OFFLINE / authentication not verified";
         return mode+"\nDevice: "+p.getString("device_label","N/A")+"\nDevice ID: "+p.getString("device_id","N/A")
             +"\nToken configured: "+p.contains("sync_token")+"\nLast attempt: "+time(p.getLong("attempt_at",0))
             +"\nLast server ACK: "+time(p.getLong("ack_at",0))+"\nLast HTTP: "+(p.getInt("last_http",0)==0?"N/A":p.getInt("last_http",0))
@@ -200,14 +201,60 @@ final class NatCloudSync {
         e.apply();
     }
 
-    static void testConnection(Context context,Runnable finished){
+    private static long nextIdentity;
+    private static long identityDelay=15000;
+    private static final java.util.ArrayList<Runnable> identityCallbacks=new java.util.ArrayList<>();
+    private static volatile boolean checkingIdentity;
+
+    static synchronized void checkOnStartup(Context context){
+        if(SystemClock.elapsedRealtime()>=nextIdentity&&prefs(context).contains("sync_token"))
+            testConnection(context,null);
+    }
+
+    static void connect(Context context,Runnable finished){
+        Context app=context.getApplicationContext();
+        testConnection(app,()->{
+            if(prefs(app).getInt("auth_http",0)==200)syncNow(app);
+            finished.run();
+        });
+    }
+
+    static void disconnect(Context context,Runnable finished){
+        Context app=context.getApplicationContext();
+        IO.execute(()->{
+            try{
+                String access=token(app,"sync_token");
+                if(!access.isEmpty()){
+                    HttpsURLConnection con=(HttpsURLConnection)new URL(UpdateCheck.NAT_OTA+"/pair/revoke").openConnection();
+                    try{
+                        con.setRequestMethod("POST");
+                        con.setInstanceFollowRedirects(false);
+                        con.setConnectTimeout(6000);
+                        con.setReadTimeout(8000);
+                        con.setRequestProperty("Authorization","Bearer "+access);
+                        int code=con.getResponseCode();
+                        if(code!=200&&code!=401)throw new java.io.IOException("Revoke HTTP "+code);
+                    }finally{con.disconnect();}
+                }
+                configure(app,"sync_token","");
+            }catch(Exception error){
+                note(app,0,"Disconnect: "+error.getClass().getSimpleName(),false);
+            }
+            Utils.runOnMainThread(finished);
+        });
+    }
+
+    static synchronized void testConnection(Context context,Runnable finished){
+        if(finished!=null)identityCallbacks.add(finished);
+        if(checkingIdentity)return;
+        checkingIdentity=true;
         Context app=context.getApplicationContext();
         IO.execute(()->{
             HttpsURLConnection con=null;
             int code=0;
             try{
                 String access=token(app,"sync_token");
-                if(access.isEmpty())throw new IllegalStateException("Token not configured");
+                if(access.isEmpty()){note(app,0,"Pairing required",false);return;}
                 con=(HttpsURLConnection)new URL(API+"/v1/device").openConnection();
                 con.setInstanceFollowRedirects(false);con.setConnectTimeout(6000);con.setReadTimeout(8000);
                 con.setRequestProperty("Authorization","Bearer "+access);
@@ -226,7 +273,19 @@ final class NatCloudSync {
             }catch(Exception e){
                 prefs(app).edit().putInt("auth_http",0).apply();
                 note(app,code,e.getClass().getSimpleName(),false);
-            }finally{if(con!=null)con.disconnect();Utils.runOnMainThread(finished);}
+            }finally{
+                if(con!=null)con.disconnect();
+                java.util.List<Runnable> callbacks;
+                synchronized(NatCloudSync.class){
+                    int auth=prefs(app).getInt("auth_http",0);
+                    identityDelay=auth==200?15000:Math.min(identityDelay*2,1800000);
+                    nextIdentity=SystemClock.elapsedRealtime()+(auth==200?900000:identityDelay);
+                    checkingIdentity=false;
+                    callbacks=new java.util.ArrayList<>(identityCallbacks);
+                    identityCallbacks.clear();
+                }
+                Utils.runOnMainThread(()->callbacks.forEach(Runnable::run));
+            }
         });
     }
 
