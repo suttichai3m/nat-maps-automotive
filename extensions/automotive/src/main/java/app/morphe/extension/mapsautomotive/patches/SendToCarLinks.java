@@ -185,12 +185,14 @@ public final class SendToCarLinks {
 
     private static final class PendingRoute {
         final WeakReference<Target> target;
+        final WeakReference<Activity> screen;
         final Intent intent;
         final Uri referrer;
         final Result result;
         final String type;
         final long received = SystemClock.elapsedRealtime();
-        PendingRoute(Target target, Intent intent, Uri referrer, Result result, String type) {
+        PendingRoute(Activity screen, Target target, Intent intent, Uri referrer, Result result, String type) {
+            this.screen = new WeakReference<>(screen);
             this.target = new WeakReference<>(target);
             this.intent = new Intent(intent);
             this.referrer = referrer;
@@ -203,12 +205,20 @@ public final class SendToCarLinks {
         if (pendingRoute == null) return false;
         if (SystemClock.elapsedRealtime() - pendingRoute.received >= PENDING_ROUTE_MS
                 || pendingRoute.target.get() == null) pendingRoute = null;
+        else {
+            Activity screen = pendingRoute.screen.get();
+            if (screen == null || screen.isDestroyed() || screen.isFinishing()) pendingRoute = null;
+        }
         return pendingRoute != null;
     }
 
+    private static boolean routeChangeParked() {
+        return NatCloudPairing.parked() && "P".equals(NatReadOnlyVehicle.freshGear());
+    }
+
     static void showPendingRoute(Activity screen) {
-        if (!hasPendingRoute() || screen.isDestroyed() || screen.isFinishing()) return;
-        if (!screen.hasWindowFocus() || !NatCloudPairing.parked()) {
+        if (!hasPendingRoute() || pendingRoute.screen.get() != screen || screen.isDestroyed() || screen.isFinishing()) return;
+        if (!screen.hasWindowFocus() || !routeChangeParked()) {
             NatV33Telemetry.request();
             android.widget.Toast.makeText(screen,"จอดรถเข้าเกียร์ P ก่อนเปิดปลายทาง",android.widget.Toast.LENGTH_SHORT).show();
             return;
@@ -221,7 +231,7 @@ public final class SendToCarLinks {
                     if (pendingRoute == shown) pendingRoute = null;
                 })
                 .setPositiveButton("เปิดปลายทางใหม่", (dialog, which) -> {
-                    if (pendingRoute != shown || !hasPendingRoute() || !NatCloudPairing.parked()
+                    if (pendingRoute != shown || !hasPendingRoute() || !routeChangeParked()
                             || screen.isDestroyed() || screen.isFinishing()) return;
                     Target target = shown.target.get();
                     if (target == null) return;
@@ -268,13 +278,10 @@ public final class SendToCarLinks {
         }
         if (sentTrip) {
             if (screen == null) return;
-            if (!NatCloudPairing.parked() || !screen.hasWindowFocus()
-                    || FloatingMaps.otaNavigation(screen) == NatOtaGate.Navigation.ACTIVE) {
-                if (!hasPendingRoute() || !result.url.equals(pendingRoute.result.url))
-                    pendingRoute = new PendingRoute(target, intent, referrer, result, type);
-                if (NatCloudPairing.parked() && screen.hasWindowFocus()) showPendingRoute(screen);
-                return;
-            }
+            if (!hasPendingRoute() || !result.url.equals(pendingRoute.result.url))
+                pendingRoute = new PendingRoute(screen, target, intent, referrer, result, type);
+            if (routeChangeParked() && screen.hasWindowFocus()) showPendingRoute(screen);
+            return;
         }
         openResolved(target, intent, referrer, result, sentTrip, type);
     }
