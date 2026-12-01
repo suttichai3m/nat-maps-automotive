@@ -35,6 +35,22 @@ async function route(request,env) {
     if(!row)return new Response(null,{status:204,headers});
     return json({version:row.version,version_code:row.version_code,sha256:row.sha256,size:row.size,min_sdk:row.min_sdk,notes:row.notes,published_ms:row.published_ms,url:url.origin+"/download/"+row.id});
   }
+  if(path==="/overview"&&method==="GET"){
+    if(!await authorized(request,env.OTA_ADMIN_TOKEN))return json({error:"Unauthorized"},401);
+    const devices=await env.DB.prepare("SELECT device_id,label FROM devices ORDER BY label,device_id LIMIT 100").all();
+    const selected=url.searchParams.get("device");
+    const device=selected?devices.results.find(row=>row.device_id===selected):devices.results.length===1?devices.results[0]:null;
+    const now=Date.now(),today=new Date(now+7*3600000).toISOString().slice(0,10);
+    if(!device)return json({devices:devices.results,device:null,now});
+    const queries=[
+      ["SELECT sampled_ms,soc,speed_kmh FROM latest_vehicle WHERE device_id=?",device.device_id],
+      ["SELECT total_distance_km,net_energy_kwh,estimated_energy_cost_thb,updated_at FROM daily_driving WHERE device_id=? AND driving_date=?",device.device_id,today],
+      ["SELECT SUM(total_distance_km) distance,SUM(estimated_energy_cost_thb) cost FROM daily_driving WHERE device_id=? AND driving_date BETWEEN ? AND ?",device.device_id,today.slice(0,7)+"-01",today],
+      ["SELECT sampled_ms,average_c,highest_c,lowest_c FROM thermal_samples WHERE device_id=? ORDER BY sampled_ms DESC LIMIT 1",device.device_id]
+    ];
+    const [live,day,month,thermal]=(await env.DB.batch(queries.map(([sql,...args])=>env.DB.prepare(sql).bind(...args)))).map(result=>result.results[0]??null);
+    return json({devices:devices.results,device,now,today,live,day,month,thermal});
+  }
   const parts=path.split("/");
   const id=parts[2], action=parts[3];
   if(parts[1]==="download"&&parts.length===3&&idPattern.test(id)&&method==="GET"){
