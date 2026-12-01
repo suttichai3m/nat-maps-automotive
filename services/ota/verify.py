@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 import re
 import subprocess
 import tempfile
-import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
@@ -24,15 +24,29 @@ if not args.watch and not re.fullmatch(r"[a-f0-9-]{36}", args.draft_id or ""):
     parser.error("Invalid draft ID")
 token = os.environ.get("NAT_OTA_VERIFIER_TOKEN") or getpass.getpass("Verifier credential: ")
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *unused):
-        return None
-
+@contextmanager
 def request(path, data=None):
-    return urllib.request.build_opener(NoRedirect()).open(
-        urllib.request.Request(args.server + path, data=data, headers={
-            "Authorization": "Bearer " + token, "Content-Type": "application/json"
-        }), timeout=90)
+    # Pass credentials via stdin, where they cannot appear in a process listing.
+    # No redirect is followed, so the token stays scoped to this origin.
+    config = "url = " + json.dumps(args.server + path) + "\n"
+    config += "header = " + json.dumps("Authorization: Bearer " + token) + "\n"
+    if data is not None:
+        config += 'header = "Content-Type: application/json"\n'
+        config += "data = " + json.dumps(data.decode()) + "\n"
+    with tempfile.TemporaryDirectory() as directory:
+        target = Path(directory) / "response"
+        result = subprocess.run(
+            ["/usr/bin/curl", "--disable", "--silent", "--show-error", "--max-time", "300",
+             "--max-filesize", str(256 * 1024 * 1024), "--output", str(target), "--write-out", "%{http_code}", "--config", "-"],
+            input=config.encode(), capture_output=True,
+        )
+        if result.returncode:
+            raise OSError("OTA transfer failed")
+        status = int(result.stdout)
+        if not 200 <= status < 300:
+            raise HTTPError(args.server, status, "OTA request failed", None, None)
+        with target.open("rb") as response:
+            yield response
 
 def tool(name, *parameters):
     return subprocess.check_output([args.build_tools / name, *parameters], text=True)
