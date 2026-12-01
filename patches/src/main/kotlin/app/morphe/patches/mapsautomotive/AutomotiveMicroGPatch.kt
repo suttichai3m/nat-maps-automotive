@@ -218,6 +218,11 @@ private fun patchManifest(document: Document, appName: String) {
     val usesSdk = requireAutomotiveInput(manifest)
     val appOwnedPermissionRenames = collectAppOwnedPermissionRenames(document)
 
+    // Monotonic NAT builds for the pinned AAOS base. Reject a newer input
+    // rather than producing a candidate with a lower version code.
+    val inputCode = manifest.getAttribute("android:versionCode").toIntOrNull()
+    require(inputCode == 1068833413) { "Unexpected Maps input version code: $inputCode" }
+    manifest.setAttribute("android:versionCode", "1068833414")
     manifest.setAttribute("package", PATCHED_PACKAGE_NAME)
     usesSdk.setAttribute("android:minSdkVersion", OUTPUT_MIN_SDK)
     leaveSharedUser(manifest)

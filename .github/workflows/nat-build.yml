@@ -2,7 +2,7 @@ name: NAT Automotive integrated build
 on:
   workflow_dispatch:
   push:
-    branches: [map-original, nat-v4.1-ev-cloud-intelligence, nat-v4.2-complete-ev-intelligence]
+    branches: [map-original, nat-v4.1-ev-cloud-intelligence, nat-v4.2-complete-ev-intelligence, nat-v4.3-unified-integration]
 permissions:
   contents: read
   packages: read
