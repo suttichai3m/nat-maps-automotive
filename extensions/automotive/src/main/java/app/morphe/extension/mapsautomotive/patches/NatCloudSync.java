@@ -54,7 +54,7 @@ final class NatCloudSync {
             String enc=Base64.encodeToString(cipher.doFinal(value.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
             if(!prefs(c).edit().putString(name,iv+"."+enc).commit())throw new java.io.IOException();
         }
-        next=0; retry=30000;
+        next=0; retry=30000; nextThermal=0; thermalDelay=30000;
     }
     static String token(Context c,String name) throws Exception {
         String stored=prefs(c).getString(name,"");
@@ -143,6 +143,49 @@ final class NatCloudSync {
                     sendingLive=false;
                     liveDelay=success?30000:Math.min(liveDelay*2,1800000);
                     nextLive=SystemClock.elapsedRealtime()+liveDelay;
+                }
+            }
+        });
+    }
+
+    private static long nextThermal, thermalDelay=30000;
+    private static boolean sendingThermal;
+    private static volatile String thermalStatus="Waiting for sync";
+    static String thermalStatus(Context c){return prefs(c).contains("sync_token")?thermalStatus:"Cloud sync disabled";}
+
+    // Same bounded network executor as history; durable rows are acknowledged only after HTTP 204.
+    static synchronized void scheduleThermal(Context c){
+        Context app=c.getApplicationContext();
+        if(sendingThermal || SystemClock.elapsedRealtime()<nextThermal || !prefs(app).contains("sync_token"))return;
+        sendingThermal=true;
+        IO.execute(()->{
+            boolean success=false, more=false;
+            try{
+                String access=token(app,"sync_token");
+                if(access.isEmpty())return;
+                NatHistoryStore store=NatHistoryStore.get(app);
+                org.json.JSONArray rows=store.pendingThermal();
+                if(rows.length()==0){success=true;thermalStatus="No pending thermal samples";return;}
+                HttpsURLConnection con=(HttpsURLConnection)new URL(API+"/v1/thermal").openConnection();
+                try{
+                    con.setInstanceFollowRedirects(false);con.setConnectTimeout(6000);con.setReadTimeout(8000);
+                    con.setRequestMethod("PUT");con.setDoOutput(true);
+                    con.setRequestProperty("Authorization","Bearer "+access);
+                    con.setRequestProperty("Content-Type","application/json");
+                    byte[] data=new JSONObject().put("samples",rows).toString().getBytes(StandardCharsets.UTF_8);
+                    try(OutputStream out=con.getOutputStream()){out.write(data);}
+                    int code=con.getResponseCode();
+                    if(code!=204){thermalStatus="Pending • HTTP "+code;return;}
+                    store.acknowledgeThermal(rows);
+                    more=rows.length()==32;
+                    success=true;thermalStatus="Thermal samples synced";
+                }finally{con.disconnect();}
+            }catch(Exception e){thermalStatus="Pending • "+e.getClass().getSimpleName();}
+            finally{
+                synchronized(NatCloudSync.class){
+                    sendingThermal=false;
+                    nextThermal=SystemClock.elapsedRealtime()+(success?(more?30000:300000):thermalDelay);
+                    thermalDelay=success?30000:Math.min(thermalDelay*2,1800000);
                 }
             }
         });

@@ -212,10 +212,13 @@ final class NatSmartEvMenu {
   metric("อายุข้อมูลแบตเตอรี่",age<0?"NO SIGNAL":age+" s"+(fresh?"":" • STALE"));
   metric("อุณหภูมิมอเตอร์หลัง","N/A • SDK ยังไม่ยืนยัน");
   metric("น้ำหล่อเย็น / Inverter","N/A • SDK ยังไม่ยืนยัน");
-  metric("สถานะเตือนความร้อน","UNKNOWN");
+  metric("สถานะเตือนความร้อน","UNKNOWN • ECU/BMS ยังไม่ยืนยัน");
+  metric("สถานะข้อมูล",NatThermalWarning.dataStatus(age,t));
+  action("คำแนะนำเมื่อหน้าปัดเตือนความร้อน",()->new AlertDialog.Builder(a).setTitle("คำเตือน BYD").setMessage(NatThermalWarning.guidance()).setPositiveButton("ปิด",null).show());
   line("ให้ยึดคำเตือนบนหน้าปัดรถและคู่มือ BYD เป็นหลัก ระบบนี้ไม่ใช่ระบบเตือนความปลอดภัยของรถ");
   line("วันนี้ • "+NatThermalMonitor.today());
   line(NatThermalMonitor.historyStatus());
+  line("Cloud: "+NatCloudSync.thermalStatus(a));
   action("SDK Diagnostics • ชื่อสัญญาณที่พบ",()->new AlertDialog.Builder(a).setTitle("Unverified SDK declarations").setMessage(NatThermalMonitor.candidates()).setPositiveButton("ปิด",null).show());
   action("รีเฟรชข้อมูล",this::thermal);
   action("‹ กลับเมนู",this::home);

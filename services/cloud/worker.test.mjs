@@ -73,3 +73,26 @@ test("live samples respect device scope, source time, and out-of-order delivery"
   assert.deepEqual((await(await req("/v1/live",tokens.oneview)).json()).sample,row);
   assert.equal((await(await req("/v1/live",tokens.twosync)).json()).sample,null);
 });
+
+test("thermal sync validates, isolates, retries and aggregates Bangkok dates",async()=>{
+  const {req,tokens,sql}=setup();
+  const row={sampled_ms:Date.parse("2026-11-29T18:00:00Z"),day:"2026-11-30",average_c:32,highest_c:34,lowest_c:30};
+  const put=(samples,token=tokens.onesync)=>req("/v1/thermal",token,"PUT",{samples});
+  assert.equal((await req("/v1/thermal")).status,401);
+  assert.equal((await put([row],tokens.oneview)).status,403);
+  for(const change of [{day:"2026-11-29"},{average_c:99},{highest_c:29},{average_c:null,highest_c:null,lowest_c:null},{sampled_ms:Date.now()+600000}]){
+    assert.equal((await put([{...row,...change}])).status,422);
+  }
+  assert.equal((await put([row,row])).status,422);
+  assert.equal((await put([row])).status,204);
+  assert.equal((await put([row])).status,204);
+  assert.equal((await put([{...row,average_c:33}])).status,409);
+  assert.equal((await put([{...row,sampled_ms:row.sampled_ms+60000,average_c:null,highest_c:36,lowest_c:29}])).status,204);
+  const result=await(await req("/v1/thermal?from=2026-11-30&to=2026-11-30",tokens.oneview)).json();
+  assert.deepEqual(result.days,[{day:"2026-11-30",samples:2,average_c:32,highest_c:36,lowest_c:29}]);
+  assert.equal(result.latest.highest_c,36);
+  assert.equal(result.latest.average_c,null);
+  assert.deepEqual((await(await req("/v1/thermal",tokens.twosync)).json()).days,[]);
+  assert.equal((await(await req("/v1/thermal",tokens.twosync)).json()).latest,null);
+  assert.equal(sql.prepare("SELECT count(*) AS n FROM thermal_samples").get().n,2);
+});

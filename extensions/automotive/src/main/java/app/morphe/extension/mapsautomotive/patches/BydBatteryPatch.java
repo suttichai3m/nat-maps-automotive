@@ -576,6 +576,7 @@ public final class BydBatteryPatch {
             if (failures++ % 30 == 0) ReportLog.w(TAG, "BYD read failed: " + BydEnergyReader.describe(error));
         }
         readHealth();
+        try { NatCloudSync.scheduleThermal(context); } catch (RuntimeException ignored) { /* optional cloud */ }
         if (energyModel != null && SystemClock.elapsedRealtime() - lastSampleAt > FRESH_MS) {
             energyModel = null;
             adjustedSent = false;

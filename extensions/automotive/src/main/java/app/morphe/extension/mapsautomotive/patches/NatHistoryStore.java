@@ -23,7 +23,7 @@ final class NatHistoryStore extends SQLiteOpenHelper {
     }
 
     private NatHistoryStore(Context context) {
-        super(context, "nat-history.db", null, 3);
+        super(context, "nat-history.db", null, 4);
         setWriteAheadLoggingEnabled(true);
     }
 
@@ -45,15 +45,20 @@ final class NatHistoryStore extends SQLiteOpenHelper {
     }
 
     private static void createThermal(SQLiteDatabase db) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS thermal_samples(wall INTEGER PRIMARY KEY,day TEXT NOT NULL,average_c INTEGER,highest_c INTEGER,lowest_c INTEGER)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS thermal_samples(wall INTEGER PRIMARY KEY,day TEXT NOT NULL,average_c INTEGER,highest_c INTEGER,lowest_c INTEGER,synced INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE INDEX IF NOT EXISTS thermal_day ON thermal_samples(day,wall)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS thermal_pending ON thermal_samples(synced,wall)");
     }
 
     @Override public void onUpgrade(SQLiteDatabase db,int from,int to) {
-        if (from < 1 || from > 2 || to < 2 || to > 3 || from >= to)
+        if (from < 1 || from > 3 || to < 2 || to > 4 || from >= to)
             throw new IllegalStateException("Unsupported history schema");
         if (from < 2) createSamples(db);
-        if (to >= 3) createThermal(db);
+        if (from < 3 && to >= 3) createThermal(db);
+        if (from == 3 && to >= 4) {
+            db.execSQL("ALTER TABLE thermal_samples ADD COLUMN synced INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("CREATE INDEX IF NOT EXISTS thermal_pending ON thermal_samples(synced,wall)");
+        }
     }
 
     // Worker only; append a real sample once. Existing history/sync rows are untouched.
@@ -73,6 +78,31 @@ final class NatHistoryStore extends SQLiteOpenHelper {
             String min=c.isNull(3)?"—":c.getInt(3)+"°C";
             return c.getLong(0)+" samples • avg "+mean+" • max "+max+" • min "+min;
         }
+    }
+
+    synchronized org.json.JSONArray pendingThermal() throws org.json.JSONException {
+        org.json.JSONArray rows=new org.json.JSONArray();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT wall,day,average_c,highest_c,lowest_c FROM thermal_samples WHERE synced=0 ORDER BY wall LIMIT 32",null)){
+            while(c.moveToNext()){
+                JSONObject row=new JSONObject().put("sampled_ms",c.getLong(0)).put("day",c.getString(1));
+                String[] keys={"average_c","highest_c","lowest_c"};
+                for(int i=0;i<keys.length;i++)row.put(keys[i],c.isNull(i+2)?JSONObject.NULL:c.getInt(i+2));
+                rows.put(row);
+            }
+        }
+        return rows;
+    }
+
+    synchronized void acknowledgeThermal(org.json.JSONArray rows) throws org.json.JSONException {
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try{
+            for(int i=0;i<rows.length();i++){
+                ContentValues v=new ContentValues();v.put("synced",1);
+                db.update("thermal_samples",v,"wall=?",new String[]{Long.toString(rows.getJSONObject(i).getLong("sampled_ms"))});
+            }
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
     }
 
     private void recover(BydEnergyReader.Sample next) {

@@ -74,13 +74,44 @@ async function live(request, db, device) {
   await db.batch([put]);
   return new Response(null,{status:204,headers:baseHeaders});
 }
+function validThermal(row,now){
+  if(!row || !integer(row.sampled_ms,0,now+300000) || !dateOK(row.day)
+    || new Date(row.sampled_ms+7*3600000).toISOString().slice(0,10)!==row.day)return false;
+  const a=row.average_c,h=row.highest_c,l=row.lowest_c;
+  return [a,h,l].every(v=>v===null||integer(v,-30,70)) && [a,h,l].some(v=>v!==null)
+    && (h===null||l===null||h>=l) && (a===null||h===null||a<=h) && (a===null||l===null||a>=l);
+}
+async function thermal(request,url,db,device){
+  if(request.method==="GET"){
+    const from=url.searchParams.get("from")||"1970-01-01",to=url.searchParams.get("to")||"9999-12-31",after=url.searchParams.get("after")||"0001-01-01";
+    if(![from,to,after].every(dateOK)||from>to)return json({error:"Invalid dates"},400);
+    const {results}=await db.prepare("SELECT day,COUNT(*) AS samples,AVG(average_c) AS average_c,MAX(highest_c) AS highest_c,MIN(lowest_c) AS lowest_c FROM thermal_samples WHERE device_id=? AND day BETWEEN ? AND ? AND day>? GROUP BY day ORDER BY day LIMIT 367").bind(device,from,to,after).all();
+    const days=results.slice(0,366);
+    const latest=await db.prepare("SELECT sampled_ms,day,average_c,highest_c,lowest_c FROM thermal_samples WHERE device_id=? ORDER BY sampled_ms DESC LIMIT 1").bind(device).first();
+    return json({days,next:results.length>366?days.at(-1).day:null,latest:latest??null,server_ms:Date.now()});
+  }
+  const body=await payload(request);if(body instanceof Response)return body;
+  const rows=body.row?.samples,now=Date.now();
+  if(!Array.isArray(rows)||rows.length<1||rows.length>32||!rows.every(r=>validThermal(r,now))||new Set(rows.map(r=>r.sampled_ms)).size!==rows.length)return json({error:"Invalid thermal samples"},422);
+  const statements=[];
+  for(const r of rows){
+    statements.push(db.prepare("INSERT INTO thermal_samples(device_id,sampled_ms,day,average_c,highest_c,lowest_c) VALUES(?,?,?,?,?,?) ON CONFLICT(device_id,sampled_ms) DO NOTHING").bind(device,r.sampled_ms,r.day,r.average_c,r.highest_c,r.lowest_c));
+    statements.push(db.prepare("SELECT day,average_c,highest_c,lowest_c FROM thermal_samples WHERE device_id=? AND sampled_ms=?").bind(device,r.sampled_ms));
+  }
+  const results=await db.batch(statements);
+  for(let i=0;i<rows.length;i++){
+    const saved=results[2*i+1].results[0],r=rows[i];
+    if(!saved||!["day","average_c","highest_c","lowest_c"].every(k=>saved[k]===r[k]))return json({error:"Thermal sample conflict"},409);
+  }
+  return new Response(null,{status:204,headers:baseHeaders});
+}
 async function route(request,env) {
   const url=new URL(request.url),path=url.pathname,method=request.method;
   if(path==="/"&&method==="GET") return new Response(dashboard,{headers:{...baseHeaders,"Content-Type":"text/html; charset=utf-8",
     "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}});
   if(path==="/dashboard.js"&&method==="GET")return new Response(dashboardScript,{headers:{...baseHeaders,"Content-Type":"text/javascript; charset=utf-8"}});
   if(path==="/health"&&method==="GET")return json({service:"nat-maps-cloud-api",version:"4.1"});
-  if(!["/v1/day","/v1/history","/v1/stations","/v1/backup","/v1/live"].includes(path))return json({error:"Not found"},404);
+  if(!["/v1/day","/v1/history","/v1/stations","/v1/backup","/v1/live","/v1/thermal"].includes(path))return json({error:"Not found"},404);
   const origin=request.headers.get("Origin");
   if(origin && origin!==url.origin)return json({error:"Origin denied"},403);
   const bearer=/^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(request.headers.get("Authorization")||"");
@@ -91,7 +122,9 @@ async function route(request,env) {
   if(!auth)return json({error:"Unauthorized"},401);
   if(path==="/v1/history"&&method==="GET")return history(url,env.DB,auth.device_id);
   if(path==="/v1/live"&&method==="GET")return live(request,env.DB,auth.device_id);
+  if(path==="/v1/thermal"&&method==="GET")return thermal(request,url,env.DB,auth.device_id);
   if(auth.scope!=="sync")return json({error:"Forbidden"},403);
+  if(path==="/v1/thermal"&&method==="PUT")return thermal(request,url,env.DB,auth.device_id);
   if(path==="/v1/live"&&method==="PUT")return live(request,env.DB,auth.device_id);
   if(path==="/v1/backup"&&method==="GET"){
     const after=url.searchParams.get("after")||"0001-01-01";

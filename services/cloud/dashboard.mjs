@@ -19,7 +19,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:start;padding:10px;bo
 <option value="today">วันนี้</option><option value="yesterday">เมื่อวาน</option><option value="week">สัปดาห์นี้</option><option value="lastweek">สัปดาห์ก่อน</option>
 <option value="month" selected>เดือนนี้</option><option value="lastmonth">เดือนก่อน</option><option value="custom">กำหนดช่วง / ปฏิทิน</option><option value="all">ทั้งหมด</option></select></label>
 <label>ตั้งแต่<input id="from" type="date"></label><label>ถึง<input id="to" type="date"></label><button id="refresh">แสดงผล</button><button id="logout">ออกจากระบบ</button></section>
-<section><h2>สรุปช่วงที่บันทึก</h2><div id="metrics"></div></section>
+<section><h2>Thermal Monitor • แบตเตอรี่แรงดันสูง</h2><p id="thermalLatest"></p><p id="thermalStatus" role="status"></p><div class="scroll"><table><thead><tr><th>วันที่ (กรุงเทพฯ)</th><th>จำนวนตัวอย่าง</th><th>เฉลี่ย °C</th><th>สูงสุด °C</th><th>ต่ำสุด °C</th></tr></thead><tbody id="thermalDays"></tbody></table></div><p>ข้อมูลล่าสุดที่ซิงก์ ไม่ใช่ระบบเตือนความปลอดภัยของรถ</p></section><section><h2>สรุปช่วงที่บันทึก</h2><div id="metrics"></div></section>
 <section><label>กราฟ<select id="metric"><option value="total_distance_km">ระยะทาง (กม.)</option><option value="net_energy_kwh">พลังงานสุทธิ (kWh)</option>
 <option value="estimated_energy_cost_thb">ค่าไฟประมาณ (บาท)</option><option value="charging_cost_thb">ค่าชาร์จจริง (บาท)</option><option value="efficiency">อัตราสิ้นเปลือง (kWh/100 กม.)</option><option value="energy_regenerated_kwh">พลังงานคืน (kWh)</option></select></label>
 <label>จัดกลุ่ม<select id="group"><option value="day">รายวัน</option><option value="month">รายเดือน</option></select></label><p id="chartStatus"></p><canvas id="plot"></canvas></section>
@@ -72,6 +72,31 @@ function client() {
     }
     chart();
   }
+  async function refreshThermal(ticket){
+    el("thermalDays").replaceChildren();el("thermalLatest").textContent="";el("thermalStatus").textContent="กำลังโหลด";
+    const args=new URLSearchParams({from:el("from").value,to:el("to").value});
+    try{
+      let after="",days=[],latest=null,server=0;
+      do{
+        if(after)args.set("after",after);
+        const res=await fetch("/v1/thermal?"+args,{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+        if(!res.ok)throw Error("HTTP "+res.status);
+        const data=await res.json();days.push(...data.days);latest=data.latest;server=data.server_ms;
+        if(data.next&&data.next<=after)throw Error("Invalid cursor");
+        after=data.next;
+      }while(after&&ticket===version);
+      if(ticket!==version)return;
+      for(const row of days.reverse()){
+        const tr=el("thermalDays").insertRow();
+        for(const key of ["day","samples","average_c","highest_c","lowest_c"])tr.insertCell().textContent=key==="day"?row[key]:fmt(row[key]);
+      }
+      el("thermalStatus").textContent=days.length?"มีข้อมูล "+days.length+" วัน":"ไม่มีข้อมูลอุณหภูมิในช่วงนี้";
+      if(latest){
+        const age=Math.max(0,Math.round((server-latest.sampled_ms)/1000));
+        el("thermalLatest").textContent=(age<=180?"ล่าสุด":"ข้อมูลเก่า")+" · "+age+" วินาทีก่อน · เฉลี่ย "+fmt(latest.average_c)+" °C · สูงสุด "+fmt(latest.highest_c)+" °C";
+      }else el("thermalLatest").textContent="NO SIGNAL";
+    }catch(e){if(ticket===version)el("thermalStatus").textContent="อ่านอุณหภูมิไม่ได้ · "+e.message;}
+  }
   async function refresh(){
     const ticket=++version;
     if(!el("from").value||!el("to").value||el("from").value>el("to").value){el("notice").textContent="ตรวจสอบช่วงวันที่";return;}
@@ -81,7 +106,7 @@ function client() {
       do{if(after)args.set("after",after);const res=await fetch("/v1/history?"+args,{headers:{Authorization:"Bearer "+token},cache:"no-store"});
         if(!res.ok)throw new Error("HTTP "+res.status);const data=await res.json();result.push(...data.days);after=data.next;}while(after&&ticket===version);
       if(ticket!==version)return;
-      rows=result;el("content").hidden=false;el("login").hidden=true;el("notice").textContent=rows.length?"มีข้อมูล "+rows.length+" วัน":"ยังไม่มีข้อมูลการขับขี่ในช่วงที่เลือก";render();pollLive();
+      rows=result;el("content").hidden=false;el("login").hidden=true;el("notice").textContent=rows.length?"มีข้อมูล "+rows.length+" วัน":"ยังไม่มีข้อมูลการขับขี่ในช่วงที่เลือก";render();pollLive();refreshThermal(ticket);
     }catch(e){if(ticket===version){rows=[];render();el("notice").textContent="อ่านข้อมูลไม่ได้ · "+e.message;}}
   }
   let liveTimer, liveGeneration=0;
@@ -114,7 +139,7 @@ function client() {
     const a=document.createElement("a");a.href=url;a.download="NAT-"+el("from").value+"-"+el("to").value+(csv?".csv":".json");a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
   }
   el("auth").onsubmit=e=>{e.preventDefault();token=el("token").value.trim();el("token").value="";refresh();};
-  el("logout").onclick=()=>{stopLive();++version;token="";rows=[];render();el("content").hidden=true;el("login").hidden=false;el("notice").textContent="";};
+  el("logout").onclick=()=>{stopLive();++version;token="";rows=[];render();el("thermalDays").replaceChildren();el("thermalLatest").textContent="";el("thermalStatus").textContent="";el("content").hidden=true;el("login").hidden=false;el("notice").textContent="";};
   el("preset").onchange=()=>{range();if(el("preset").value!=="custom")refresh();};
   for(const id of ["from","to"])el(id).onchange=()=>{el("preset").value="custom";};
   el("refresh").onclick=refresh;el("metric").onchange=chart;el("group").onchange=chart;
