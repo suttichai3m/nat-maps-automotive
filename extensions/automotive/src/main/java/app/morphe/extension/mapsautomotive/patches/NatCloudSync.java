@@ -105,6 +105,49 @@ final class NatCloudSync {
         });
     }
 
+    private static long nextLive;
+    private static boolean sendingLive;
+    private static long liveDelay = 30000;
+
+    static synchronized void offerLive(Context c, BydEnergyReader.Sample sample) {
+        final long now = SystemClock.elapsedRealtime();
+        if (sendingLive || now < nextLive || now < sample.elapsed || now-sample.elapsed > 15000
+                || !Double.isFinite(sample.soc) || sample.soc < 0 || sample.soc > 100
+                || !prefs(c).contains("sync_token")) return;
+        Context app = c.getApplicationContext();
+        final long sampled = sample.wall, elapsed = sample.elapsed;
+        final double soc = sample.soc, speed = sample.speedKmh;
+        sendingLive = true;
+        IO.execute(() -> {
+            HttpsURLConnection con = null;
+            boolean success = false;
+            try {
+                if (SystemClock.elapsedRealtime()-elapsed > 15000) return;
+                String access = token(app,"sync_token");
+                if (access.isEmpty()) return;
+                JSONObject row = new JSONObject().put("sampled_ms",sampled).put("soc",soc)
+                        .put("speed_kmh",Double.isFinite(speed) && speed>=0 && speed<=250 ? speed : JSONObject.NULL);
+                con = (HttpsURLConnection)new URL(API+"/v1/live").openConnection();
+                con.setInstanceFollowRedirects(false);
+                con.setConnectTimeout(6000); con.setReadTimeout(8000);
+                con.setRequestMethod("PUT"); con.setDoOutput(true);
+                con.setRequestProperty("Authorization","Bearer "+access);
+                con.setRequestProperty("Content-Type","application/json");
+                try(OutputStream stream=con.getOutputStream()){stream.write(row.toString().getBytes(StandardCharsets.UTF_8));}
+                success = con.getResponseCode()==204;
+            } catch(Exception unavailable) {
+                // Latest-only feed. Offline daily records use the durable history queue.
+            } finally {
+                if(con!=null)con.disconnect();
+                synchronized(NatCloudSync.class){
+                    sendingLive=false;
+                    liveDelay=success?30000:Math.min(liveDelay*2,1800000);
+                    nextLive=SystemClock.elapsedRealtime()+liveDelay;
+                }
+            }
+        });
+    }
+
     static synchronized void schedule(Context context) {
         Context app=context.getApplicationContext();
         if(running || SystemClock.elapsedRealtime()<next || !prefs(app).contains("sync_token"))return;

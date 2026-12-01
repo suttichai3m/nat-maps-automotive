@@ -21,7 +21,7 @@ const updates=columns.slice(2).map(c=>c+"=excluded."+c).join(",");
 const upsert="INSERT INTO daily_driving("+columns.join(",")+") VALUES("+columns.map(()=>"?").join(",")+
   ") ON CONFLICT(device_id,driving_date) DO UPDATE SET "+updates+",updated_at=CURRENT_TIMESTAMP WHERE excluded.revision>daily_driving.revision";
 
-async function save(request,db,device){
+async function payload(request){
   if(!request.headers.get("content-type")?.startsWith("application/json"))return json({error:"JSON required"},415);
   const reader=request.body?.getReader();
   if(!reader)return json({error:"Missing body"},400);
@@ -30,6 +30,12 @@ async function save(request,db,device){
     if(size>8192){await reader.cancel();return json({error:"Payload too large"},413);}chunks.push(value);}
   let row;
   try{row=JSON.parse(await new Blob(chunks).text());}catch{return json({error:"Invalid JSON"},400);}
+  return {row};
+}
+async function save(request,db,device){
+  const body=await payload(request);
+  if(body instanceof Response)return body;
+  const {row}=body;
   if(!validDay(row))return json({error:"Invalid day"},422);
   const snapshot=JSON.stringify(Object.fromEntries(keys.map(k=>[k,row[k]])));
   const measured=row.energy_pairs>0;
@@ -52,13 +58,29 @@ async function history(url,db,device) {
   const days=results.slice(0,366);
   return json({days,next:results.length>366?days.at(-1).driving_date:null});
 }
+async function live(request, db, device) {
+  if(request.method==="GET"){
+    const sample=await db.prepare("SELECT sampled_ms,soc,speed_kmh FROM latest_vehicle WHERE device_id=?").bind(device).first();
+    return json({sample:sample??null,server_ms:Date.now()});
+  }
+  const body=await payload(request);
+  if(body instanceof Response)return body;
+  const row=body.row, now=Date.now();
+  if(!row || !integer(row.sampled_ms,now-90000,now+5000) || !numeric(row.soc,0,100)
+      || !(row.speed_kmh===null || numeric(row.speed_kmh,0,250)))return json({error:"Invalid live sample"},422);
+  const put=db.prepare("INSERT INTO latest_vehicle(device_id,sampled_ms,soc,speed_kmh) VALUES(?,?,?,?) "+
+    "ON CONFLICT(device_id) DO UPDATE SET sampled_ms=excluded.sampled_ms,soc=excluded.soc,speed_kmh=excluded.speed_kmh "+
+    "WHERE excluded.sampled_ms>latest_vehicle.sampled_ms").bind(device,row.sampled_ms,row.soc,row.speed_kmh);
+  await db.batch([put]);
+  return new Response(null,{status:204,headers:baseHeaders});
+}
 async function route(request,env) {
   const url=new URL(request.url),path=url.pathname,method=request.method;
   if(path==="/"&&method==="GET") return new Response(dashboard,{headers:{...baseHeaders,"Content-Type":"text/html; charset=utf-8",
     "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}});
   if(path==="/dashboard.js"&&method==="GET")return new Response(dashboardScript,{headers:{...baseHeaders,"Content-Type":"text/javascript; charset=utf-8"}});
   if(path==="/health"&&method==="GET")return json({service:"nat-maps-cloud-api",version:"4.1"});
-  if(!["/v1/day","/v1/history","/v1/stations","/v1/backup"].includes(path))return json({error:"Not found"},404);
+  if(!["/v1/day","/v1/history","/v1/stations","/v1/backup","/v1/live"].includes(path))return json({error:"Not found"},404);
   const origin=request.headers.get("Origin");
   if(origin && origin!==url.origin)return json({error:"Origin denied"},403);
   const bearer=/^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(request.headers.get("Authorization")||"");
@@ -68,7 +90,9 @@ async function route(request,env) {
   const auth=await env.DB.prepare("SELECT device_id,scope FROM device_credentials WHERE token_hash=? AND revoked=0").bind(hex).first();
   if(!auth)return json({error:"Unauthorized"},401);
   if(path==="/v1/history"&&method==="GET")return history(url,env.DB,auth.device_id);
+  if(path==="/v1/live"&&method==="GET")return live(request,env.DB,auth.device_id);
   if(auth.scope!=="sync")return json({error:"Forbidden"},403);
+  if(path==="/v1/live"&&method==="PUT")return live(request,env.DB,auth.device_id);
   if(path==="/v1/backup"&&method==="GET"){
     const after=url.searchParams.get("after")||"0001-01-01";
     if(!dateOK(after))return json({error:"Invalid date"},400);

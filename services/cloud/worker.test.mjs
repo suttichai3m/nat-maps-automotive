@@ -58,3 +58,18 @@ test("regional lookup requires sync credential and provider configuration",async
   assert.equal((await req("/v1/stations",tokens.oneview)).status,403);
   assert.equal((await req("/v1/stations",tokens.onesync)).status,503);
 });
+
+test("live samples respect device scope, source time, and out-of-order delivery",async()=>{
+  const {req,tokens}=setup();
+  const row={sampled_ms:Date.now(),soc:64,speed_kmh:null};
+  assert.equal((await req("/v1/live")).status,401);
+  assert.equal((await req("/v1/live",tokens.oneview,"PUT",row)).status,403);
+  for(const change of [{soc:101},{sampled_ms:Date.now()-120000},{speed_kmh:-1}]){
+    assert.equal((await req("/v1/live",tokens.onesync,"PUT",{...row,...change})).status,422);
+  }
+  for(const data of [row,row,{...row,sampled_ms:row.sampled_ms-1,soc:33}]){
+    assert.equal((await req("/v1/live",tokens.onesync,"PUT",data)).status,204);
+  }
+  assert.deepEqual((await(await req("/v1/live",tokens.oneview)).json()).sample,row);
+  assert.equal((await(await req("/v1/live",tokens.twosync)).json()).sample,null);
+});

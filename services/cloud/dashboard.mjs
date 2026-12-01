@@ -15,7 +15,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:start;padding:10px;bo
 </style><main><header>NAT Maps Automotive<h1>ประวัติการขับขี่</h1></header>
 <section id="login"><form class="controls" id="auth"><label>รหัสแดชบอร์ด<input id="token" type="password" autocomplete="off" required></label><button>เปิดประวัติ</button></form></section>
 <p id="notice" role="status" class="message"></p>
-<div id="content" hidden><section class="controls"><label>ช่วงเวลา<select id="preset">
+<div id="content" hidden><section><h2>สัญญาณล่าสุดจากรถ</h2><p id="live" aria-live="polite"></p></section><section class="controls"><label>ช่วงเวลา<select id="preset">
 <option value="today">วันนี้</option><option value="yesterday">เมื่อวาน</option><option value="week">สัปดาห์นี้</option><option value="lastweek">สัปดาห์ก่อน</option>
 <option value="month" selected>เดือนนี้</option><option value="lastmonth">เดือนก่อน</option><option value="custom">กำหนดช่วง / ปฏิทิน</option><option value="all">ทั้งหมด</option></select></label>
 <label>ตั้งแต่<input id="from" type="date"></label><label>ถึง<input id="to" type="date"></label><button id="refresh">แสดงผล</button><button id="logout">ออกจากระบบ</button></section>
@@ -81,16 +81,40 @@ function client() {
       do{if(after)args.set("after",after);const res=await fetch("/v1/history?"+args,{headers:{Authorization:"Bearer "+token},cache:"no-store"});
         if(!res.ok)throw new Error("HTTP "+res.status);const data=await res.json();result.push(...data.days);after=data.next;}while(after&&ticket===version);
       if(ticket!==version)return;
-      rows=result;el("content").hidden=false;el("login").hidden=true;el("notice").textContent=rows.length?"มีข้อมูล "+rows.length+" วัน":"ยังไม่มีข้อมูลการขับขี่ในช่วงที่เลือก";render();
+      rows=result;el("content").hidden=false;el("login").hidden=true;el("notice").textContent=rows.length?"มีข้อมูล "+rows.length+" วัน":"ยังไม่มีข้อมูลการขับขี่ในช่วงที่เลือก";render();pollLive();
     }catch(e){if(ticket===version){rows=[];render();el("notice").textContent="อ่านข้อมูลไม่ได้ · "+e.message;}}
   }
+  let liveTimer, liveGeneration=0;
+  function stopLive(){
+    clearTimeout(liveTimer); ++liveGeneration;
+    el("live").textContent="";
+  }
+  async function pollLive(){
+    stopLive();
+    if(document.hidden || !token || el("content").hidden)return;
+    const generation=liveGeneration;
+    try{
+      const res=await fetch("/v1/live",{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+      if(!res.ok)throw Error();
+      const {sample,server_ms}=await res.json();
+      if(generation!==liveGeneration)return;
+      const age=sample?Math.max(0,Math.round((server_ms-sample.sampled_ms)/1000)):null;
+      el("live").textContent=sample?(age<=90?"ล่าสุด":"ข้อมูลเก่า")+" · "+age+" วินาทีก่อน · SOC "+
+        fmt(sample.soc)+"% · ความเร็ว "+fmt(sample.speed_kmh)+" กม./ชม.":"ยังไม่มีสัญญาณ";
+    }catch{
+      if(generation===liveGeneration)el("live").textContent="อ่านสัญญาณรถไม่ได้";
+    }finally{
+      if(generation===liveGeneration)liveTimer=setTimeout(pollLive,30000);
+    }
+  }
+  document.addEventListener("visibilitychange",pollLive);
   function download(csv){
     const text=csv?[columns.join(","),...rows.map(r=>columns.map(k=>r[k]??"").join(","))].join("\r\n"):JSON.stringify(rows,null,2);
     const url=URL.createObjectURL(new Blob([text],{type:csv?"text/csv;charset=utf-8":"application/json"}));
     const a=document.createElement("a");a.href=url;a.download="NAT-"+el("from").value+"-"+el("to").value+(csv?".csv":".json");a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
   }
   el("auth").onsubmit=e=>{e.preventDefault();token=el("token").value.trim();el("token").value="";refresh();};
-  el("logout").onclick=()=>{++version;token="";rows=[];render();el("content").hidden=true;el("login").hidden=false;el("notice").textContent="";};
+  el("logout").onclick=()=>{stopLive();++version;token="";rows=[];render();el("content").hidden=true;el("login").hidden=false;el("notice").textContent="";};
   el("preset").onchange=()=>{range();if(el("preset").value!=="custom")refresh();};
   for(const id of ["from","to"])el(id).onchange=()=>{el("preset").value="custom";};
   el("refresh").onclick=refresh;el("metric").onchange=chart;el("group").onchange=chart;
