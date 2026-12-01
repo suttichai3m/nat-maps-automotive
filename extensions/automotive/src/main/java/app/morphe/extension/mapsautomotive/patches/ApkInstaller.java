@@ -233,7 +233,7 @@ final class ApkInstaller {
             File file = File.createTempFile("update-", ".apk", dir);
             job.file = file;
             long started = SystemClock.elapsedRealtime();
-            long size = download(offer, file, job);
+            long size = download(offer, file, job, UpdateCheck.otaCredential(app));
             if (job.cancelled) {
                 done(app, job, null, "stopped (the dialog closed)", false);
                 return;
@@ -245,6 +245,8 @@ final class ApkInstaller {
                 done(app, job, null, "stopped (the dialog closed)", false);
                 return;
             }
+            confirmOffer(app, offer, thai);
+            requireParked(thai);
             // The existing Maps hooks expose positive route observations, but no authoritative idle state.
             // A missing or expired route observation must never authorize installation.
             throw new Failure("native navigation idle state unavailable",
@@ -266,33 +268,34 @@ final class ApkInstaller {
 
     /** The server must still offer this APK; when it cannot be asked, the stored offer is used. */
     private static void confirmOffer(Context app, UpdateCheck.Offer offer, boolean thai) throws Failure {
-        UpdateCheck.OfferResponse response = UpdateCheck.fetchOffer(ReportPatch.URL, ReportPatch.KEY, "MapsCar/" + UpdateCheck.installedVersion());
-        if (response.status == 204) {
-            UpdateCheck.update(app, state -> UpdateCheck.applyOffer(state, response));
-            throw new Failure("withdrawn", thai ? "ตอนนี้ไม่มีอัปเดตให้โหลดแล้ว" : "No update is offered now.");
-        }
-        if (response.status != 200) {
-            ReportLog.i(TAG, "Update install: the server was not asked again (" + (response.status > 0 ? "HTTP " + response.status : response.failure)
-                    + "); the stored offer is used");
-            return;
-        }
+        UpdateCheck.OfferResponse response = UpdateCheck.fetchNatOffer(app);
         UpdateCheck.State now = new UpdateCheck.State();
-        UpdateCheck.applyOffer(now, response);
-        if (now.apkVersion != null && (!offer.version.equals(now.apkVersion) || !offer.url.equals(now.apkUrl) || !java.util.Objects.equals(offer.sha256,now.apkHash) || offer.code!=now.apkCode)) {
-            UpdateCheck.update(app, state -> UpdateCheck.applyOffer(state, response));
-            throw new Failure("changed to " + now.apkVersion, thai ? "อัปเดตที่มีให้เปลี่ยนเป็น " + now.apkVersion + " แล้ว แตะ \"ตรวจตอนนี้\" แล้วลองใหม่"
-                    : "The update on offer changed to " + now.apkVersion + ". Tap Check now, then try again.");
+        UpdateCheck.applyOffer(now,response);
+        UpdateCheck.Offer fresh = UpdateCheck.installable(now,UpdateCheck.installedCode(app),true);
+        if(fresh==null || !offer.url.equals(fresh.url) || offer.code!=fresh.code
+                || offer.size!=fresh.size || !offer.sha256.equals(fresh.sha256)){
+            throw new Failure("release no longer verifiable",
+                    thai?"ยืนยันอัปเดตที่เผยแพร่อยู่ไม่ได้ · ตรวจอีกครั้ง":"Cannot confirm that this update is still published. Check again.");
         }
     }
 
+    private static void requireParked(boolean thai) throws Failure {
+        NatReadOnlyVehicle.Values vehicle=NatReadOnlyVehicle.read();
+        NatV33Telemetry.Fast speed=NatV33Telemetry.fast();
+        if(vehicle==null || !"P".equals(vehicle.gear) || speed==null || speed.speed!=0)
+            throw new Failure("fresh park and zero speed required",
+                    thai?"ต้องยืนยันเกียร์ P และความเร็ว 0 จากข้อมูลล่าสุด":"Fresh Park gear and zero speed are required.");
+    }
+
     /** Writes the APK to [file]; its size. HttpURLConnection follows redirects, but not from https to http. */
-    private static long download(UpdateCheck.Offer offer, File file, Job job) throws IOException, Failure {
+    private static long download(UpdateCheck.Offer offer, File file, Job job, String token) throws IOException, Failure {
         boolean thai = job.thai;
         status(job, downloading(0, offer.size, thai), true);
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(offer.url).openConnection();
-            connection.setInstanceFollowRedirects(true);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestProperty("Authorization","Bearer "+token);
             connection.setUseCaches(false);
             connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
             connection.setReadTimeout(READ_TIMEOUT_MS);

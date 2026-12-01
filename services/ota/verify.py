@@ -3,6 +3,9 @@ import argparse
 import getpass
 import hashlib
 import json
+import os
+import time
+from urllib.error import HTTPError
 import re
 import subprocess
 import tempfile
@@ -11,14 +14,15 @@ from pathlib import Path
 
 parser = argparse.ArgumentParser()
 parser.add_argument("server")
-parser.add_argument("draft_id")
+parser.add_argument("draft_id", nargs="?")
+parser.add_argument("--watch", action="store_true")
 parser.add_argument("--build-tools", type=Path, required=True)
 args = parser.parse_args()
 if not re.fullmatch(r"https://[a-z0-9.-]+\.workers\.dev", args.server):
     parser.error("Use the HTTPS NAT OTA Worker origin")
-if not re.fullmatch(r"[a-f0-9-]{36}", args.draft_id):
+if not args.watch and not re.fullmatch(r"[a-f0-9-]{36}", args.draft_id or ""):
     parser.error("Invalid draft ID")
-token = getpass.getpass("Verifier credential: ")
+token = os.environ.get("NAT_OTA_VERIFIER_TOKEN") or getpass.getpass("Verifier credential: ")
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *unused):
@@ -33,25 +37,55 @@ def request(path, data=None):
 def tool(name, *parameters):
     return subprocess.check_output([args.build_tools / name, *parameters], text=True)
 
-with tempfile.TemporaryDirectory() as tmp:
-    apk = Path(tmp) / "draft.apk"
-    digest = hashlib.sha256()
-    size = 0
-    with request("/download/" + args.draft_id) as response, apk.open("wb") as out:
-        while chunk := response.read(65536):
-            size += len(chunk)
-            if size > 256 * 1024 * 1024:
-                raise SystemExit("APK exceeds supported size")
-            digest.update(chunk)
-            out.write(chunk)
-    signatures = tool("apksigner", "verify", "--print-certs", str(apk))
-    signers = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]+)$", signatures, re.M)
-    manifest = tool("aapt", "dump", "badging", str(apk))
-    package = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",manifest,re.M)
-    sdk = re.search(r"^sdkVersion:'(\d+)'",manifest,re.M)
-    if len(signers)!=1 or not package or not sdk:
-        raise SystemExit("APK requires one verified signer and a readable Android manifest")
-    attestation = dict(package=package[1],version_code=int(package[2]),version=package[3],
-                       min_sdk=int(sdk[1]),signer=signers[0],sha256=digest.hexdigest(),size=size)
-    with request("/releases/" + args.draft_id + "/verify",json.dumps(attestation).encode()) as response:
-        print(response.read().decode())
+def verify(draft_id):
+    with request("/releases/"+draft_id+"/claim",b"{}"):
+        pass
+    with tempfile.TemporaryDirectory() as tmp:
+        apk = Path(tmp) / "draft.apk"
+        digest = hashlib.sha256()
+        size = 0
+        with request("/download/" + draft_id) as response, apk.open("wb") as out:
+            while chunk := response.read(65536):
+                size += len(chunk)
+                if size > 256 * 1024 * 1024:
+                    raise ValueError("APK exceeds supported size")
+                digest.update(chunk)
+                out.write(chunk)
+        signatures = tool("apksigner", "verify", "--print-certs", str(apk))
+        signers = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]+)$", signatures, re.M)
+        manifest = tool("aapt", "dump", "badging", str(apk))
+        package = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",manifest,re.M)
+        sdk = re.search(r"^sdkVersion:'(\d+)'",manifest,re.M)
+        if len(signers)!=1 or not package or not sdk:
+            raise ValueError("APK requires one verified signer and a readable Android manifest")
+        attestation = dict(package=package[1],version_code=int(package[2]),version=package[3],
+                           min_sdk=int(sdk[1]),signer=signers[0],sha256=digest.hexdigest(),size=size)
+        with request("/releases/" + draft_id + "/verify",json.dumps(attestation).encode()) as response:
+            print(response.read().decode())
+
+def process(draft_id):
+    try:
+        verify(draft_id)
+    except (ValueError, subprocess.CalledProcessError):
+        with request("/releases/"+draft_id+"/reject",b"{}"):
+            pass
+        print("Rejected APK", draft_id)
+    except HTTPError as error:
+        if error.code not in (409, 422):
+            raise
+        if error.code == 422:
+            with request("/releases/"+draft_id+"/reject",b"{}"):
+                pass
+
+if args.watch:
+    while True:
+        try:
+            with request("/verification-queue") as response:
+                drafts=json.load(response)["drafts"]
+            for row in drafts:
+                process(row["id"])
+        except OSError as error:
+            print("Queue unavailable:",type(error).__name__,flush=True)
+        time.sleep(30)
+else:
+    process(args.draft_id)

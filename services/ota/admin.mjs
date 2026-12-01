@@ -17,7 +17,12 @@ function admin(){
     el("admin").hidden=false;el("login").hidden=true;el("releases").replaceChildren();
     for(const row of data.releases){
       const li=document.createElement("li");
-      li.textContent=(row.version||row.id)+" · "+(row.published?"เผยแพร่แล้ว":row.sha256?"ตรวจแล้ว":"รอตรวจไฟล์")+" · "+row.notes+" ";
+      li.textContent=(row.version||row.id)+" · "+(row.published?"เผยแพร่แล้ว":row.sha256?"VERIFIED":row.rejected?"REJECTED":Date.now()-row.verifying_ms<900000?"VERIFYING":"PENDING VERIFICATION")+" · "+row.notes+" · "+row.size+" bytes"+(row.sha256?" · build "+row.version_code+" · SHA-256 "+row.sha256:"")+" ";
+      const download=document.createElement("button");download.textContent="ดาวน์โหลด APK";download.onclick=async()=>{
+        const response=await fetch("/download/"+row.id,{headers:{Authorization:"Bearer "+token}});
+        if(!response.ok){el("status").textContent="HTTP "+response.status;return;}
+        const url=URL.createObjectURL(await response.blob());const link=document.createElement("a");link.href=url;link.download="NAT-Maps.apk";link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+      };li.append(download);
       if(row.sha256){
         const button=document.createElement("button");button.textContent=row.published?"ยกเลิกเผยแพร่":"เผยแพร่";
         button.onclick=()=>run(async()=>{await api("/releases/"+row.id+(row.published?"/unpublish":"/publish"),{method:"POST"});});
@@ -33,6 +38,10 @@ function admin(){
   }
   el("login").onsubmit=e=>{e.preventDefault();token=el("secret").value;el("secret").value="";run();};
   el("logout").onclick=()=>{++generation;token="";el("releases").replaceChildren();el("draft").reset();el("admin").hidden=true;el("login").hidden=false;el("status").textContent="";};
+  const draft=el("draft"),file=el("apk");
+  draft.ondragover=e=>e.preventDefault();
+  draft.ondrop=e=>{e.preventDefault();if(e.dataTransfer.files.length===1)file.files=e.dataTransfer.files;};
+  setInterval(()=>{if(token&&!el("admin").hidden&&!draft.querySelector("button").disabled)refresh(generation).catch(()=>{});},15000);
   el("draft").onsubmit=e=>{e.preventDefault();const button=el("draft").querySelector("button");if(button.disabled)return;button.disabled=true;
     run(async()=>{
       const apk=el("apk").files[0], notes=el("notes").value, chunk=8*1024*1024;

@@ -16,26 +16,40 @@ async function authorized(request, secret) {
   return a.reduce((diff,x,i)=>diff|(x^b[i]),0)===0;
 }
 
+async function vehicle(request,db){
+  const token=/^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(request.headers.get("Authorization")||"");
+  if(!token)return false;
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token[1]));
+  const value=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+  return !!await db.prepare("SELECT device_id FROM device_credentials WHERE token_hash=? AND revoked=0 AND scope='sync'").bind(value).first();
+}
+
 async function route(request,env) {
   const url=new URL(request.url), method=request.method, path=url.pathname;
   if(path==="/admin"&&method==="GET")return new Response(page,{headers:{...headers,"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
   if(path==="/admin.js"&&method==="GET")return new Response(script,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
   if(path==="/v1/apk"&&method==="GET"){
+    if(!await vehicle(request,env.DB))return json({error:"Unauthorized"},401);
     const row=await env.DB.prepare("SELECT * FROM ota_releases WHERE published=1 AND sha256 IS NOT NULL ORDER BY version_code DESC LIMIT 1").first();
     if(!row)return new Response(null,{status:204,headers});
-    return json({version:row.version,version_code:row.version_code,sha256:row.sha256,size:row.size,min_sdk:row.min_sdk,notes:row.notes,url:url.origin+"/download/"+row.id});
+    return json({version:row.version,version_code:row.version_code,sha256:row.sha256,size:row.size,min_sdk:row.min_sdk,notes:row.notes,published_ms:row.published_ms,url:url.origin+"/download/"+row.id});
   }
   const parts=path.split("/");
   const id=parts[2], action=parts[3];
   if(parts[1]==="download"&&parts.length===3&&idPattern.test(id)&&method==="GET"){
     const row=await env.DB.prepare("SELECT * FROM ota_releases WHERE id=?").bind(id).first();
-    if(!row || (!row.published && !await authorized(request,env.OTA_VERIFIER_TOKEN)))return json({error:"Not found"},404);
+    if(!row || !(await authorized(request,env.OTA_VERIFIER_TOKEN) || await authorized(request,env.OTA_ADMIN_TOKEN) || (row.published && await vehicle(request,env.DB))))return json({error:"Not found"},404);
     const object=await env.APKS.get(id);
     if(!object||object.size!==row.size)return json({error:"File unavailable"},503);
     return new Response(object.body,{headers:{...headers,"Content-Type":"application/vnd.android.package-archive","Content-Length":String(object.size),"Content-Disposition":'attachment; filename="NAT-Maps.apk"'}});
   }
+  if(path==="/verification-queue"&&method==="GET"){
+    if(!await authorized(request,env.OTA_VERIFIER_TOKEN))return json({error:"Unauthorized"},401);
+    const {results}=await env.DB.prepare("SELECT id FROM ota_releases WHERE sha256 IS NULL AND rejected=0 AND verifying_ms < ? ORDER BY created_ms LIMIT 8").bind(Date.now()-900000).all();
+    return json({drafts:results});
+  }
   if(parts[1]!=="releases" || parts.length>4)return json({error:"Not found"},404);
-  if(!await authorized(request,action==="verify"?env.OTA_VERIFIER_TOKEN:env.OTA_ADMIN_TOKEN))return json({error:"Unauthorized"},401);
+  if(!await authorized(request,["verify","claim","reject"].includes(action)?env.OTA_VERIFIER_TOKEN:env.OTA_ADMIN_TOKEN))return json({error:"Unauthorized"},401);
   if(path==="/releases"&&method==="GET"){
     const {results}=await env.DB.prepare("SELECT * FROM ota_releases ORDER BY created_ms DESC LIMIT 200").all();
     return json({releases:results});
@@ -65,6 +79,12 @@ async function route(request,env) {
     return json({id},201);
   }
   if(!idPattern.test(id)||method!=="POST")return json({error:"Not found"},404);
+  if(action==="claim"||action==="reject"){
+    const result=action==="claim"
+      ?await env.DB.prepare("UPDATE ota_releases SET verifying_ms=? WHERE id=? AND sha256 IS NULL AND rejected=0 AND verifying_ms<?").bind(Date.now(),id,Date.now()-900000).run()
+      :await env.DB.prepare("UPDATE ota_releases SET rejected=1 WHERE id=? AND sha256 IS NULL AND verifying_ms>0").bind(id).run();
+    return json({updated:result.meta.changes===1},result.meta.changes===1?200:409);
+  }
   if(action==="verify"){
     const size=Number(request.headers.get("Content-Length"));
     if(size<=0||size>2048)return json({error:"Invalid attestation"},422);
@@ -74,14 +94,14 @@ async function route(request,env) {
        !Number.isSafeInteger(v.min_sdk)||v.min_sdk<=0||v.min_sdk>99||
        typeof v.version!=="string"||!/^[0-9]+(?:\.[0-9]+){1,5}(?:\.[A-Za-z])?$/.test(v.version))
        return json({error:"Attestation rejected"},422);
-    const result=await env.DB.prepare("UPDATE ota_releases SET version=?,version_code=?,sha256=?,signer=?,min_sdk=? WHERE id=? AND size=? AND sha256 IS NULL")
+    const result=await env.DB.prepare("UPDATE ota_releases SET version=?,version_code=?,sha256=?,signer=?,min_sdk=? WHERE id=? AND size=? AND sha256 IS NULL AND rejected=0 AND verifying_ms>0")
       .bind(v.version,v.version_code,v.sha256,v.signer,v.min_sdk,id,v.size).run();
     return json({verified:result.meta.changes===1},result.meta.changes===1?200:409);
   }
   if(action==="publish"||action==="unpublish"){
     const result=await env.DB.prepare(action==="publish"
-      ?"UPDATE ota_releases SET published=1 WHERE id=? AND sha256 IS NOT NULL AND version_code >= COALESCE((SELECT MAX(version_code) FROM ota_releases WHERE published=1),0)"
-      :"UPDATE ota_releases SET published=0 WHERE id=?").bind(id).run();
+      ?"UPDATE ota_releases SET published=1,published_ms=? WHERE id=? AND sha256 IS NOT NULL AND version_code >= COALESCE((SELECT MAX(version_code) FROM ota_releases WHERE published=1),0)"
+      :"UPDATE ota_releases SET published=0 WHERE id=?").bind(...(action==="publish"?[Date.now(),id]:[id])).run();
     return json({updated:result.meta.changes===1},result.meta.changes===1?200:409);
   }
   return json({error:"Not found"},404);

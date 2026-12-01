@@ -144,7 +144,9 @@ public final class UpdateCheck {
         /** The newest version a notification was posted for or the dialog showed as newer. */
         String notified;
         /** The APK the report server last offered: its patches version, direct link and size (null, 0: none). */
-        String apkVersion, apkUrl, apkHash;
+        String apkVersion, apkUrl, apkHash, apkNotes;
+        long apkPublished;
+        boolean otaChecked;
         long apkCode;
         long apkSize;
 
@@ -153,7 +155,7 @@ public final class UpdateCheck {
                     .putOpt("failure", failure).putOpt("tag", tag).putOpt("latest", latest)
                     .putOpt("published_at", publishedAt).putOpt("notes", notes)
                     .put("no_release", noRelease).putOpt("etag", etag).putOpt("notified", notified)
-                    .putOpt("apk_version", apkVersion).putOpt("apk_url", apkUrl).put("apk_size", apkSize).putOpt("apk_hash",apkHash).put("apk_code",apkCode);
+                    .putOpt("apk_version", apkVersion).putOpt("apk_url", apkUrl).put("apk_size", apkSize).putOpt("apk_hash",apkHash).put("apk_code",apkCode).putOpt("apk_notes",apkNotes).put("apk_published",apkPublished).put("ota_checked",otaChecked);
         }
 
         /**
@@ -180,6 +182,7 @@ public final class UpdateCheck {
                 state.apkUrl = text(json, "apk_url");
                 state.apkHash = text(json,"apk_hash");
                 state.apkCode = json.optLong("apk_code");
+                state.apkNotes=text(json,"apk_notes");state.apkPublished=json.optLong("apk_published");state.otaChecked=json.optBoolean("ota_checked");
                 state.apkSize = json.optLong("apk_size", 0);
             } catch (JSONException | RuntimeException error) {
                 return unreadable();
@@ -301,19 +304,22 @@ public final class UpdateCheck {
      * The stored APK when this build can install it: the server is asked, and the APK is newer than [installed];
      * a test version ("-dev.") only for a test build.
      */
-    static Offer installable(State s, String installed, boolean asks) {
-        if (!asks || s.apkVersion == null || s.apkUrl == null || s.apkSize <= 0) return null;
-        if (s.apkHash != null && s.apkCode > 0) {
-            Offer offer=new Offer(s.apkVersion,s.apkUrl,s.apkSize);
-            offer.sha256=s.apkHash;offer.code=s.apkCode;
-            return offer;
-        }
-        Integer order = compare(s.apkVersion, installed);
-        if (order == null || order <= 0) return null;
-        if (s.apkVersion.contains("-dev.") && (installed == null || !installed.contains("-dev."))) return null;
-        return new Offer(s.apkVersion, s.apkUrl, s.apkSize);
+    static Offer installable(State s, long installedCode, boolean asks) {
+        if (!asks || !s.otaChecked || installedCode<=0 || s.apkCode<=installedCode || s.apkVersion==null
+                || s.apkUrl==null || s.apkHash==null || s.apkSize<=0) return null;
+        Offer offer=new Offer(s.apkVersion,s.apkUrl,s.apkSize);
+        offer.sha256=s.apkHash;
+        offer.code=s.apkCode;
+        return offer;
     }
 
+    static long installedCode(Context context) {
+        try {
+            return context.getPackageManager().getPackageInfo(context.getPackageName(),0).getLongVersionCode();
+        } catch (PackageManager.NameNotFoundException ignored) {
+            return -1;
+        }
+    }
     /** Whether [offer] is [latest] or newer, so it is the update that the verdict names. */
     static boolean covers(Offer offer, String latest) {
         if (offer == null) return false;
@@ -323,10 +329,13 @@ public final class UpdateCheck {
 
     /** Applies the server's answer to [state]: 200 the APK, 204 none, anything else keeps what is stored. For the log. */
     static String applyOffer(State state, OfferResponse response) {
+        state.otaChecked=false;
         if (response.status == 204) {
+            state.otaChecked=true;
             state.apkVersion = state.apkUrl = null;
             state.apkSize = state.apkCode = 0;
-            state.apkHash = null;
+            state.apkHash = state.apkNotes = null;
+            state.apkPublished=0;
             return "no APK offered";
         }
         if (response.status == 200) {
@@ -339,13 +348,14 @@ public final class UpdateCheck {
                 if (hash==null || !hash.matches("[0-9a-f]{64}") || code<=0
                         || json.optInt("min_sdk",Integer.MAX_VALUE)>Build.VERSION.SDK_INT)
                     throw new JSONException("invalid APK identity");
-                if (version(version) == null || url == null || !url.startsWith("https://") || size <= 0 || size > ApkInstaller.MAX_BYTES) {
+                if (version(version) == null || url == null || !url.matches(java.util.regex.Pattern.quote(NAT_OTA)+"/download/[0-9a-f-]{36}") || size <= 0 || size > ApkInstaller.MAX_BYTES) {
                     throw new JSONException("not an offer");
                 }
                 state.apkVersion = version;
                 state.apkUrl = url;
                 state.apkSize = size;
                 state.apkHash = hash;state.apkCode = code;
+                state.apkNotes=text(json,"notes");state.apkPublished=json.optLong("published_ms");state.otaChecked=true;
                 return "APK " + version + " offered (" + ApkInstaller.megabytes(size) + ")";
             } catch (JSONException | RuntimeException error) {
                 return "APK offer unreadable";
@@ -360,7 +370,7 @@ public final class UpdateCheck {
         return expected == null || expected.isEmpty() ? null : sameSigner(context, expected);
     }
 
-    private static final String NAT_OTA = "https://nat-maps-ota.mahcomsci50.workers.dev";
+    static final String NAT_OTA = "https://nat-maps-ota.mahcomsci50.workers.dev";
     static boolean asksServer(Boolean sameSigner) {
         return Build.VERSION.SDK_INT >= 29;
     }
@@ -549,7 +559,7 @@ public final class UpdateCheck {
     static List<String> lines(State s, String installed, boolean thai, long nowMs, TimeZone zone, boolean asks) {
         List<String> lines = new ArrayList<>();
         String have = installed == null ? "?" : installed;
-        Offer offer = installable(s, installed, asks);
+        Offer offer = installable(s, -1, asks);
         boolean named = false;
         if (s.latest != null) {
             String date = releaseDate(s.publishedAt, nowMs, zone, thai);
@@ -786,7 +796,7 @@ public final class UpdateCheck {
     }
 
     /** GET [server]/v1/apk with the app key (as reports are sent); no redirect is followed. Never throws. */
-    static OfferResponse fetchOffer(String server, String key, String userAgent) {
+    static OfferResponse fetchOffer(String server, String token, String userAgent) {
         OfferResponse response = new OfferResponse();
         HttpURLConnection connection = null;
         try {
@@ -797,7 +807,7 @@ public final class UpdateCheck {
             connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
             connection.setReadTimeout(READ_TIMEOUT_MS);
             connection.setRequestProperty("Accept", "application/json");
-            if (!key.isEmpty()) connection.setRequestProperty("X-MapsCar-Key", key);
+            if (!token.isEmpty()) connection.setRequestProperty("Authorization", "Bearer " + token);
             connection.setRequestProperty("User-Agent", userAgent);
             int status = connection.getResponseCode();
             if (status == 200) {
@@ -819,6 +829,15 @@ public final class UpdateCheck {
             if (connection != null) connection.disconnect();
         }
         return response;
+    }
+
+    static String otaCredential(Context app) {
+        try {return NatCloudSync.token(app,"sync_token");}
+        catch(Exception unavailable){return "";}
+    }
+
+    static OfferResponse fetchNatOffer(Context app) {
+        return fetchOffer(NAT_OTA,otaCredential(app),"MapsCar/"+installed());
     }
 
     private static String installed() {
@@ -845,7 +864,7 @@ public final class UpdateCheck {
             String etag = before.latest != null || before.noRelease ? before.etag : null;
             response = fetch(api, etag, "MapsCar/" + installed());
         }
-        OfferResponse offer = asksServer(sameSigner(context)) ? fetchOffer(NAT_OTA, "", "MapsCar/" + installed()) : null;
+        OfferResponse offer = asksServer(sameSigner(context)) ? fetchNatOffer(context) : null;
         long now = System.currentTimeMillis();
         String[] what = new String[2];
         State after = update(context, state -> {
@@ -1110,6 +1129,21 @@ public final class UpdateCheck {
         }
     }
 
+    private static String otaMessage(Context app,State state,boolean thai) {
+        long installed=installedCode(app);
+        String current=(thai?"รุ่นที่ติดตั้ง ":"Current version ")+installed();
+        if(installed>0)current+=" · "+installed;
+        Offer offer=installable(state,installed,true);
+        if(offer==null)return current+"\n"+(state.otaChecked
+                ? (thai?"คุณใช้รุ่นล่าสุดแล้ว":"You are up to date")
+                : (thai?"ยังยืนยันรุ่นล่าสุดไม่ได้ · กดตรวจตอนนี้":"Update status unavailable. Select Check now."));
+        String date=state.apkPublished>0 ? new java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.ROOT)
+                .format(new java.util.Date(state.apkPublished)) : "";
+        return current+"\n"+(thai?"มีอัปเดตใหม่":"New Update Available")+" · "+offer.version
+                +" · "+offer.code+" · "+ApkInstaller.megabytes(offer.size)+" "+date
+                +(state.apkNotes==null?"":"\n"+state.apkNotes);
+    }
+
     private static void showDialog(Activity host, View container, State state, Boolean sameSigner, boolean asks) {
         openingSince = 0;
         try {
@@ -1138,7 +1172,7 @@ public final class UpdateCheck {
             }
             TextView message = views.text(15, views.secondary, false);
             message.setLineSpacing(0, 1.2f);
-            message.setText(message(state, installed(), thai, System.currentTimeMillis(), TimeZone.getDefault(), projectUrl, asks));
+            message.setText(otaMessage(host,state,thai));
             // Under the text, beside the QR code when side by side.
             LinearLayout words = views.vertical();
             words.addView(message);
@@ -1151,7 +1185,7 @@ public final class UpdateCheck {
             words.addView(action);
             words.addView(status);
             InstallRow install = new InstallRow(host, action, status);
-            install.bind(installable(state, installed(), asks), thai);
+            install.bind(installable(state, installedCode(host), asks), thai);
             action.setOnClickListener(view -> {
                 Offer offer = install.offer;
                 if (offer == null) return;
@@ -1283,9 +1317,8 @@ public final class UpdateCheck {
                 Utils.runOnBackgroundThread(() -> notifyIfNewer(app, result));
                 return;
             }
-            message.setText(message(result, installed(), thai, System.currentTimeMillis(), TimeZone.getDefault(),
-                    BuildConfig.MAPS_CAR_PROJECT_URL, asks));
-            install.bind(installable(result, installed(), asks), thai);
+            message.setText(otaMessage(host,result,thai));
+            install.bind(installable(result, installedCode(host), asks), thai);
             button.setEnabled(true);
             button.setText(thai ? "ตรวจตอนนี้" : "Check now");
             seen(app, result);
