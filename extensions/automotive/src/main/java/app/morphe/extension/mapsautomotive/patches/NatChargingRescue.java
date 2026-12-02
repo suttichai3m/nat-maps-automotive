@@ -105,7 +105,7 @@ final class NatChargingRescue {
         refreshedAt = now;
         Location origin = NatNearbyStations.location(activity);
         if (origin == null) {
-            status("ยังไม่มีตำแหน่งล่าสุดสำหรับค้นหาสถานี");
+            status("ยังไม่มีตำแหน่งล่าสุดสำหรับค้นหาสถานี",true,false);
             return;
         }
         boolean moved = loadedOrigin != null && origin.distanceTo(loadedOrigin) > 5000;
@@ -123,10 +123,15 @@ final class NatChargingRescue {
         }
         if (moved || now - loadedAt >= MAX_AGE_MS || stations.isEmpty()) {
             status(loading ? "กำลังค้นหาสถานีชาร์จ…" :
-                    error != null ? error : "ยังไม่พบสถานีจากบริการในรัศมีที่ค้นหา");
+                    error != null ? error : "ยังไม่พบสถานีจากบริการในรัศมีที่ค้นหา",
+                    !loading, !loading && (NatNearbyStations.PAIR_REQUIRED.equals(error)
+                        || NatNearbyStations.AUTH_REJECTED.equals(error)));
             return;
         }
-        double capacity = forecast == null ? Double.NaN : forecast.capacity;
+        NatV36Daily.Energy energy=NatV36Daily.energy();
+        double capacity = forecast == null ? energy==null?Double.NaN:
+                NatChargingRescueRules.measuredCapacity(energy.kwh,energy.soc) : forecast.capacity;
+        if(current==null && energy!=null)current=NatSplitMath.current(energy.soc);
         double rate = forecast == null || forecast.charges != 0 || forecast.km < 1
                 ? Double.NaN : forecast.remainingKwh / forecast.km;
         if (!Double.isFinite(rate) || rate <= 0) {
@@ -154,8 +159,8 @@ final class NatChargingRescue {
             candidates = emergency;
             set(warning, "สถานีทางเลือกฉุกเฉิน • แบตสำรองต่ำ\nแบตปลายทาง " + arrival + "%");
         }
-        candidates.sort(Comparator.comparingInt((Candidate c) -> c.band).reversed()
-                .thenComparing(c -> !c.dc)
+        candidates.sort(Comparator.comparing((Candidate c) -> !c.dc)
+                .thenComparing(Comparator.comparingInt((Candidate c) -> c.band).reversed())
                 .thenComparing(Comparator.comparingDouble((Candidate c) -> c.power).reversed())
                 .thenComparingDouble(c -> c.km));
         if (candidates.isEmpty()) {
@@ -236,13 +241,43 @@ final class NatChargingRescue {
         return false;
     }
 
-    private void status(String message) {
-        if (message.equals(rendered)) return;
-        rendered = message;
+    private void status(String message) { status(message,false,false); }
+
+    private void retry() {
+        // Keep a short floor even when the button is tapped repeatedly.
+        if(SystemClock.elapsedRealtime()-requestedAt<5000 || loading)return;
+        requestedAt=-REFRESH_MS;
+        refreshedAt=-1;
+    }
+
+    private void status(String message,boolean retry,boolean pair) {
+        boolean parked=NatCloudPairing.parked();
+        String key=message+"|"+retry+"|"+pair+"|"+parked;
+        if (key.equals(rendered)) return;
+        rendered = key;
         cards.removeAllViews();
         TextView text = label(14, muted);
         text.setText(message);
         cards.addView(text);
+        if(retry){
+            Button again=new Button(activity);
+            again.setText("ค้นหาอีกครั้ง");
+            again.setOnClickListener(v->retry());
+            cards.addView(again);
+        }
+        if(pair){
+            Button phone=new Button(activity);
+            phone.setText("จับคู่โทรศัพท์");
+            phone.setEnabled(parked);
+            phone.setOnClickListener(v->{
+                if(NatCloudPairing.parked())NatCloudPairing.show(activity,()->{
+                    requestedAt=-REFRESH_MS;
+                    refreshedAt=-1;
+                    error=null;
+                });
+            });
+            cards.addView(phone);
+        }
     }
 
     private int dp(int value) {
@@ -301,7 +336,10 @@ final class NatChargingRescue {
 
         String details() {
             String type = dc && ac ? "AC / DC" : dc ? "DC" : ac ? "AC" : "ประเภท N/A";
-            return String.format(Locale.US, "%s · %s\nเส้นตรง %.1f กม. · แบตประเมินด้วยระยะเส้นตรง ~%d%%\nระยะ/เวลาอ้อม: N/A · ถึงปลายทางหลังชาร์จ: รอ Maps",
+            String network=station.data.optString("network","");
+            if(network.isEmpty()||"null".equals(network))network=station.data.optString("operator","");
+            if("null".equals(network)||network.length()>120)network="";
+            return (network.isEmpty()?"":network+"\n")+String.format(Locale.US, "%s · %s\nเส้นตรง %.1f กม. · แบตประเมินด้วยระยะเส้นตรง ~%d%%\nระยะ/เวลาอ้อม: N/A · ถึงปลายทางหลังชาร์จ: รอ Maps",
                     type, power > 0 ? String.format(Locale.US, "%.1f kW", power) : "กำลัง N/A",
                     km, (int) Math.floor(arrival));
         }

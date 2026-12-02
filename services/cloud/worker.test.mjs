@@ -162,3 +162,18 @@ test("charging receipts preserve base data, zero paid, revision and device isola
   assert.equal(sql.prepare("SELECT count(*) AS n FROM charging_sessions").get().n,1);
   assert.equal(sql.prepare("SELECT total_cost_thb FROM charging_sessions").get().total_cost_thb,null);
 });
+
+test("tariff supports free price, retries, revisions, restore and device isolation",async()=>{
+  const {req,tokens}=setup();
+  const row={revision:1,cents:0,receipt_rate:false};
+  assert.equal((await req("/v1/tariff",tokens.oneview,"PUT",row)).status,403);
+  for(let i=0;i<2;i++){
+    const response=await req("/v1/tariff",tokens.onesync,"PUT",row);
+    assert.equal(response.status,204);
+    assert.equal(response.headers.get("X-NAT-Tariff-Revision"),"1");
+  }
+  assert.deepEqual(await (await req("/v1/tariff",tokens.onesync)).json(),row);
+  assert.equal((await req("/v1/tariff",tokens.twosync)).status,204);
+  assert.equal((await req("/v1/tariff",tokens.onesync,"PUT",{...row,cents:750})).status,409);
+  assert.equal((await req("/v1/tariff",tokens.onesync,"PUT",{...row,revision:2,cents:750})).status,204);
+});

@@ -92,7 +92,7 @@ final class NatSplitScreen {
  private static final class State {
   FrameLayout host;View nativeView;FrameLayout.LayoutParams original,applied;
   LinearLayout panel,navigation,footer,detailsBody;TextView nextTurn,navDetail,navRoute,navSignal;TextView maneuverIcon;TextView[] stepIcon,stepText,stepDistance;LinearLayout[] stepRows;TextView stepsEmpty;TextView driverSummary;Button evButton,smartButton;TextView soc,arrival,arrivalLabel,speed,power,remaining,rate,distance,eta,gps,byd,heading;
-  ImageView hero;FrameLayout heroFrame;LinearLayout zoomCard;TextView zoomTitle,zoomValue,zoomHint,zoomSource,zoomLabel;TextView todayDuration,todayRate,todayPerKm;TextView range,sdkRange,learnedRate,odo,acDriver,acPassenger,todayKm,todayEnergy,tariff,todayCost,dayNote,outside,battTemp,motorTemp,thermalStatus,soh,tyresFront,tyresRear;
+  ImageView hero;FrameLayout heroFrame;LinearLayout zoomCard;TextView zoomTitle,zoomValue,zoomHint,zoomSource,zoomLabel;TextView todayDuration,todayRate,todayPerKm;TextView range,sdkRange,learnedRate,odo,acDriver,acPassenger,todayKm,todayEnergy,tariff,todayCost,dayNote,outside,battTemp,motorTemp,thermalStatus,soh,battery12v;
   WeakReference<View> blocked;int blockedW,blockedH;
   long navReadAt=-1,uiAt=-1,navChangedAt=-1,routeChangedAt=-1;
   String lastRoute;
@@ -141,7 +141,7 @@ final class NatSplitScreen {
  private static void removeUi(State s){
   if(s.rescue!=null)remove(s.rescue.view);s.rescue=null;s.normalMetrics=null;s.largeDisplayMetrics.clear();
   remove(s.panel);remove(s.navigation);remove(s.footer);s.panel=s.navigation=s.footer=s.detailsBody=null;s.nextTurn=s.navDetail=s.navRoute=s.navSignal=s.maneuverIcon=s.stepsEmpty=null;s.stepIcon=s.stepText=s.stepDistance=null;s.stepRows=null;s.navReadAt=s.navChangedAt=s.routeChangedAt=-1;s.lastRoute=null;s.hero=null;s.heroFrame=null;s.zoomCard=null;s.zoomTitle=s.zoomValue=s.zoomHint=s.zoomSource=s.zoomLabel=null;s.todayDuration=s.todayRate=s.todayPerKm=null;s.evButton=null;s.smartButton=null;s.driverSummary=null;
-  s.range=s.sdkRange=s.learnedRate=s.odo=s.acDriver=s.acPassenger=s.todayKm=s.todayEnergy=s.tariff=s.todayCost=s.dayNote=s.outside=s.battTemp=s.motorTemp=s.thermalStatus=s.soh=s.tyresFront=s.tyresRear=null;
+  s.range=s.sdkRange=s.learnedRate=s.odo=s.acDriver=s.acPassenger=s.todayKm=s.todayEnergy=s.tariff=s.todayCost=s.dayNote=s.outside=s.battTemp=s.motorTemp=s.thermalStatus=s.soh=s.battery12v=null;
   s.soc=s.arrival=s.arrivalLabel=s.speed=s.power=s.remaining=s.rate=s.distance=s.eta=s.gps=s.byd=s.heading=null;
  }
  private static void restore(State s){
@@ -325,7 +325,7 @@ final class NatSplitScreen {
    s.navigation.addView(s.rescue.view,new LinearLayout.LayoutParams(-1,0,1));
   }else{
    FrameLayout.LayoutParams rescueParams=new FrameLayout.LayoutParams(Math.min(dp(a,320),NatSplitMath.mapWidth(s.host.getWidth(),s.layout)/2),Math.min(mapH/2,dp(a,400)),Gravity.LEFT|Gravity.BOTTOM);
-   rescueParams.bottomMargin=0;
+   rescueParams.bottomMargin=footerH;
    s.host.addView(s.rescue.view,rescueParams);
   }
   buildFooter(a,s,footerH);
@@ -333,19 +333,12 @@ final class NatSplitScreen {
  private static void buildByd(Activity a,State s,int width,int mapH){
   LinearLayout panel=vertical(a);panel.setTag(OWN);panel.setBackgroundColor(surface(s));panel.setPadding(dp(a,6),dp(a,5),dp(a,6),dp(a,4));s.panel=panel;
   panelHeader(a,s,panel,"BYD SEAL  •  "+NatBuildInfo.release(),NatSplitMath.BYD);
-  LinearLayout batteries=row(a);add(panel,batteries,dp(a,82));
-  s.soc=metric(a,s,batteries,"soc","แบตเตอรี่ปัจจุบัน",green(s),true,false);
-  s.arrival=metric(a,s,batteries,"arrival","แบตเมื่อถึงปลายทาง",blue(s),true,true);
   LinearLayout normal=vertical(a);s.normalMetrics=normal;
   panel.addView(normal,new LinearLayout.LayoutParams(-1,0,1));
-  // Rescue appears in the navigation panel or over the map.
-  LinearLayout rangeAndSpeed=row(a);add(normal,rangeAndSpeed,dp(a,50));
-  s.range=metric(a,s,rangeAndSpeed,"range","NAT Real Range",green(s),false,false);
-  s.speed=metric(a,s,rangeAndSpeed,"speed","ความเร็ว",fg(s),false,false);
   s.hero=new ImageView(a);s.hero.setScaleType(ImageView.ScaleType.FIT_CENTER);
   s.hero.setContentDescription("BYD Seal blue, static studio image");s.hero.setImageBitmap(NatSealHero.bitmap());
   s.hero.setBackground(bg(a,0xff080d14,0,8));s.hero.setClipToOutline(true);
-  int heroH=Math.min(dp(a,88),Math.max(dp(a,48),mapH/6));s.heroNormalHeight=heroH;s.heroZoomHeight=Math.min(dp(a,150),Math.max(heroH,mapH/4));
+  int heroH=Math.min(dp(a,88),Math.max(dp(a,44),mapH/6));s.heroNormalHeight=heroH;s.heroZoomHeight=Math.min(dp(a,150),Math.max(heroH,mapH/4));
   s.heroFrame=new FrameLayout(a);add(normal,s.heroFrame,heroH);s.heroFrame.addView(s.hero,new FrameLayout.LayoutParams(-1,-1));
   s.zoomCard=vertical(a);s.zoomCard.setGravity(Gravity.CENTER);s.zoomCard.setPadding(dp(a,6),dp(a,3),dp(a,6),dp(a,3));s.zoomCard.setBackground(bg(a,card(s),blue(s),10));
   s.zoomTitle=text(a,"",16,fg(s),true);s.zoomTitle.setSingleLine(true);s.zoomTitle.setAutoSizeTextTypeUniformWithConfiguration(11,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);add(s.zoomCard,s.zoomTitle,dp(a,23));
@@ -359,6 +352,12 @@ final class NatSplitScreen {
   LinearLayout.LayoutParams headingParams=new LinearLayout.LayoutParams(-1,dp(a,20));
   headingParams.setMargins(dp(a,4),dp(a,1),dp(a,4),dp(a,2));
   normal.addView(s.heading,headingParams);
+  LinearLayout batteries=row(a);add(normal,batteries,dp(a,82));
+  s.soc=metric(a,s,batteries,"soc","แบตเตอรี่ปัจจุบัน",green(s),true,false);
+  s.arrival=metric(a,s,batteries,"arrival","แบตเมื่อถึงปลายทาง",blue(s),true,true);
+  LinearLayout rangeAndSpeed=row(a);add(normal,rangeAndSpeed,dp(a,50));
+  s.range=metric(a,s,rangeAndSpeed,"range","NAT Real Range",green(s),false,false);
+  s.speed=metric(a,s,rangeAndSpeed,"speed","ความเร็ว",fg(s),false,false);
   // Battery cards remain outside the scrollable details, even on smaller displays.
   ScrollView details=new ScrollView(a);details.setFillViewport(true);normal.addView(details,new LinearLayout.LayoutParams(-1,0,1));
   LinearLayout body=vertical(a);s.detailsBody=body;details.addView(body,new ScrollView.LayoutParams(-1,-2));
@@ -374,7 +373,27 @@ final class NatSplitScreen {
   add(body,text(a,"TODAY  •  ช่วงที่แอปบันทึกวันนี้",12,fg(s),true),dp(a,22));
   LinearLayout daily=row(a);daily.setTag("nat_custom_daily");add(body,daily,metricsH);s.todayKm=metric(a,s,daily,"todayKm","ระยะจาก ODO ที่บันทึก",fg(s),false,false);s.todayEnergy=metric(a,s,daily,"todayEnergy","พลังงานสุทธิช่วงที่วัด",fg(s),false,false);
   LinearLayout costs=row(a);costs.setTag("nat_custom_cost");add(body,costs,metricsH);s.tariff=metric(a,s,costs,"tariff","ค่าไฟ / kWh  ⚙",blue(s),false,false);s.todayCost=metric(a,s,costs,"todayCost","ค่าไฟช่วงที่วัด (ประมาณ)",green(s),false,false);
-  View tariffCell=(View)s.tariff.getParent();tariffCell.setTooltipText("แตะขยาย • กดค้างเพื่อตั้งค่าไฟเมื่อจอด");tariffCell.setOnLongClickListener(v->{editTariff(a,s);return true;});
+  View tariffCell=(View)s.tariff.getParent();
+  tariffCell.setTooltipText("แตะเพื่อเลือกแก้ไขหรือขยายราคา");
+  tariffCell.setOnClickListener(v->{
+   if(!NatSplitScreen.parkedForZoom()){
+    zoom(a,s,(TextView)((LinearLayout)tariffCell).getChildAt(0),s.tariff);
+    return;
+   }
+   new android.app.AlertDialog.Builder(a).setTitle("ค่าไฟ / kWh")
+       .setItems(new String[]{"แก้ไขราคาค่าไฟ","แสดงตัวเลขใหญ่"},(dialog,choice)->{
+        dialog.dismiss();
+        if(choice==0)editTariff(a,s);
+        else tariffCell.post(()->{
+         if(s.tariff!=null&&tariffCell.isAttachedToWindow()){
+          TextView label=(TextView)((LinearLayout)tariffCell).getChildAt(0);
+          customPrefs(a).edit().putString("large_display_id","tariff").remove("large_display_metric").apply();
+          showLargeDisplay(s,label,s.tariff);
+         }
+        });
+       }).setNegativeButton("ยกเลิก",null).show();
+  });
+  tariffCell.setOnLongClickListener(v->{editTariff(a,s);return true;});
   LinearLayout todayMore=row(a);todayMore.setTag("nat_custom_daily");add(body,todayMore,metricsH);s.todayDuration=metric(a,s,todayMore,"todayDuration","เวลาขับที่บันทึก",fg(s),false,false);s.todayRate=metric(a,s,todayMore,"todayRate","สิ้นเปลืองช่วงที่วัด",fg(s),false,false);
   LinearLayout perKm=row(a);perKm.setTag("nat_custom_cost");add(body,perKm,metricsH);s.todayPerKm=metric(a,s,perKm,"todayPerKm","ค่าไฟช่วงที่วัด / km",green(s),false,false);
   s.dayNote=text(a,"รอข้อมูลรถ • เริ่มนับจากการเปิดแอปวันนี้",10,muted(s),false);add(body,s.dayNote,dp(a,34));
@@ -382,9 +401,13 @@ final class NatSplitScreen {
   LinearLayout thermal=row(a);add(body,thermal,metricsH);
   s.motorTemp=metric(a,s,thermal,"motorTemp","อุณหภูมิมอเตอร์",fg(s),false,false);
   s.thermalStatus=metric(a,s,thermal,"thermalStatus","สัญญาณอุณหภูมิ",fg(s),false,false);
-  LinearLayout v2=row(a);v2.setTag("nat_custom_tyres");add(body,v2,metricsH);s.tyresFront=metric(a,s,v2,"tyresFront","ยางหน้า L / R (PSI)",fg(s),false,false);s.tyresRear=metric(a,s,v2,"tyresRear","ยางหลัง L / R (PSI)",fg(s),false,false);
   LinearLayout v3=row(a);v3.setTag("nat_custom_health");add(body,v3,metricsH);s.soh=metric(a,s,v3,"soh","SOH จาก BMS",green(s),false,false);s.byd=metric(a,s,v3,"byd","ข้อมูล BYD",fg(s),false,false);
   LinearLayout m4=row(a);m4.setTag("nat_custom_gps");add(body,m4,metricsH);s.gps=metric(a,s,m4,"gps","GPS",fg(s),false,false);
+  LinearLayout voltage=row(a);voltage.setTag("nat_voltage_status");add(body,voltage,metricsH);
+  s.battery12v=metric(a,s,voltage,"battery12v","Battery 12V · ดูประวัติ",muted(s),false,false);
+  View voltageCell=(View)s.battery12v.getParent();
+  voltageCell.setTooltipText("เปิดประวัติ Battery 12V เมื่อจอด");
+  voltageCell.setOnClickListener(v->NatSmartEvMenu.showBattery12v(a));
   s.host.addView(panel,new FrameLayout.LayoutParams(width,mapH,Gravity.RIGHT|Gravity.TOP));
   applyCustom(a,s);restoreLargeDisplay(a,s);
  }
@@ -516,13 +539,13 @@ final class NatSplitScreen {
   action(a,s,footer,"Diagnostics",4,()->NatMinimalEv.splitAction(a,4));
   s.host.addView(footer,new FrameLayout.LayoutParams(-1,footerH,Gravity.BOTTOM|Gravity.LEFT));
  }
- private static final String[] CUSTOM_KEYS={"range","power","forecast","route","climate","daily","cost","temperature","tyres","health","gps"};
- private static final String[] CUSTOM_NAMES={"ระยะขับได้ / ODO","ความเร็ว / POWER","พลังงานที่ต้องใช้ / อัตราสิ้นเปลือง","ระยะทาง / ETA","อุณหภูมิแอร์","ระยะทาง / พลังงานวันนี้","ค่าไฟต่อหน่วย / ค่าไฟวันนี้","อุณหภูมิภายนอก / แบต","ลมยางหน้า / หลัง","SOH / BYD","GPS"};
+ private static final String[] CUSTOM_KEYS={"range","power","forecast","route","climate","daily","cost","temperature","health","gps"};
+ private static final String[] CUSTOM_NAMES={"ระยะขับได้ / ODO","ความเร็ว / POWER","พลังงานที่ต้องใช้ / อัตราสิ้นเปลือง","ระยะทาง / ETA","อุณหภูมิแอร์","ระยะทาง / พลังงานวันนี้","ค่าไฟต่อหน่วย / ค่าไฟวันนี้","อุณหภูมิภายนอก / แบต","SOH / BYD","GPS"};
  private static android.content.SharedPreferences customPrefs(Activity a){return a.getSharedPreferences("nat_v36_dashboard",0);}
  private static void applyCustom(Activity a,State s){
   if(s.detailsBody==null)return;
   boolean driver=NatDriverWork.dashboard(a),clean=customPrefs(a).getBoolean("minimal_drive",false);
-  for(int i=0;i<s.detailsBody.getChildCount();i++){View v=s.detailsBody.getChildAt(i);Object tag=v.getTag();boolean show=!driver;if(v==s.driverSummary)show=driver;else if(tag instanceof String&&((String)tag).startsWith("nat_custom_")){String key=((String)tag).substring(11);show=!driver&&customPrefs(a).getBoolean(key,true)&&(!clean||key.equals("power")||key.equals("route"));}else if(clean)show=false;v.setVisibility(show?View.VISIBLE:View.GONE);}
+  for(int i=0;i<s.detailsBody.getChildCount();i++){View v=s.detailsBody.getChildAt(i);Object tag=v.getTag();boolean show=!driver;if("nat_voltage_status".equals(tag))show=true;else if(v==s.driverSummary)show=driver;else if(tag instanceof String&&((String)tag).startsWith("nat_custom_")){String key=((String)tag).substring(11);show=!driver&&customPrefs(a).getBoolean(key,true)&&(!clean||key.equals("power")||key.equals("route"));}else if(clean)show=false;v.setVisibility(show?View.VISIBLE:View.GONE);}
   if(s.driverSummary!=null&&driver)set(s.driverSummary,NatDriverWork.summary(a));
  }
  static void personalize(Activity a){
@@ -598,9 +621,9 @@ final class NatSplitScreen {
   return Float.isFinite(value)&&value>=0&&value<=100?value:15;
  }
  private static void batteryStatus(State s,TextView value,Integer percent,double reserve,boolean held){
-  int color=percent==null?muted(s):percent<=0?(s.dark?0xffff9696:0xffae2323)
+  int color=percent==null||held?muted(s):percent<0?(s.dark?0xffff9696:0xffae2323)
       :percent<reserve?(s.dark?0xffffcb73:0xff875300):(s.dark?0xff5ceab6:0xff006744);
-  ((NatBatteryGauge)value).reading(percent,color,held);
+  ((NatBatteryGauge)value).reading(held?null:percent,color,held,s.dark?0xfff7fbfc:0xff12212b);
  }
  private static void updatePower(State s){
   if(s.power==null)return;
@@ -660,7 +683,7 @@ final class NatSplitScreen {
   NatVehicleExtras.Values extra=NatVehicleExtras.read();
   set(s.acDriver,extra==null?"—":extra.driver);set(s.acPassenger,extra==null?"—":extra.passenger);
   int outside=BydBatteryPatch.natFreshOutsideC();set(s.outside,outside==BydOutsideTemperature.UNAVAILABLE?"—":outside+"°C");
-  set(s.tyresFront,extra==null?"—":extra.front);set(s.tyresRear,extra==null?"—":extra.rear);
+
   String temp="N/A",health="—",thermal="NO SIGNAL";try{
    org.json.JSONObject j=BydBatteryPatch.natHealthSnapshot();
    if(j!=null){long age=j.optLong("soh_read_age_s",-1),ta=j.optLong("temp_read_age_s",-1);
@@ -699,6 +722,11 @@ final class NatSplitScreen {
   set(s.gps,gps);s.gps.setTextColor(gps.equals("GNSS_FIX")||gps.equals("FUSED_FIX")?green(s):muted(s));
   String byd="—";try{org.json.JSONObject v=BydBatteryPatch.diagnosticSnapshot();String state=v.optString("status","unknown");byd="fresh".equals(state)?"Fresh":state.equals("inactive")?"Inactive":"No fresh data";}catch(Exception ignored){}
   NatReadOnlyVehicle.Values vehicle=NatReadOnlyVehicle.read();if(vehicle!=null&&!vehicle.gear.equals("—"))byd+=" • "+vehicle.gear;
+  String low=vehicle==null?"":vehicle.lowVoltage;
+  boolean normal="Normal".equals(low), warning="Low".equals(low);
+  set(s.battery12v,normal?"NORMAL":warning?"LOW":"UNKNOWN");
+  metricLabel(s.battery12v,normal||warning?"Battery 12V · "+age(now,vehicle.at):"Battery 12V · ไม่มีข้อมูลสด");
+  s.battery12v.setTextColor(normal?green(s):warning?(s.dark?0xffff9696:0xffae2323):muted(s));
   set(s.byd,byd);s.byd.setTextColor(byd.startsWith("Fresh")?green(s):muted(s));
   applyCustom(a,s);refreshZoom(s);
 

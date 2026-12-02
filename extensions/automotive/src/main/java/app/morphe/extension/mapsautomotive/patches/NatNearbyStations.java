@@ -76,42 +76,73 @@ final class NatNearbyStations {
         });
     }
 
-    private static void search(Activity a,Location origin,String type,Results callback){
-        HttpsURLConnection connection=null;
-        try{
-            String token=NatCloudSync.token(a,"ev_token");
-            String endpoint=WORKER;
-            if(token.isEmpty()){
-                token=NatCloudSync.token(a,"sync_token");
-                endpoint=NatCloudSync.API+"/v1/stations";
-            }
-            if(token.isEmpty())throw new IllegalStateException("เชื่อมต่อรถผ่าน Smart EV → Cloud Sync");
-            URL url=new URL(endpoint+"?lat="+origin.getLatitude()+"&lon="+origin.getLongitude()+"&radius=50&type="+type);
-            byte[] authorization=MessageDigest.getInstance("SHA-256")
-                    .digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            long now=SystemClock.elapsedRealtime();
-            boolean hit=cached!=null&&url.toString().equals(cachedUrl)
-                    &&MessageDigest.isEqual(authorization,cachedAuthorization)&&now-cachedAt<CACHE_MS;
-            JSONArray rows=cached;
-            if(!hit){
-                connection=(HttpsURLConnection)url.openConnection();
-                connection.setInstanceFollowRedirects(false);connection.setConnectTimeout(6000);connection.setReadTimeout(10000);
-                connection.setRequestProperty("Authorization","Bearer "+token);
-                int code=connection.getResponseCode();
-                if(code==429)throw new IllegalStateException("ค้นหาถี่เกินไป กรุณาลองอีกครั้งภายหลัง");
-                if(code!=200)throw new IllegalStateException("EV Worker HTTP "+code);
-                ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-                try(InputStream in=connection.getInputStream()){
-                    byte[] buffer=new byte[8192];int n;
-                    while((n=in.read(buffer))!=-1){
-                        if(bytes.size()+n>4194304)throw new IllegalStateException("ข้อมูลเกินขนาดที่รองรับ");
-                        bytes.write(buffer,0,n);
-                    }
+    static final String PAIR_REQUIRED="ยังไม่มีสิทธิ์ค้นหาสถานี · จับคู่โทรศัพท์";
+    static final String AUTH_REJECTED="สิทธิ์ค้นหาสถานีหมดอายุหรือถูกปฏิเสธ · จับคู่โทรศัพท์อีกครั้ง";
+
+    private static String readableToken(Activity a,String name) {
+        try { return NatCloudSync.token(a,name); }
+        catch(Exception unavailable) { return ""; }
+    }
+
+    private static final class StationHttp extends java.io.IOException {
+        final int code;
+        StationHttp(int code){this.code=code;}
+    }
+
+    private static JSONArray request(String endpoint,String token,Location origin,String type) throws Exception {
+        URL url=new URL(endpoint+"?lat="+origin.getLatitude()+"&lon="+origin.getLongitude()+"&radius=50&type="+type);
+        byte[] authorization=MessageDigest.getInstance("SHA-256")
+                .digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        long now=SystemClock.elapsedRealtime();
+        if(cached!=null&&url.toString().equals(cachedUrl)
+                &&MessageDigest.isEqual(authorization,cachedAuthorization)&&now-cachedAt<CACHE_MS) return cached;
+        HttpsURLConnection connection=(HttpsURLConnection)url.openConnection();
+        try {
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(6000);
+            connection.setReadTimeout(10000);
+            connection.setRequestProperty("Authorization","Bearer "+token);
+            int code=connection.getResponseCode();
+            if(code!=200)throw new StationHttp(code);
+            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+            try(InputStream in=connection.getInputStream()){
+                byte[] buffer=new byte[8192];int n;
+                while((n=in.read(buffer))!=-1){
+                    if(bytes.size()+n>4194304)throw new IllegalStateException("ข้อมูลสถานีเกินขนาดที่รองรับ");
+                    bytes.write(buffer,0,n);
                 }
-                rows=new JSONObject(bytes.toString("UTF-8")).getJSONArray("stations");
-                cached=bytes.size()<=1048576?rows:null;
-                cachedUrl=url.toString();cachedAuthorization=authorization;cachedAt=SystemClock.elapsedRealtime();
             }
+            JSONArray rows=new JSONObject(bytes.toString("UTF-8")).getJSONArray("stations");
+            cached=bytes.size()<=1048576?rows:null;
+            cachedUrl=url.toString();cachedAuthorization=authorization;cachedAt=SystemClock.elapsedRealtime();
+            return rows;
+        } finally { connection.disconnect(); }
+    }
+
+    private static JSONArray fetch(Activity a,Location origin,String type) throws Exception {
+        // A paired device credential belongs to the NAT cloud, never the dedicated EV Worker.
+        String sync=readableToken(a,"sync_token"), ev=readableToken(a,"ev_token");
+        StationHttp rejection=null;
+        if(!sync.isEmpty()){
+            try { return request(NatCloudSync.API+"/v1/stations",sync,origin,type); }
+            catch(StationHttp error){
+                if(ev.isEmpty()||!NatChargingRescueRules.canTryStationFallback(error.code))throw error;
+                rejection=error;
+            }
+        }
+        if(!ev.isEmpty()){
+            try { return request(WORKER,ev,origin,type); }
+            catch(StationHttp error){
+                if(rejection!=null&&rejection.code>=500&&(error.code==401||error.code==403))throw rejection;
+                throw error;
+            }
+        }
+        throw new IllegalStateException(PAIR_REQUIRED);
+    }
+
+    private static void search(Activity a,Location origin,String type,Results callback){
+        try {
+            JSONArray rows=fetch(a,origin,type);
             final long fetchedAt=SystemClock.elapsedRealtime()-cachedAt;
             List<Station> stations=new ArrayList<>();
             Set<String> ids=new HashSet<>();Set<String> points=new HashSet<>();
@@ -131,9 +162,15 @@ final class NatNearbyStations {
             stations.sort(Comparator.comparingDouble(s->s.meters));
             a.runOnUiThread(() -> callback.accept(stations, null, fetchedAt));
         }catch(Exception error){
-            String message=error instanceof IllegalStateException?error.getMessage():"ติดต่อบริการสถานีไม่ได้";
+            int code=error instanceof StationHttp?((StationHttp)error).code:0;
+            String message=code==401||code==403?AUTH_REJECTED:
+                code==429?"บริการจำกัดจำนวนคำขอ · ลองอีกครั้งภายหลัง":
+                code==503?"บริการสถานีไม่พร้อม (HTTP 503)":
+                code!=0?"บริการสถานีตอบ HTTP "+code:
+                error instanceof org.json.JSONException?"บริการส่งข้อมูลสถานีผิดรูปแบบ":
+                error instanceof IllegalStateException?error.getMessage():"ติดต่อบริการสถานีไม่ได้";
             a.runOnUiThread(() -> callback.accept(Collections.emptyList(), message, 0));
-        }finally{if(connection!=null)connection.disconnect();}
+        }
     }
     private static boolean usable(Activity a){return !a.isFinishing()&&!a.isDestroyed()&&!NatHistoryScreen.moving();}
     static final class Station{

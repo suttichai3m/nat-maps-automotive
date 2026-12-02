@@ -43,7 +43,13 @@ final class NatSmartEvMenu {
  static void show(Activity a){
   if(a==null||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus()||!NatSplitScreen.active(a)||!SafeMode.on(a,SafeMode.BYD_BATTERY))return;
   View root=a.getWindow().peekDecorView();if(root==null)return;
-  new NatSmartEvMenu(a,root).open();
+  new NatSmartEvMenu(a,root).open(false);
+ }
+ static void showBattery12v(Activity a){
+  if(!NatCloudPairing.parked()||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus()
+      ||!NatSplitScreen.active(a)||!SafeMode.on(a,SafeMode.BYD_BATTERY))return;
+  View root=a.getWindow().peekDecorView();
+  if(root!=null)new NatSmartEvMenu(a,root).open(true);
  }
  private int dp(int n){return Math.round(n*a.getResources().getDisplayMetrics().density);}
  private GradientDrawable bg(int c,int edge,int radius){GradientDrawable d=new GradientDrawable();d.setColor(c);d.setCornerRadius(dp(radius));if(edge!=0)d.setStroke(dp(1),edge);return d;}
@@ -61,11 +67,12 @@ final class NatSmartEvMenu {
   row.addView(text(label,13,muted,false),new LinearLayout.LayoutParams(0,-2,1));
   TextView v=text(value,17,accent,true);v.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);row.addView(v,new LinearLayout.LayoutParams(0,-2,1));
  }
- private void open(){
+ private void open(boolean batteryHistory){
   ScrollView scroll=new ScrollView(a);scroll.setFillViewport(false);body=new LinearLayout(a);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(14),dp(12),dp(14),dp(12));body.setBackground(bg(surface,0,12));scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
   dialog=new AlertDialog.Builder(a).setView(scroll).create();
   dialog.setOnDismissListener(d->{Runnable task=afterClose;afterClose=null;if(task!=null)runAfterFocus(task,8);});
-  home();dialog.show();
+  if(batteryHistory)battery12v(0);else home();
+  dialog.show();
   Window w=dialog.getWindow();if(w!=null){
    w.setBackgroundDrawableResource(android.R.color.transparent);w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
    View decor=a.getWindow().getDecorView();

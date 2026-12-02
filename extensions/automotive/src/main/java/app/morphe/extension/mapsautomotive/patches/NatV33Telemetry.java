@@ -40,9 +40,9 @@ final class NatV33Telemetry {
  static Slow slow(){Slow s=slow;return s!=null&&NatSplitMath.fresh(SystemClock.elapsedRealtime(),s.at,15000)?s:null;}
  private static String day(long wall){SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd",Locale.ROOT);f.setTimeZone(TimeZone.getTimeZone("Asia/Bangkok"));return f.format(new Date(wall));}
  static Today today(){Today t=today;return t!=null&&t.day.equals(day(System.currentTimeMillis()))?t:null;}
- static double manualTariff(Context c){double v=prefs(c).getFloat("tariff",7f);return v>=.01&&NatDailyMath.validRate(v)?v:7;}
+ static double manualTariff(Context c){double v=prefs(c).getFloat("tariff",7f);return NatDailyMath.validRate(v)?v:7;}
  static boolean useReceiptTariff(Context c){return prefs(c).getBoolean("receipt_tariff",false);}
- static void useReceiptTariff(Context c,boolean enabled){prefs(c).edit().putBoolean("receipt_tariff",enabled).apply();}
+
  static double tariff(Context c){
   if(useReceiptTariff(c)){
    double price=NatHistoryStore.get(c).receiptRate();
@@ -50,7 +50,33 @@ final class NatV33Telemetry {
   }
   return manualTariff(c);
  }
- static void tariff(Context c,double v){if(v>=.01&&NatDailyMath.validRate(v))prefs(c).edit().putFloat("tariff",(float)v).apply();}
+ static synchronized boolean saveTariff(Context c,double value,boolean receipt) {
+  if(!NatDailyMath.validRate(value))return false;
+  SharedPreferences p=prefs(c);
+  long revision=Math.max(System.currentTimeMillis(),p.getLong("tariff_revision",0)+1);
+  return p.edit().putFloat("tariff",(float)value).putBoolean("receipt_tariff",receipt)
+      .putLong("tariff_revision",revision).commit();
+ }
+ static synchronized org.json.JSONObject pendingTariff(Context c) throws org.json.JSONException {
+  SharedPreferences p=prefs(c);
+  long revision=p.getLong("tariff_revision",0);
+  if(revision<=p.getLong("tariff_ack",0))return null;
+  return new org.json.JSONObject().put("revision",revision).put("cents",Math.round(manualTariff(c)*100))
+      .put("receipt_rate",useReceiptTariff(c));
+ }
+ static synchronized void acknowledgeTariff(Context c,long revision){
+  SharedPreferences p=prefs(c);
+  if(p.getLong("tariff_revision",0)==revision)p.edit().putLong("tariff_ack",revision).apply();
+ }
+ static synchronized boolean restoreTariff(Context c,org.json.JSONObject cloud) throws org.json.JSONException {
+  int cents=cloud.getInt("cents");
+  long revision=cloud.getLong("revision");
+  SharedPreferences p=prefs(c);
+  long current=p.getLong("tariff_revision",0);
+  if(cents<0||cents>10000||revision<=current||current>p.getLong("tariff_ack",0))return false;
+  return p.edit().putFloat("tariff",cents/100f).putBoolean("receipt_tariff",cloud.getBoolean("receipt_rate"))
+      .putLong("tariff_revision",revision).putLong("tariff_ack",revision).commit();
+ }
  // Worker thread only. Distance spans same-day restarts; unobserved energy is never fabricated.
  static void sample(Context c,BydEnergyReader.Sample s){
   NatRealRange.observe(c,s);

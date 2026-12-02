@@ -105,11 +105,48 @@ final class NatCloudSync {
                 }
                 int thermal=restoreThermal(store,token);
                 int charging=restoreCharging(store,token);
-                message="กู้คืนประวัติ "+restored+" วัน · อุณหภูมิ "+thermal+" รายการ · ชาร์จ "+charging+" รอบ";
+                boolean tariffRestored=false;
+                try {
+                    JSONObject tariff=tariffRequest(token,null);
+                    tariffRestored=tariff!=null&&NatV33Telemetry.restoreTariff(app,tariff);
+                } catch(Exception unavailable) { }
+                message="กู้คืนประวัติ "+restored+" วัน · อุณหภูมิ "+thermal+" รายการ · ชาร์จ "+charging+" รอบ"+(tariffRestored?" · ราคาค่าไฟ": "");
             }catch(Exception e){message="กู้คืนไม่ได้ กรุณาตรวจโทเคนและการเชื่อมต่อ";}
             final String display=message;
             activity.runOnUiThread(()->{if(!activity.isDestroyed())android.widget.Toast.makeText(activity,display,android.widget.Toast.LENGTH_LONG).show();});
         });
+    }
+
+    private static JSONObject tariffRequest(String token,JSONObject row) throws Exception {
+        HttpsURLConnection connection=(HttpsURLConnection)new URL(API+"/v1/tariff").openConnection();
+        try {
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(6000);
+            connection.setReadTimeout(8000);
+            connection.setRequestProperty("Authorization","Bearer "+token);
+            if(row!=null){
+                connection.setRequestMethod("PUT");connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type","application/json");
+                try(OutputStream out=connection.getOutputStream()){
+                    out.write(row.toString().getBytes(StandardCharsets.UTF_8));
+                }
+                if(connection.getResponseCode()!=204||
+                        !Long.toString(row.getLong("revision")).equals(connection.getHeaderField("X-NAT-Tariff-Revision")))
+                    throw new java.io.IOException("Tariff backup not acknowledged");
+                return null;
+            }
+            if(connection.getResponseCode()==204)return null;
+            if(connection.getResponseCode()!=200)throw new java.io.IOException("Tariff backup unavailable");
+            try(InputStream in=connection.getInputStream()){
+                java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+                byte[] buf=new byte[1024];int count;
+                while((count=in.read(buf))!=-1){
+                    if(out.size()+count>4096)throw new java.io.IOException("Tariff response too large");
+                    out.write(buf,0,count);
+                }
+                return new JSONObject(out.toString("UTF-8"));
+            }
+        } finally { connection.disconnect(); }
     }
 
     private static int restoreThermal(NatHistoryStore store,String token) throws Exception {
@@ -440,13 +477,22 @@ final class NatCloudSync {
                         db.acknowledge(row.getString("day"),row.getLong("revision"));
                     }finally{con.disconnect();}
                 }
+                JSONObject tariff=NatV33Telemetry.pendingTariff(app);
+                boolean tariffPending=tariff!=null;
+                if(tariff!=null){
+                    try {
+                        tariffRequest(token,tariff);
+                        NatV33Telemetry.acknowledgeTariff(app,tariff.getLong("revision"));
+                        tariffPending=false;
+                    } catch(Exception unavailable) { }
+                }
                 org.json.JSONArray charges=db.charging(true);
                 for(int i=0;i<charges.length();i++){
                     JSONObject row=charges.getJSONObject(i);
                     chargeRequest(token,null,row);
                     db.acknowledgeCharging(row);
                 }
-                status="ตรวจคิวแล้ว";success=true;
+                status=tariffPending?"รอสำรองราคาค่าไฟ":"ตรวจคิวแล้ว";success=true;
             }catch(Exception e){status="รอซิงก์ • "+e.getClass().getSimpleName();}
             finally{
                 synchronized(NatCloudSync.class){

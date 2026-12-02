@@ -18,6 +18,12 @@ final class TestRescue {
    }
   }
   assert NatChargingRescueRules.batteryFill(100) == 100;
+  assert NatChargingRescueRules.batteryFill(-61) == 0;
+  assert NatChargingRescueRules.canTryStationFallback(401);
+  assert NatChargingRescueRules.canTryStationFallback(503);
+  assert !NatChargingRescueRules.canTryStationFallback(429);
+  assert NatChargingRescueRules.measuredCapacity(44.8,56)==80;
+  assert Double.isNaN(NatChargingRescueRules.measuredCapacity(1,5));
   assert NatChargingRescueRules.mode(-22,15,true,true,true,true,CHARGING_RECOMMENDATION_MODE) == RECALCULATING_ROUTE;
   assert NatChargingRescueRules.mode(null,15,true,false,true,true,CHARGING_RECOMMENDATION_MODE) == INSUFFICIENT_DATA;
   assert NatChargingRescueRules.mode(15,15,true,false,true,true,CHARGING_RECOMMENDATION_MODE) == CHARGING_RECOMMENDATION_MODE;

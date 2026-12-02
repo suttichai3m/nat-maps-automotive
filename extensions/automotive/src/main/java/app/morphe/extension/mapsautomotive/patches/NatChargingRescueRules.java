@@ -22,6 +22,16 @@ final class NatChargingRescueRules {
         return value == null ? 0 : Math.max(0, Math.min(100, value));
     }
 
+    static boolean canTryStationFallback(int code) {
+        return code==401||code==403||code==404||code==502||code==503||code==504;
+    }
+
+    static double measuredCapacity(double kwh,double soc) {
+        if(!Double.isFinite(kwh)||!Double.isFinite(soc)||soc<10||soc>100)return Double.NaN;
+        double estimate=100*kwh/soc;
+        return estimate>=5&&estimate<=150?estimate:Double.NaN;
+    }
+
     // Straight-line distance cannot establish road reachability. This screen uses it
     // only to screen out candidates and displays the result as an optimistic estimate.
     static double stationSoc(Integer current, double km, double kwhPerKm, double capacity) {

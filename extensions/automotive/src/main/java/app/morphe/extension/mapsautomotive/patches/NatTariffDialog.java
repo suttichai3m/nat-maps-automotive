@@ -66,12 +66,15 @@ final class NatTariffDialog {
             double rate;
             try { rate = Double.parseDouble(entry.getText().toString()); }
             catch (NumberFormatException invalid) { rate = Double.NaN; }
-            if (!(rate >= .01 && NatDailyMath.validRate(rate))) {
-                entry.setError("กรอกราคา 0.01–100.00 บาท/kWh");
+            if (!(rate >= 0 && NatDailyMath.validRate(rate))) {
+                entry.setError("กรอกราคา 0.00–100.00 บาท/kWh");
                 return;
             }
-            NatV33Telemetry.tariff(activity, rate);
-            NatV33Telemetry.useReceiptTariff(activity,receiptRate.isChecked());
+            if(!NatV33Telemetry.saveTariff(activity,rate,receiptRate.isChecked())){
+                entry.setError("บันทึกราคาค่าไฟไม่ได้");
+                return;
+            }
+            NatCloudSync.schedule(activity);
             saved.run();
             dialog.dismiss();
         }));
