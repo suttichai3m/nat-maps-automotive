@@ -140,7 +140,7 @@ final class NatSplitScreen {
  }
  private static void removeUi(State s){
   if(s.rescue!=null)remove(s.rescue.view);s.rescue=null;s.normalMetrics=null;s.largeDisplayMetrics.clear();
-  remove(s.panel);remove(s.navigation);remove(s.footer);s.panel=s.navigation=s.footer=s.detailsBody=null;s.nextTurn=s.navDetail=s.navRoute=s.navSignal=s.navPlan=s.maneuverIcon=s.stepsEmpty=null;s.stepIcon=s.stepText=s.stepDistance=null;s.stepRows=null;s.navReadAt=s.navChangedAt=s.routeChangedAt=-1;s.lastRoute=null;s.hero=null;s.heroFrame=null;s.zoomCard=null;s.zoomTitle=s.zoomValue=s.zoomHint=s.zoomSource=s.zoomLabel=null;s.todayDuration=s.todayRate=s.todayPerKm=null;s.evButton=null;s.smartButton=null;s.driverSummary=null;
+  remove(s.panel);remove(s.navigation);remove(s.footer);s.panel=s.navigation=s.footer=s.detailsBody=null;s.nextTurn=s.navDetail=s.navRoute=s.navDuration=s.navSignal=s.navPlan=s.maneuverIcon=s.stepsEmpty=null;s.stepIcon=s.stepText=s.stepDistance=null;s.stepRows=null;s.navReadAt=s.navChangedAt=s.routeChangedAt=-1;s.lastRoute=null;s.hero=null;s.heroFrame=null;s.zoomCard=null;s.zoomTitle=s.zoomValue=s.zoomHint=s.zoomSource=s.zoomLabel=null;s.todayDuration=s.todayRate=s.todayPerKm=null;s.evButton=null;s.smartButton=null;s.driverSummary=null;
   s.range=s.sdkRange=s.learnedRate=s.odo=s.acDriver=s.acPassenger=s.todayKm=s.todayEnergy=s.tariff=s.todayCost=s.dayNote=s.outside=s.battTemp=s.motorTemp=s.thermalStatus=s.soh=s.battery12v=null;
   s.soc=s.arrival=s.arrivalLabel=s.speed=s.power=s.remaining=s.rate=s.distance=s.eta=s.gps=s.byd=s.heading=null;
  }
@@ -524,9 +524,10 @@ final class NatSplitScreen {
    Drawable maneuver=current==null?null:routeIcon(a,current,48);
    if(maneuver==null&&visible!=null&&(current==null||visible.distance.equals(current.distance())
        &&visible.road.equals(current.road)))maneuver=visible.maneuver;
+   if(maneuver==null&&current!=null)maneuver=GuidanceArrow.forTurn(current,s.dark);
    if(maneuver!=null)maneuver.setBounds(0,0,dp(a,48),dp(a,48));
    s.maneuverIcon.setCompoundDrawablesRelative(maneuver,null,null,null);
-   set(s.maneuverIcon,maneuver==null&&current!=null?current.arrow():"");
+
    set(s.nextTurn,current!=null?current.distance():visible!=null?visible.distance:guidance==null?"รอเส้นทาง":guidance[0]);
    set(s.navDetail,current!=null?mergeCue(current):visible!=null?visible.road:guidance==null?"":guidance[1]);
    int count=nativeSteps==null?0:nativeSteps.upcoming.size();
@@ -537,8 +538,9 @@ final class NatSplitScreen {
     if(i>=count)continue;
     NatNativeGuidance.Maneuver turn=nativeSteps.upcoming.get(i);
     Drawable icon=routeIcon(a,turn,22);
+    if(icon==null){icon=GuidanceArrow.forTurn(turn,s.dark);if(icon!=null)icon.setBounds(0,0,dp(a,22),dp(a,22));}
     s.stepIcon[i].setCompoundDrawablesRelative(icon,null,null,null);
-    set(s.stepIcon[i],icon==null?turn.arrow():"");set(s.stepText[i],mergeCue(turn));set(s.stepDistance[i],turn.distance());
+    set(s.stepText[i],mergeCue(turn));set(s.stepDistance[i],turn.distance());
    }
    if(guidance==null&&nativeSteps==null&&visible==null)s.navChangedAt=-1;
    else if(!oldTitle.contentEquals(s.nextTurn.getText())||!oldDetail.contentEquals(s.navDetail.getText()))s.navChangedAt=now;
@@ -575,6 +577,55 @@ final class NatSplitScreen {
   Drawable drawable=a.getDrawable(id);
   if(drawable!=null){int px=dp(a,size);drawable.setBounds(0,0,px,px);}
   return drawable;
+ }
+ /** Fallback only for directions explicitly identified by the native model. */
+ private static final class GuidanceArrow extends Drawable {
+  private final Path path;
+  private final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
+  private final boolean left;
+  private GuidanceArrow(Path path,boolean left,boolean dark){
+   this.path=path;this.left=left;
+   ink.setColor(dark?0xff8ddbd2:0xff176d80);
+   ink.setStyle(Paint.Style.STROKE);ink.setStrokeWidth(2.3f);
+   ink.setStrokeJoin(Paint.Join.ROUND);ink.setStrokeCap(Paint.Cap.ROUND);
+  }
+  static Drawable forTurn(NatNativeGuidance.Maneuver turn,boolean dark){
+   String direction=turn.arrow();
+   Path symbol=new Path();
+   switch(direction){
+    case "↑":
+     symbol.moveTo(12,20);symbol.lineTo(12,4);
+     symbol.moveTo(7,9);symbol.lineTo(12,4);symbol.lineTo(17,9);
+     break;
+    case "↰": case "↱":
+     symbol.moveTo(8,20);symbol.lineTo(8,11);symbol.quadTo(8,7,12,7);symbol.lineTo(20,7);
+     symbol.moveTo(15,2);symbol.lineTo(20,7);symbol.lineTo(15,12);
+     break;
+    case "↖": case "↗":
+     symbol.moveTo(7,20);symbol.lineTo(18,6);
+     symbol.moveTo(12,6);symbol.lineTo(18,6);symbol.lineTo(18,12);
+     break;
+    case "↶": case "↷":
+     symbol.moveTo(6,20);symbol.lineTo(6,9);symbol.cubicTo(6,1,18,1,18,9);symbol.lineTo(18,18);
+     symbol.moveTo(14,14);symbol.lineTo(18,18);symbol.lineTo(22,14);
+     break;
+    case "⚑":
+     symbol.moveTo(6,21);symbol.lineTo(6,4);symbol.quadTo(11,1,15,4);symbol.quadTo(17,5,20,4);
+     symbol.lineTo(20,13);symbol.quadTo(17,14,15,13);symbol.quadTo(10,10,6,13);
+     break;
+    default: return null;
+   }
+   return new GuidanceArrow(symbol,"↰".equals(direction)||"↖".equals(direction)||"↶".equals(direction),dark);
+  }
+  @Override public void draw(Canvas canvas){
+   Rect bounds=getBounds();int saved=canvas.save();
+   canvas.translate(bounds.left,bounds.top);canvas.scale(bounds.width()/24f,bounds.height()/24f);
+   if(left){canvas.translate(24,0);canvas.scale(-1,1);}
+   canvas.drawPath(path,ink);canvas.restoreToCount(saved);
+  }
+  @Override public void setAlpha(int alpha){ink.setAlpha(alpha);invalidateSelf();}
+  @Override public void setColorFilter(ColorFilter filter){ink.setColorFilter(filter);invalidateSelf();}
+  @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
  }
  private static String routeDistance(double km){
   return km<1 ? String.format(Locale.US,"%.0f ม.",km*1000) : fmt(km,"กม.");
