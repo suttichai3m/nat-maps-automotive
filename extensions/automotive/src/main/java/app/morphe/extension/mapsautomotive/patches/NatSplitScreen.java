@@ -96,6 +96,8 @@ final class NatSplitScreen {
   WeakReference<View> blocked;int blockedW,blockedH;
   long navReadAt=-1,uiAt=-1,gpsRetryAt,navChangedAt=-1,routeChangedAt=-1,gpsListeningAt=-1;
   String lastRoute;
+  NatChargingRescue rescue;
+  LinearLayout normalMetrics;
   int layout;
   long bearingAt=-1,fixAt=-1,started,lastEvidence=-1,retryAt;
   long forecastAt=-1,forecastSession=-1;double forecastEnergy=Double.NaN,forecastKm=Double.NaN;int forecastSoc;WeakReference<View> forecastPanel;
@@ -126,6 +128,7 @@ final class NatSplitScreen {
   s.listener=null;s.lm=null;s.gpsListeningAt=-1;s.bearingAt=s.fixAt=-1;s.bearing=s.turn=Double.NaN;
  }
  private static void removeUi(State s){
+  s.rescue=null;s.normalMetrics=null;
   remove(s.panel);remove(s.navigation);remove(s.footer);s.panel=s.navigation=s.footer=s.detailsBody=null;s.nextTurn=s.navDetail=s.navRoute=s.navSignal=s.maneuverIcon=s.stepsEmpty=null;s.stepIcon=s.stepText=s.stepDistance=null;s.stepRows=null;s.navReadAt=s.navChangedAt=s.routeChangedAt=-1;s.lastRoute=null;s.hero=null;s.heroFrame=null;s.zoomCard=null;s.zoomTitle=s.zoomValue=s.zoomHint=s.zoomSource=s.zoomLabel=null;s.todayDuration=s.todayRate=s.todayPerKm=null;s.evButton=null;s.smartButton=null;s.driverSummary=null;
   s.range=s.sdkRange=s.learnedRate=s.odo=s.acDriver=s.acPassenger=s.todayKm=s.todayEnergy=s.tariff=s.todayCost=s.dayNote=s.outside=s.battTemp=s.motorTemp=s.thermalStatus=s.soh=s.tyresFront=s.tyresRear=null;
   s.soc=s.arrival=s.arrivalLabel=s.speed=s.power=s.remaining=s.rate=s.distance=s.eta=s.gps=s.byd=s.heading=null;
@@ -248,8 +251,9 @@ final class NatSplitScreen {
   cell.setBackground(bg(a,card(s),0,12));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMargins(dp(a,2),dp(a,2),dp(a,2),dp(a,2));row.addView(cell,lp);
   TextView label=text(a,name,battery?13:12,muted(s),false);label.setMaxLines(2);add(cell,label,-2);
-  TextView value=text(a,"—",battery?34:21,accent,true);value.setSingleLine(true);value.setAutoSizeTextTypeUniformWithConfiguration(arrival?29:battery?27:12,arrival?48:battery?42:24,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-  add(cell,value,-2);if(arrival)s.arrivalLabel=label;
+  TextView value=battery?new NatBatteryGauge(a):text(a,"—",21,accent,true);
+  if(battery){value.setText("—");value.setTextColor(accent);value.setGravity(Gravity.CENTER);value.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);value.setTextSize(34);}value.setSingleLine(true);value.setAutoSizeTextTypeUniformWithConfiguration(arrival?29:battery?27:12,arrival?48:battery?42:24,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+  add(cell,value,battery?dp(a,48):-2);if(arrival)s.arrivalLabel=label;
   cell.setClickable(true);cell.setFocusable(true);cell.setTooltipText("แตะเพื่อขยาย "+name);cell.setOnClickListener(v->zoom(a,s,label,value));return value;
  }
  private static void zoom(Activity a,State s,TextView label,TextView value){
@@ -288,7 +292,7 @@ final class NatSplitScreen {
   s.zoomLabel=label;s.zoomSource=value;if(s.heroFrame!=null){ViewGroup.LayoutParams lp=s.heroFrame.getLayoutParams();lp.height=s.heroZoomHeight;s.heroFrame.setLayoutParams(lp);}s.hero.setVisibility(View.INVISIBLE);s.zoomCard.setVisibility(View.VISIBLE);refreshZoom(s);
  }
  private static void closeZoom(State s){s.zoomSource=s.zoomLabel=null;if(s.heroFrame!=null){ViewGroup.LayoutParams lp=s.heroFrame.getLayoutParams();if(lp!=null){lp.height=s.heroNormalHeight;s.heroFrame.setLayoutParams(lp);}}if(s.zoomCard!=null)s.zoomCard.setVisibility(View.GONE);if(s.hero!=null)s.hero.setVisibility(View.VISIBLE);}
- private static boolean parkedForZoom(){
+ static boolean parkedForZoom(){
   NatV33Telemetry.Fast speed=NatV33Telemetry.fast();
   return "P".equals(NatReadOnlyVehicle.freshGear())&&speed!=null&&speed.speed==0;
  }
@@ -320,14 +324,18 @@ final class NatSplitScreen {
   LinearLayout batteries=row(a);add(panel,batteries,dp(a,82));
   s.soc=metric(a,s,batteries,"แบตเตอรี่ปัจจุบัน",green(s),true,false);
   s.arrival=metric(a,s,batteries,"แบตเมื่อถึงปลายทาง",blue(s),true,true);
-  LinearLayout rangeAndSpeed=row(a);add(panel,rangeAndSpeed,dp(a,50));
+  LinearLayout normal=vertical(a);s.normalMetrics=normal;
+  panel.addView(normal,new LinearLayout.LayoutParams(-1,0,1));
+  s.rescue=new NatChargingRescue(a,fg(s),muted(s));
+  panel.addView(s.rescue.view,new LinearLayout.LayoutParams(-1,0,1));
+  LinearLayout rangeAndSpeed=row(a);add(normal,rangeAndSpeed,dp(a,50));
   s.range=metric(a,s,rangeAndSpeed,"NAT Real Range",green(s),false,false);
   s.speed=metric(a,s,rangeAndSpeed,"ความเร็ว",fg(s),false,false);
   s.hero=new ImageView(a);s.hero.setScaleType(ImageView.ScaleType.FIT_CENTER);
   s.hero.setContentDescription("BYD Seal blue, static studio image");s.hero.setImageBitmap(NatSealHero.bitmap());
   s.hero.setBackground(bg(a,0xff080d14,0,8));s.hero.setClipToOutline(true);
   int heroH=Math.min(dp(a,88),Math.max(dp(a,48),mapH/6));s.heroNormalHeight=heroH;s.heroZoomHeight=Math.min(dp(a,150),Math.max(heroH,mapH/4));
-  s.heroFrame=new FrameLayout(a);add(panel,s.heroFrame,heroH);s.heroFrame.addView(s.hero,new FrameLayout.LayoutParams(-1,-1));
+  s.heroFrame=new FrameLayout(a);add(normal,s.heroFrame,heroH);s.heroFrame.addView(s.hero,new FrameLayout.LayoutParams(-1,-1));
   s.zoomCard=vertical(a);s.zoomCard.setGravity(Gravity.CENTER);s.zoomCard.setPadding(dp(a,6),dp(a,3),dp(a,6),dp(a,3));s.zoomCard.setBackground(bg(a,card(s),blue(s),10));
   s.zoomTitle=text(a,"",16,fg(s),true);s.zoomTitle.setSingleLine(true);s.zoomTitle.setAutoSizeTextTypeUniformWithConfiguration(11,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);add(s.zoomCard,s.zoomTitle,dp(a,23));
   s.zoomValue=text(a,"—",48,fg(s),true);s.zoomValue.setMaxLines(2);s.zoomValue.setAutoSizeTextTypeUniformWithConfiguration(16,64,1,android.util.TypedValue.COMPLEX_UNIT_SP);s.zoomCard.addView(s.zoomValue,new LinearLayout.LayoutParams(-1,0,1));
@@ -339,9 +347,9 @@ final class NatSplitScreen {
   s.heading.setAutoSizeTextTypeUniformWithConfiguration(9,11,1,android.util.TypedValue.COMPLEX_UNIT_SP);
   LinearLayout.LayoutParams headingParams=new LinearLayout.LayoutParams(-1,dp(a,20));
   headingParams.setMargins(dp(a,4),dp(a,1),dp(a,4),dp(a,2));
-  panel.addView(s.heading,headingParams);
+  normal.addView(s.heading,headingParams);
   // Battery cards remain outside the scrollable details, even on smaller displays.
-  ScrollView details=new ScrollView(a);details.setFillViewport(true);panel.addView(details,new LinearLayout.LayoutParams(-1,0,1));
+  ScrollView details=new ScrollView(a);details.setFillViewport(true);normal.addView(details,new LinearLayout.LayoutParams(-1,0,1));
   LinearLayout body=vertical(a);s.detailsBody=body;details.addView(body,new ScrollView.LayoutParams(-1,-2));
   s.driverSummary=text(a,"",14,fg(s),true);s.driverSummary.setGravity(Gravity.START);s.driverSummary.setPadding(dp(a,6),dp(a,6),dp(a,6),dp(a,6));add(body,s.driverSummary,-2);s.driverSummary.setVisibility(View.GONE);
   int metricsH=dp(a,46);
@@ -582,8 +590,9 @@ final class NatSplitScreen {
  }
  private static void metricLabel(TextView value,String label){if(value!=null&&value.getParent() instanceof LinearLayout){View v=((LinearLayout)value.getParent()).getChildAt(0);if(v instanceof TextView)set((TextView)v,label);}}
  private static void batteryStatus(State s,TextView value,Integer percent,double reserve){
-  boolean low=percent!=null&&percent<reserve;
-  value.setTextColor(percent==null?fg(s):low?(s.dark?0xffff9b9b:0xffb91c1c):green(s));
+  int color=percent==null?muted(s):percent<0?(s.dark?0xffff9696:0xffae2323)
+      :percent<reserve?(s.dark?0xffffcb73:0xff875300):green(s);
+  ((NatBatteryGauge)value).reading(percent,color);
  }
  private static void updatePower(State s){
   if(s.power==null)return;
@@ -603,11 +612,13 @@ final class NatSplitScreen {
   boolean finalKnown=route!=null&&f!=null&&NatStabilityMath.matches(route.soc,route.km,f.google,f.km);
   boolean stopKnown=route!=null&&f!=null&&f.charges>0&&NatStabilityMath.matches(route.soc,route.km,f.next,f.nextKm);
   Integer current=NatSplitMath.current(fast!=null&&Double.isFinite(fast.soc)?fast.soc:live.soc);
-  Integer arrival=NatSplitMath.arrival(false,null,route==null?null:route.soc);
+  boolean resolvedFinal=route!=null&&f!=null&&route.session>=0&&route.session==f.session
+      &&(finalKnown||stopKnown)&&NatSplitMath.validSoc(f.google);
+  Integer arrival=NatSplitMath.arrival(resolvedFinal,resolvedFinal?f.google:null,route==null?null:route.soc);
   set(s.soc,NatSplitMath.percent(current));
   set(s.arrival,arrival==null?"N/A":NatSplitMath.percent(arrival));
   ((View)s.arrival.getParent()).setVisibility(View.VISIBLE);
-  String arrivalTitle=stopKnown&&!finalKnown?"แบตเมื่อถึงจุดชาร์จ":finalKnown?"แบตเมื่อถึงปลายทาง":"แบตเมื่อถึง (Maps)";
+  String arrivalTitle=stopKnown&&!resolvedFinal?"แบตเมื่อถึงจุดชาร์จ":resolvedFinal?"แบตเมื่อถึงปลายทาง":"แบตเมื่อถึง (Maps)";
   if(route!=null&&route.held)arrivalTitle+=" • ข้อมูลล่าสุด";
   set(s.arrivalLabel,arrivalTitle);
   double reserve=a.getSharedPreferences("nat_v34_smart_ev",0).getFloat("reserve",15f);
@@ -616,6 +627,13 @@ final class NatSplitScreen {
   metricLabel(s.soc,current!=null&&current<reserve?"แบตปัจจุบัน • เหลือน้อย":"แบตเตอรี่ปัจจุบัน");
   batteryStatus(s,s.soc,current,reserve);
   batteryStatus(s,s.arrival,arrival,reserve);
+  Integer destinationSoc=stopKnown&&!resolvedFinal?null:arrival;
+  boolean fresh=route!=null&&!route.held&&!NatNativeGuidance.rerouting();
+  if(s.rescue!=null){
+   s.rescue.update(fresh?destinationSoc:null,reserve,current,resolvedFinal?f:null);
+   int normalVisibility=s.rescue.unsafe()?View.GONE:View.VISIBLE;
+   if(s.normalMetrics.getVisibility()!=normalVisibility)s.normalMetrics.setVisibility(normalVisibility);
+  }
   set(s.speed,fmt(speed,"km/h"));
   String motion=!Double.isFinite(speed)?"ข้อมูลความเร็ว —":speed<=1?"จอดนิ่ง  •  PARKED":!Double.isFinite(turn)?"เคลื่อนที่  •  ทิศทาง —":turn<-3?"แนวโน้มเลี้ยวซ้าย":turn>3?"แนวโน้มเลี้ยวขวา":"แนวโน้มขับตรง";
   int motionColor=!Double.isFinite(speed)?muted(s):speed<=1?green(s):Double.isFinite(turn)&&Math.abs(turn)>3?(s.dark?0xffe8b66d:0xff945313):blue(s);

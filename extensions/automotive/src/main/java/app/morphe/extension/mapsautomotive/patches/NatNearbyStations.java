@@ -31,7 +31,7 @@ final class NatNearbyStations {
     private static String cachedUrl;
     private static long cachedAt;
     private static final String WORKER="https://nat-ev-stations-v32.mahcomsci50.workers.dev/stations";
-    private static Location location(Activity a) {
+    static Location location(Activity a) {
         LocationManager lm=(LocationManager)a.getSystemService(Context.LOCATION_SERVICE);
         if(lm==null)return null;
         Location best=null;
@@ -60,7 +60,23 @@ final class NatNearbyStations {
                 IO.execute(()->{try{search(a,loc,type);}finally{SEARCHING.set(false);}});
             }).setNegativeButton("ปิด",null).show();
     }
-    private static void search(Activity a,Location origin,String type){
+    interface Results {
+        void accept(List<Station> stations, String error, long ageMs);
+    }
+
+    static void recommendations(Activity a, Location origin, Results callback) {
+        IO.execute(() -> search(a, origin, "ALL", callback));
+    }
+
+    private static void search(Activity a, Location origin, String type) {
+        search(a, origin, type, (stations, error, age) -> {
+            if (!usable(a)) return;
+            if (error == null) list(a, stations, type, age);
+            else Toast.makeText(a, error, Toast.LENGTH_LONG).show();
+        });
+    }
+
+    private static void search(Activity a,Location origin,String type,Results callback){
         HttpsURLConnection connection=null;
         try{
             String token=NatCloudSync.token(a,"ev_token");
@@ -113,14 +129,14 @@ final class NatNearbyStations {
                 stations.add(new Station(r,lat,lon,meters[0]));
             }
             stations.sort(Comparator.comparingDouble(s->s.meters));
-            a.runOnUiThread(()->{if(usable(a))list(a,stations,type,fetchedAt);});
+            a.runOnUiThread(() -> callback.accept(stations, null, fetchedAt));
         }catch(Exception error){
             String message=error instanceof IllegalStateException?error.getMessage():"ติดต่อบริการสถานีไม่ได้";
-            a.runOnUiThread(()->{if(usable(a))Toast.makeText(a,message,Toast.LENGTH_LONG).show();});
+            a.runOnUiThread(() -> callback.accept(Collections.emptyList(), message, 0));
         }finally{if(connection!=null)connection.disconnect();}
     }
     private static boolean usable(Activity a){return !a.isFinishing()&&!a.isDestroyed()&&!NatHistoryScreen.moving();}
-    private static final class Station{
+    static final class Station{
         final JSONObject data;final double lat,lon;final float meters;final String name;
         Station(JSONObject r,double lat,double lon,float meters){
             data=r;this.lat=lat;this.lon=lon;this.meters=meters;

@@ -10,6 +10,18 @@ import java.util.Locale;
 /** Read-only snapshot of the active CarNavUiState in Maps Automotive 26.10.120003.E. */
 public final class NatNativeGuidance {
     private static volatile Snapshot latest;
+    private static volatile long reroutingAt = -1;
+    private static volatile long idleAt = -1;
+
+    static boolean verifiedIdle() {
+        long age = SystemClock.elapsedRealtime() - idleAt;
+        return idleAt >= 0 && age >= 0 && age <= 4000;
+    }
+
+    static boolean rerouting() {
+        long age = SystemClock.elapsedRealtime() - reroutingAt;
+        return reroutingAt >= 0 && age >= 0 && age <= 4000;
+    }
     private static volatile Bindings bindings;
     private NatNativeGuidance() {}
 
@@ -68,12 +80,16 @@ public final class NatNativeGuidance {
 
     /** Called after the native UI model is built, before the native views are bound. */
     public static void capture(Object model) {
-        if(model==null||!"jdb".equals(model.getClass().getName())) { latest=null;return; }
+        if(model==null||!"jdb".equals(model.getClass().getName())) { invalidate();return; }
         try {
             Bindings b=bindings;
             if(b==null) bindings=b=new Bindings(model.getClass());
             Object progress=b.progress.get(model);
-            if(progress==null||b.rerouting.getBoolean(model)||!b.onRoute.getBoolean(progress)
+            boolean rerouting = b.rerouting.getBoolean(model);
+            long now = SystemClock.elapsedRealtime();
+            reroutingAt = rerouting ? now : -1;
+            idleAt = progress == null && !rerouting ? now : -1;
+            if(progress==null||rerouting||!b.onRoute.getBoolean(progress)
                     ||b.arrived.getBoolean(progress)){latest=null;return;}
             Object step=b.current.get(progress);
             Object route=b.route.get(progress);
@@ -94,7 +110,7 @@ public final class NatNativeGuidance {
             }
             latest=new Snapshot(current,future);
         } catch(ReflectiveOperationException|RuntimeException incompatible) {
-            latest=null;
+            invalidate();
         }
     }
 
@@ -105,7 +121,7 @@ public final class NatNativeGuidance {
         return age>=0&&age<=4000?value:null;
     }
 
-    static void invalidate() { latest=null; }
+    static void invalidate() { latest=null; idleAt=-1; reroutingAt=-1; }
 
     private static final class Bindings {
         final Field progress,rerouting,route,current,onRoute,arrived,meters,next,previous,number,segmentMeters,kind,side,text,icon;
