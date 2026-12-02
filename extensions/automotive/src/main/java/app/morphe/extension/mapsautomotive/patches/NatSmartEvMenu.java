@@ -131,6 +131,16 @@ final class NatSmartEvMenu {
   metric("แบตกลับ (สมมติใช้พลังงานเท่าขาไป)",num(back,"%"));
   line("ขากลับเป็นค่าประมาณจากขาไป ไม่ใช่เส้นทางย้อนกลับที่ Maps คำนวณ");
   metric("แบตสำรองเป้าหมาย",num(reserve,"%"));
+  android.widget.CheckBox suggest=new android.widget.CheckBox(a);
+  suggest.setText("แนะนำสถานีเมื่อแบตปลายทางต่ำกว่าระดับสำรอง");
+  suggest.setTextColor(fg);
+  suggest.setChecked(prefs.getBoolean("recommend_below_reserve",true));
+  suggest.setEnabled(NatSplitScreen.parkedForZoom());
+  suggest.setOnCheckedChangeListener((button, checked)->{
+   if(NatSplitScreen.parkedForZoom())prefs.edit().putBoolean("recommend_below_reserve",checked).apply();
+   else suggest.setEnabled(false);
+  });
+  body.addView(suggest);
   final TextView result=text("",15,fg,true);body.addView(result);
   LinearLayout controls=new LinearLayout(a);body.addView(controls);
   EditText reserveField=numberField(controls,"สำรอง %",reserve),powerField=numberField(controls,"สมมติ kW",power);

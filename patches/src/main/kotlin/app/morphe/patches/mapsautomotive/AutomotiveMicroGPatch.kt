@@ -140,7 +140,7 @@ internal val compatibility = Compatibility(
 )
 
 private const val MIN_NAT_VERSION_CODE = 1068833415
-private const val DEFAULT_NAT_VERSION_CODE = 1068833424
+private const val DEFAULT_NAT_VERSION_CODE = 1068833425
 private val natVersionCodeOption = stringOption(
     key = "natVersionCode",
     default = DEFAULT_NAT_VERSION_CODE.toString(),

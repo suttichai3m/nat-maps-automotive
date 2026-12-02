@@ -1,11 +1,25 @@
 package app.morphe.extension.mapsautomotive.patches;
 
 final class NatChargingRescueRules {
-    enum Mode { NORMAL_EV_DASHBOARD, CHARGING_RECOMMENDATION_MODE }
+    enum Mode {
+        NORMAL_EV_DASHBOARD, CHARGING_RECOMMENDATION_MODE, RECALCULATING_ROUTE,
+        INSUFFICIENT_DATA, EMERGENCY_CHARGING_CANDIDATES
+    }
 
-    static Mode mode(Integer arrival, double reserve) {
-        return arrival != null && (arrival < 0 || arrival < reserve)
-                ? Mode.CHARGING_RECOMMENDATION_MODE : Mode.NORMAL_EV_DASHBOARD;
+    static Mode mode(Integer arrival, double reserve, boolean suggest, boolean recalculating,
+                     boolean routeExpected, boolean sameRoute, Mode previous) {
+        if (recalculating) return Mode.RECALCULATING_ROUTE;
+        if (arrival == null) return routeExpected ? Mode.INSUFFICIENT_DATA : Mode.NORMAL_EV_DASHBOARD;
+        if (arrival <= 0 || (suggest && arrival < reserve)) return Mode.CHARGING_RECOMMENDATION_MODE;
+        if (suggest && sameRoute && previous != Mode.NORMAL_EV_DASHBOARD
+                && reserve > 0 && arrival < Math.min(100, reserve + 2)) {
+            return Mode.CHARGING_RECOMMENDATION_MODE;
+        }
+        return Mode.NORMAL_EV_DASHBOARD;
+    }
+
+    static int batteryFill(Integer value) {
+        return value == null ? 0 : Math.max(0, Math.min(100, value));
     }
 
     // Straight-line distance cannot establish road reachability. This screen uses it

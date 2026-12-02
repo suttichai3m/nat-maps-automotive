@@ -30,6 +30,10 @@ final class NatChargingRescue {
     private NatChargingRescueRules.Mode mode = NatChargingRescueRules.Mode.NORMAL_EV_DASHBOARD;
     private List<NatNearbyStations.Station> stations = Collections.emptyList();
     private boolean loading;
+    private long routeSession = -1, actionGeneration;
+    private Integer lastUnsafe;
+    private Location loadedOrigin;
+    private int lastReserve = -1;
     private long requestedAt = -REFRESH_MS, loadedAt = -MAX_AGE_MS;
     private String error, rendered = "";
     private long refreshedAt = -1, warningAt = -1;
@@ -51,14 +55,33 @@ final class NatChargingRescue {
     }
 
     boolean unsafe() {
-        return mode == NatChargingRescueRules.Mode.CHARGING_RECOMMENDATION_MODE;
+        return mode != NatChargingRescueRules.Mode.NORMAL_EV_DASHBOARD;
     }
 
-    void update(Integer arrival, double reserve, Integer current, NatPrediction.Snapshot forecast) {
-        mode = NatChargingRescueRules.mode(arrival, reserve);
+    void update(Integer arrival, double reserve, Integer current, NatPrediction.Snapshot forecast,
+                boolean recalculating, long session, boolean suggest) {
+        boolean sameRoute = session >= 0 && session == routeSession && lastReserve == Math.round(reserve);
+        if (!sameRoute && session != routeSession) {
+            actionGeneration++;
+            routeSession = session;
+            refreshedAt = -1;
+            rendered = "";
+            cards.removeAllViews();
+        }
+        lastReserve = (int) Math.round(reserve);
+        boolean routeExpected = arrival != null || NatNativeGuidance.fresh() != null
+                || (lastUnsafe != null && !NatNativeGuidance.verifiedIdle());
+        boolean waiting = recalculating || (arrival == null && lastUnsafe != null && routeExpected);
+        NatChargingRescueRules.Mode next = NatChargingRescueRules.mode(arrival, reserve, suggest,
+                waiting, routeExpected, sameRoute, mode);
+        if (next == NatChargingRescueRules.Mode.CHARGING_RECOMMENDATION_MODE
+                && mode == NatChargingRescueRules.Mode.EMERGENCY_CHARGING_CANDIDATES && sameRoute) next = mode;
+        if (next != mode) actionGeneration++;
+        mode = next;
         int visibility = unsafe() ? View.VISIBLE : View.GONE;
         if (view.getVisibility() != visibility) view.setVisibility(visibility);
         if (!unsafe()) {
+            lastUnsafe = null;
             if (!rendered.isEmpty()) {
                 rendered = "";
                 refreshedAt = -1;
@@ -66,6 +89,15 @@ final class NatChargingRescue {
             }
             return;
         }
+        if (mode == NatChargingRescueRules.Mode.RECALCULATING_ROUTE
+                || mode == NatChargingRescueRules.Mode.INSUFFICIENT_DATA) {
+            refreshedAt = -1;
+            set(warning, "กำลังประเมินเส้นทางใหม่" +
+                    (lastUnsafe == null ? "" : "\nคำเตือนล่าสุด: " + lastUnsafe + "%"));
+            status("รอข้อมูลแบตเตอรี่ของเส้นทางปัจจุบัน");
+            return;
+        }
+        lastUnsafe = arrival;
         warningAt = SystemClock.elapsedRealtime();
         set(warning, "แบตเตอรี่ไม่เพียงพอถึงปลายทาง\n" + arrival + "%  ·  สำรอง " + Math.round(reserve) + "%");
         long now = warningAt;
@@ -76,18 +108,20 @@ final class NatChargingRescue {
             status("ยังไม่มีตำแหน่งล่าสุดสำหรับค้นหาสถานี");
             return;
         }
-        if (!loading && now - requestedAt >= REFRESH_MS) {
+        boolean moved = loadedOrigin != null && origin.distanceTo(loadedOrigin) > 5000;
+        if (!loading && now - requestedAt >= (moved ? 30_000 : REFRESH_MS)) {
             requestedAt = now;
             loading = true;
             NatNearbyStations.recommendations(activity, origin, (rows, failure, age) -> {
                 loading = false;
                 if (activity.isFinishing() || activity.isDestroyed() || !view.isAttachedToWindow()) return;
                 error = failure;
+                loadedOrigin = new Location(origin);
                 stations = rows;
                 loadedAt = SystemClock.elapsedRealtime() - age;
             });
         }
-        if (now - loadedAt >= MAX_AGE_MS || stations.isEmpty()) {
+        if (moved || now - loadedAt >= MAX_AGE_MS || stations.isEmpty()) {
             status(loading ? "กำลังค้นหาสถานีชาร์จ…" :
                     error != null ? error : "ยังไม่พบสถานีจากบริการในรัศมีที่ค้นหา");
             return;
@@ -104,12 +138,21 @@ final class NatChargingRescue {
             return;
         }
         List<Candidate> candidates = new ArrayList<>();
+        List<Candidate> emergency = new ArrayList<>();
         float[] meters = new float[1];
         for (NatNearbyStations.Station station : stations) {
             Location.distanceBetween(origin.getLatitude(), origin.getLongitude(), station.lat, station.lon, meters);
             double km = meters[0] / 1000.0;
             double estimate = NatChargingRescueRules.stationSoc(current, km, rate, capacity);
-            if (Double.isFinite(estimate) && estimate >= reserve) candidates.add(new Candidate(station, km, estimate, reserve));
+            if (!Double.isFinite(estimate) || estimate <= 0) continue;
+            Candidate candidate = new Candidate(station, km, estimate, reserve);
+            if (estimate >= reserve) candidates.add(candidate);
+            else emergency.add(candidate);
+        }
+        if (candidates.isEmpty() && !emergency.isEmpty()) {
+            mode = NatChargingRescueRules.Mode.EMERGENCY_CHARGING_CANDIDATES;
+            candidates = emergency;
+            set(warning, "สถานีทางเลือกฉุกเฉิน • แบตสำรองต่ำ\nแบตปลายทาง " + arrival + "%");
         }
         candidates.sort(Comparator.comparingInt((Candidate c) -> c.band).reversed()
                 .thenComparing(c -> !c.dc)
@@ -129,7 +172,7 @@ final class NatChargingRescue {
         rendered = key.toString();
         cards.removeAllViews();
         TextView note = label(13, muted);
-        note.setText("คัดกรองจากระยะเส้นตรง · ตรวจระยะขับจริงใน Maps ก่อนออกเดินทาง");
+        note.setText("Preliminary Candidate · ตรวจระยะขับจริงและแบตถึงสถานีใน Maps ก่อนยืนยัน");
         cards.addView(note);
         for (Candidate candidate : candidates) {
             TextView title = label(17, foreground);
@@ -153,7 +196,8 @@ final class NatChargingRescue {
     }
 
     private boolean canAct() {
-        return view.isAttachedToWindow() && unsafe() && !activity.isFinishing()
+        return view.isAttachedToWindow() && (mode == NatChargingRescueRules.Mode.CHARGING_RECOMMENDATION_MODE
+                || mode == NatChargingRescueRules.Mode.EMERGENCY_CHARGING_CANDIDATES) && !activity.isFinishing()
                 && !activity.isDestroyed() && NatSplitScreen.parkedForZoom()
                 && !NatNativeGuidance.rerouting()
                 && NatSplitMath.fresh(SystemClock.elapsedRealtime(), warningAt, 5 * 60_000);
@@ -163,20 +207,17 @@ final class NatChargingRescue {
         if (!canAct() || !activity.hasWindowFocus()) return;
         String coord = station.lat + "," + station.lon;
         String destination = "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + coord;
-        if (!preferStop && NatNativeGuidance.verifiedIdle()) {
-            openMaps(destination + "&dir_action=navigate");
-            return;
-        }
+        long generation = actionGeneration;
         // Missing native state is ambiguous, so ask before replacing a route.
-        String replace = "เริ่มเส้นทางใหม่", add = "เพิ่มเป็นจุดแวะ";
+        String replace = "ดูเส้นทางไปสถานี", add = "ตรวจเส้นทางแบบจุดแวะ";
         String[] choices = preferStop ? new String[]{add, replace, "ยกเลิก"}
                 : new String[]{replace, add, "ยกเลิก"};
         new AlertDialog.Builder(activity).setTitle(station.name).setItems(choices, (dialog, index) -> {
-            if (!canAct() || index == 2) return;
+            if (!canAct() || index == 2 || generation != actionGeneration) return;
             if (add.equals(choices[index])) {
-                NatSendToCarRoute.createStopReview(activity, destination, this::openMaps).show();
+                NatSendToCarRoute.createStopReview(activity, destination, url -> generation == actionGeneration && openMaps(url)).show();
             } else {
-                openMaps(destination + "&dir_action=navigate");
+                openMaps(destination);
             }
         }).show();
     }
@@ -260,7 +301,7 @@ final class NatChargingRescue {
 
         String details() {
             String type = dc && ac ? "AC / DC" : dc ? "DC" : ac ? "AC" : "ประเภท N/A";
-            return String.format(Locale.US, "%s · %s\nเส้นตรง %.1f กม. · แบตถึงสถานี ~%d%% (เบื้องต้น)\nระยะ/เวลาอ้อม: N/A · ถึงปลายทางหลังชาร์จ: รอ Maps",
+            return String.format(Locale.US, "%s · %s\nเส้นตรง %.1f กม. · แบตประเมินด้วยระยะเส้นตรง ~%d%%\nระยะ/เวลาอ้อม: N/A · ถึงปลายทางหลังชาร์จ: รอ Maps",
                     type, power > 0 ? String.format(Locale.US, "%.1f kW", power) : "กำลัง N/A",
                     km, (int) Math.floor(arrival));
         }
