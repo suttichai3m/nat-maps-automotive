@@ -318,6 +318,7 @@ public final class SendToCarLinks {
             // Forward the reviewed route through the same Maps parser without the old link as Intent data.
             mapsIntent = new Intent(shown.intent).setAction(Intent.ACTION_VIEW).setData(Uri.parse(route.url));
         }
+        NatNativeGuidance.invalidate();
         if (!openResolved(target, mapsIntent, shown.referrer, route, true, shown.type)) return false;
         if (pendingRoute == shown) pendingRoute = null;
         return true;

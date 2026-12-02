@@ -12,8 +12,12 @@ final class NatRealRange {
     static final class Snapshot {
         final long at;
         final NatRangeModel.Estimate estimate;
-        Snapshot(long at,NatRangeModel.Estimate estimate) { this.at=at; this.estimate=estimate; }
+        final boolean legacy;
+        Snapshot(long at,NatRangeModel.Estimate estimate,boolean legacy) {
+            this.at=at; this.estimate=estimate; this.legacy=legacy;
+        }
         String label() {
+            if(legacy)return "Learning · ประวัติเดิม";
             switch(estimate.confidence) {
                 case "estimated": return "Estimated";
                 case "learning": return "Learning";
@@ -33,9 +37,31 @@ final class NatRealRange {
         if(MODEL.observe(reading,NatV36Daily.manualChargeActive(context))) {
             prefs.edit().putString("segments",MODEL.serialized()).apply();
         }
-        snapshot=NatRangeModel.valid(reading)?new Snapshot(sample.elapsed,MODEL.estimate(sample.energy,sample.wall)):null;
+        if(!NatRangeModel.valid(reading)){snapshot=null;return;}
+        NatRangeModel.Estimate current=MODEL.estimate(sample.energy,sample.wall);
+        boolean legacy=false;
+        if(!Double.isFinite(current.consumption)){
+            double learned=legacyConsumption(context,sample.speedKmh);
+            if(Double.isFinite(learned)){
+                current=new NatRangeModel.Estimate(NatDailyMath.range(sample.energy,learned),learned,"learning");
+                legacy=true;
+            }
+        }
+        snapshot=new Snapshot(sample.elapsed,current,legacy);
     }
 
+    private static double legacyConsumption(Context context,double speed) {
+        int band=NatEvPlanRules.band(speed,speed);
+        double preferred=NatEvLearning.rate(context,band);
+        if(Double.isFinite(preferred)&&preferred>=5&&preferred<=80)return preferred;
+        double sum=0;
+        int count=0;
+        for(int i=0;i<3;i++){
+            double rate=NatEvLearning.rate(context,i);
+            if(Double.isFinite(rate)&&rate>=5&&rate<=80){sum+=rate;count++;}
+        }
+        return count>0?sum/count:Double.NaN;
+    }
     static Snapshot fresh() {
         Snapshot value=snapshot;
         return value!=null&&NatSplitMath.fresh(SystemClock.elapsedRealtime(),value.at,15000)?value:null;

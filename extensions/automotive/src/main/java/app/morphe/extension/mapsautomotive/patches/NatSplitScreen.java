@@ -91,7 +91,7 @@ final class NatSplitScreen {
  private static int dp(Context c,int n){return Math.round(n*c.getResources().getDisplayMetrics().density);}
  private static final class State {
   FrameLayout host;View nativeView;FrameLayout.LayoutParams original,applied;
-  LinearLayout panel,navigation,footer,detailsBody;TextView nextTurn,navDetail,navRoute,navSignal,upcoming;TextView driverSummary;Button evButton,smartButton;TextView soc,arrival,arrivalLabel,speed,power,remaining,rate,distance,eta,gps,byd,heading;
+  LinearLayout panel,navigation,footer,detailsBody;TextView nextTurn,navDetail,navRoute,navSignal;TextView maneuverIcon;TextView[] stepIcon,stepText,stepDistance;LinearLayout[] stepRows;TextView stepsEmpty;TextView driverSummary;Button evButton,smartButton;TextView soc,arrival,arrivalLabel,speed,power,remaining,rate,distance,eta,gps,byd,heading;
   ImageView hero;FrameLayout heroFrame;LinearLayout zoomCard;TextView zoomTitle,zoomValue,zoomHint,zoomSource,zoomLabel;TextView todayDuration,todayRate,todayPerKm;TextView range,sdkRange,learnedRate,odo,acDriver,acPassenger,todayKm,todayEnergy,tariff,todayCost,dayNote,outside,battTemp,motorTemp,thermalStatus,soh,tyresFront,tyresRear;LocationManager lm;LocationListener listener;
   WeakReference<View> blocked;int blockedW,blockedH;
   long navReadAt=-1,uiAt=-1,gpsRetryAt,navChangedAt=-1,routeChangedAt=-1,gpsListeningAt=-1;
@@ -126,7 +126,7 @@ final class NatSplitScreen {
   s.listener=null;s.lm=null;s.gpsListeningAt=-1;s.bearingAt=s.fixAt=-1;s.bearing=s.turn=Double.NaN;
  }
  private static void removeUi(State s){
-  remove(s.panel);remove(s.navigation);remove(s.footer);s.panel=s.navigation=s.footer=s.detailsBody=null;s.nextTurn=s.navDetail=s.navRoute=s.navSignal=null;s.navReadAt=s.navChangedAt=s.routeChangedAt=-1;s.lastRoute=null;s.hero=null;s.heroFrame=null;s.zoomCard=null;s.zoomTitle=s.zoomValue=s.zoomHint=s.zoomSource=s.zoomLabel=null;s.todayDuration=s.todayRate=s.todayPerKm=null;s.evButton=null;s.smartButton=null;s.driverSummary=null;
+  remove(s.panel);remove(s.navigation);remove(s.footer);s.panel=s.navigation=s.footer=s.detailsBody=null;s.nextTurn=s.navDetail=s.navRoute=s.navSignal=s.maneuverIcon=s.stepsEmpty=null;s.stepIcon=s.stepText=s.stepDistance=null;s.stepRows=null;s.navReadAt=s.navChangedAt=s.routeChangedAt=-1;s.lastRoute=null;s.hero=null;s.heroFrame=null;s.zoomCard=null;s.zoomTitle=s.zoomValue=s.zoomHint=s.zoomSource=s.zoomLabel=null;s.todayDuration=s.todayRate=s.todayPerKm=null;s.evButton=null;s.smartButton=null;s.driverSummary=null;
   s.range=s.sdkRange=s.learnedRate=s.odo=s.acDriver=s.acPassenger=s.todayKm=s.todayEnergy=s.tariff=s.todayCost=s.dayNote=s.outside=s.battTemp=s.motorTemp=s.thermalStatus=s.soh=s.tyresFront=s.tyresRear=null;
   s.soc=s.arrival=s.arrivalLabel=s.speed=s.power=s.remaining=s.rate=s.distance=s.eta=s.gps=s.byd=s.heading=null;
  }
@@ -316,7 +316,13 @@ final class NatSplitScreen {
  }
  private static void buildByd(Activity a,State s,int width,int mapH){
   LinearLayout panel=vertical(a);panel.setTag(OWN);panel.setBackgroundColor(surface(s));panel.setPadding(dp(a,6),dp(a,5),dp(a,6),dp(a,4));s.panel=panel;
-  panelHeader(a,s,panel,"BYD SEAL  •  NAT "+NatBuildInfo.release(),NatSplitMath.BYD);
+  panelHeader(a,s,panel,"BYD SEAL  •  "+NatBuildInfo.release(),NatSplitMath.BYD);
+  LinearLayout batteries=row(a);add(panel,batteries,dp(a,82));
+  s.soc=metric(a,s,batteries,"แบตเตอรี่ปัจจุบัน",green(s),true,false);
+  s.arrival=metric(a,s,batteries,"แบตเมื่อถึงปลายทาง",blue(s),true,true);
+  LinearLayout rangeAndSpeed=row(a);add(panel,rangeAndSpeed,dp(a,50));
+  s.range=metric(a,s,rangeAndSpeed,"NAT Real Range",green(s),false,false);
+  s.speed=metric(a,s,rangeAndSpeed,"ความเร็ว",fg(s),false,false);
   s.hero=new ImageView(a);s.hero.setScaleType(ImageView.ScaleType.FIT_CENTER);
   s.hero.setContentDescription("BYD Seal blue, static studio image");s.hero.setImageBitmap(NatSealHero.bitmap());
   s.hero.setBackground(bg(a,0xff080d14,0,8));s.hero.setClipToOutline(true);
@@ -334,19 +340,15 @@ final class NatSplitScreen {
   LinearLayout.LayoutParams headingParams=new LinearLayout.LayoutParams(-1,dp(a,20));
   headingParams.setMargins(dp(a,4),dp(a,1),dp(a,4),dp(a,2));
   panel.addView(s.heading,headingParams);
-  LinearLayout batteries=row(a);add(panel,batteries,dp(a,84));
-  s.soc=metric(a,s,batteries,"แบตเตอรี่ปัจจุบัน",green(s),true,false);
-  s.arrival=metric(a,s,batteries,"แบตเมื่อถึงปลายทาง",blue(s),true,true);
   // Battery cards remain outside the scrollable details, even on smaller displays.
   ScrollView details=new ScrollView(a);details.setFillViewport(true);panel.addView(details,new LinearLayout.LayoutParams(-1,0,1));
   LinearLayout body=vertical(a);s.detailsBody=body;details.addView(body,new ScrollView.LayoutParams(-1,-2));
   s.driverSummary=text(a,"",14,fg(s),true);s.driverSummary.setGravity(Gravity.START);s.driverSummary.setPadding(dp(a,6),dp(a,6),dp(a,6),dp(a,6));add(body,s.driverSummary,-2);s.driverSummary.setVisibility(View.GONE);
   int metricsH=dp(a,46);
-  LinearLayout m0=row(a);m0.setTag("nat_custom_range");add(body,m0,metricsH);s.range=metric(a,s,m0,"NAT Real Range",green(s),false,false);s.odo=metric(a,s,m0,"เลขไมล์สะสม ODO",fg(s),false,false);
   LinearLayout rangeEvidence=row(a);rangeEvidence.setTag("nat_custom_range");add(body,rangeEvidence,metricsH);
   s.sdkRange=metric(a,s,rangeEvidence,"BYD SDK Range",muted(s),false,false);
   s.learnedRate=metric(a,s,rangeEvidence,"Learned Consumption",fg(s),false,false);
-  LinearLayout m1=row(a);m1.setTag("nat_custom_power");add(body,m1,metricsH);s.speed=metric(a,s,m1,"ความเร็ว",fg(s),false,false);s.power=metric(a,s,m1,"POWER / REGEN",fg(s),false,false);
+  LinearLayout m1=row(a);m1.setTag("nat_custom_power");add(body,m1,metricsH);s.odo=metric(a,s,m1,"เลขไมล์สะสม ODO",fg(s),false,false);s.power=metric(a,s,m1,"POWER / REGEN",fg(s),false,false);
   LinearLayout m2=row(a);m2.setTag("nat_custom_forecast");add(body,m2,metricsH);s.remaining=metric(a,s,m2,"พลังงานที่ต้องใช้อีก",fg(s),false,false);s.rate=metric(a,s,m2,"อัตราสิ้นเปลืองคาดการณ์",fg(s),false,false);
   LinearLayout m3=row(a);m3.setTag("nat_custom_route");add(body,m3,metricsH);s.distance=metric(a,s,m3,"ระยะทาง (Maps)",fg(s),false,false);s.eta=metric(a,s,m3,"ถึงเวลา (Maps)",fg(s),false,false);
   LinearLayout ac=row(a);ac.setTag("nat_custom_climate");add(body,ac,metricsH);s.acDriver=metric(a,s,ac,"แอร์คนขับ",blue(s),false,false);s.acPassenger=metric(a,s,ac,"แอร์ผู้โดยสาร",blue(s),false,false);
@@ -397,21 +399,32 @@ final class NatSplitScreen {
   LinearLayout panel=vertical(a);s.navigation=panel;panel.setTag(OWN);panel.setBackgroundColor(surface(s));
   panel.setPadding(dp(a,8),dp(a,5),dp(a,8),dp(a,8));
   panelHeader(a,s,panel,"การนำทาง",NatSplitMath.NAVIGATION);
-  LinearLayout primary=vertical(a);primary.setPadding(dp(a,10),dp(a,10),dp(a,10),dp(a,10));
-  primary.setBackground(bg(a,card(s),0,14));
-  add(primary,text(a,"คำแนะนำจาก Maps",12,muted(s),false),dp(a,24));
-  s.nextTurn=text(a,"ยังไม่มีข้อมูลนำทาง",32,fg(s),true);s.nextTurn.setMaxLines(3);
-  s.nextTurn.setEllipsize(android.text.TextUtils.TruncateAt.END);
-  s.navDetail=text(a,"",16,fg(s),false);s.navDetail.setMaxLines(2);s.navDetail.setEllipsize(android.text.TextUtils.TruncateAt.END);
-  add(primary,s.nextTurn,-2);add(primary,s.navDetail,-2);add(panel,primary,-2);
-  add(panel,text(a,"การเลี้ยวล่วงหน้า",15,fg(s),true),dp(a,42));
-  ScrollView steps=new ScrollView(a);steps.setFillViewport(true);
-  s.upcoming=text(a,"รอรายการจาก Maps",14,fg(s),false);
-  s.upcoming.setGravity(Gravity.TOP);
-  steps.addView(s.upcoming,new ScrollView.LayoutParams(-1,-2));
-  panel.addView(steps,new LinearLayout.LayoutParams(-1,0,1));
-  s.navRoute=text(a,"ETA และระยะทาง: N/A",17,fg(s),true);s.navRoute.setMaxLines(3);
-  add(panel,s.navRoute,dp(a,74));
+  LinearLayout primary=row(a);primary.setGravity(Gravity.CENTER_VERTICAL);primary.setPadding(dp(a,10),dp(a,6),dp(a,10),dp(a,6));
+  primary.setBackground(bg(a,card(s),blue(s),16));
+  s.maneuverIcon=text(a,"",50,blue(s),true);
+  primary.addView(s.maneuverIcon,new LinearLayout.LayoutParams(dp(a,56),-1));
+  LinearLayout cue=vertical(a);cue.setGravity(Gravity.CENTER_VERTICAL);
+  primary.addView(cue,new LinearLayout.LayoutParams(0,-1,1));
+  s.nextTurn=text(a,"รอเส้นทาง",32,fg(s),true);s.nextTurn.setSingleLine(true);
+  s.nextTurn.setAutoSizeTextTypeUniformWithConfiguration(14,34,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+  s.navDetail=text(a,"",14,fg(s),false);s.navDetail.setMaxLines(2);s.navDetail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+  add(cue,s.nextTurn,-2);add(cue,s.navDetail,-2);add(panel,primary,dp(a,85));
+  add(panel,text(a,"ถัดไป · ระยะจากจุดก่อนหน้า",12,muted(s),true),dp(a,30));
+  LinearLayout timeline=vertical(a);panel.addView(timeline,new LinearLayout.LayoutParams(-1,0,1));
+  s.stepsEmpty=text(a,"รอข้อมูลเส้นทางจาก Maps",13,muted(s),false);add(timeline,s.stepsEmpty,dp(a,40));
+  s.stepRows=new LinearLayout[4];s.stepIcon=new TextView[4];s.stepText=new TextView[4];s.stepDistance=new TextView[4];
+  for(int i=0;i<4;i++){
+   LinearLayout step=row(a);step.setGravity(Gravity.CENTER_VERTICAL);step.setPadding(dp(a,6),0,dp(a,6),0);
+   LinearLayout.LayoutParams stepParams=new LinearLayout.LayoutParams(-1,0,1);stepParams.topMargin=dp(a,3);
+   timeline.addView(step,stepParams);step.setBackground(bg(a,card(s),0,8));s.stepRows[i]=step;
+   s.stepIcon[i]=text(a,"",24,blue(s),true);step.addView(s.stepIcon[i],new LinearLayout.LayoutParams(dp(a,28),-1));
+   s.stepText[i]=text(a,"",13,fg(s),false);s.stepText[i].setMaxLines(2);s.stepText[i].setEllipsize(android.text.TextUtils.TruncateAt.END);
+   step.addView(s.stepText[i],new LinearLayout.LayoutParams(0,-1,1));
+   s.stepDistance[i]=text(a,"",12,muted(s),true);s.stepDistance[i].setSingleLine(true);
+   step.addView(s.stepDistance[i],new LinearLayout.LayoutParams(-2,-1));step.setVisibility(View.GONE);
+  }
+  s.navRoute=text(a,"ETA และระยะทาง: N/A",14,fg(s),true);s.navRoute.setMaxLines(3);
+  s.navRoute.setBackground(bg(a,card(s),0,10));add(panel,s.navRoute,dp(a,56));
   s.navSignal=text(a,"ระดับการจราจร: N/A · ดูสีบนแผนที่",12,muted(s),false);add(panel,s.navSignal,dp(a,28));
   FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(width,mapH,Gravity.TOP|Gravity.LEFT);
   params.leftMargin=s.applied.width;s.host.addView(panel,params);
@@ -422,21 +435,28 @@ final class NatSplitScreen {
    s.navReadAt=now;
    String[] guidance=FloatingMaps.guidanceText(a);
    String oldTitle=s.nextTurn.getText().toString(),oldDetail=s.navDetail.getText().toString();
-   View root=a.getWindow().peekDecorView();
-   NatUpcomingTurns.Current current=guidance==null?null:NatUpcomingTurns.current(root);
-   Drawable maneuver=current==null?null:current.maneuver;
-   if(maneuver!=null)maneuver.setBounds(0,0,dp(a,32),dp(a,32));
-   s.nextTurn.setCompoundDrawablesRelative(maneuver,null,null,null);
-   s.nextTurn.setCompoundDrawablePadding(dp(a,6));
-   set(s.nextTurn,current!=null?current.distance:guidance==null?(route==null?"ยังไม่มีเส้นทางที่ยืนยันได้":"ไม่มีคำแนะนำจาก Maps"):guidance[0]);
-   set(s.navDetail,current!=null?current.road:guidance==null?"":guidance[1]);
-   List<String> upcoming=NatUpcomingTurns.read(root,current==null?guidance:new String[]{current.road});
-   StringBuilder turns=new StringBuilder();
-   for(int i=0;i<upcoming.size();i++){
-    if(i>0)turns.append("\n\n");
-    turns.append(i+1).append(". ").append(upcoming.get(i));
+   NatNativeGuidance.Snapshot nativeSteps=guidance==null?null:NatNativeGuidance.fresh();
+   NatUpcomingTurns.Current visible=guidance==null?null:NatUpcomingTurns.current(a.getWindow().peekDecorView());
+   NatNativeGuidance.Maneuver current=nativeSteps==null?null:nativeSteps.current;
+   Drawable maneuver=current==null?null:routeIcon(a,current,42);
+   if(maneuver==null&&visible!=null&&(current==null||visible.distance.equals(current.distance())
+       &&visible.road.equals(current.road)))maneuver=visible.maneuver;
+   if(maneuver!=null)maneuver.setBounds(0,0,dp(a,42),dp(a,42));
+   s.maneuverIcon.setCompoundDrawablesRelative(maneuver,null,null,null);
+   set(s.maneuverIcon,maneuver==null&&current!=null?current.arrow():"");
+   set(s.nextTurn,current!=null?current.distance():visible!=null?visible.distance:guidance==null?"รอเส้นทาง":guidance[0]);
+   set(s.navDetail,current!=null?mergeCue(current):visible!=null?visible.road:guidance==null?"":guidance[1]);
+   int count=nativeSteps==null?0:nativeSteps.upcoming.size();
+   s.stepsEmpty.setVisibility(count==0?View.VISIBLE:View.GONE);
+   set(s.stepsEmpty,nativeSteps==null?"รอข้อมูลเส้นทางที่กำลังนำทาง":"ไม่มีจุดถัดไป");
+   for(int i=0;i<4;i++){
+    s.stepRows[i].setVisibility(i<count?View.VISIBLE:View.GONE);
+    if(i>=count)continue;
+    NatNativeGuidance.Maneuver turn=nativeSteps.upcoming.get(i);
+    Drawable icon=routeIcon(a,turn,22);
+    s.stepIcon[i].setCompoundDrawablesRelative(icon,null,null,null);
+    set(s.stepIcon[i],icon==null?turn.arrow():"");set(s.stepText[i],mergeCue(turn));set(s.stepDistance[i],turn.distance());
    }
-   set(s.upcoming,turns.length()==0?"Maps ยังไม่แสดงรายการเลี้ยวล่วงหน้า":turns.toString());
    if(guidance==null)s.navChangedAt=-1;
    else if(!oldTitle.contentEquals(s.nextTurn.getText())||!oldDetail.contentEquals(s.navDetail.getText()))s.navChangedAt=now;
   }
@@ -448,21 +468,33 @@ final class NatSplitScreen {
   else if(!route.held&&!summary.equals(s.lastRoute)){s.lastRoute=summary;s.routeChangedAt=now;}
   set(s.navRoute,summary);
  }
+ private static String mergeCue(NatNativeGuidance.Maneuver turn){
+  String label=turn.label();
+  return label.isEmpty()?turn.road:turn.road.isEmpty()?label:label+" · "+turn.road;
+ }
+ private static Drawable routeIcon(Activity a,NatNativeGuidance.Maneuver turn,int size){
+  if(turn.icon==null||!turn.icon.matches("maneuver_[a-z0-9_]{1,70}"))return null;
+  int id=a.getResources().getIdentifier(turn.icon,"drawable",a.getPackageName());
+  if(id==0)return null;
+  Drawable drawable=a.getDrawable(id);
+  if(drawable!=null){int px=dp(a,size);drawable.setBounds(0,0,px,px);}
+  return drawable;
+ }
  private static String routeDistance(double km){
   return km<1 ? String.format(Locale.US,"%.0f ม.",km*1000) : fmt(km,"กม.");
  }
  private static void buildFooter(Activity a,State s,int footerH){
   LinearLayout footer=row(a);footer.setTag(OWN);footer.setBackgroundColor(s.dark?0xff080d14:0xffe8ecf1);footer.setPadding(dp(a,6),0,dp(a,6),0);s.footer=footer;
-  action(a,s,footer,"Snow AI",8,()->NatV36Shortcuts.snow(a));
+  action(a,s,footer,"Layout",5,()->layoutMenu(a));
+  action(a,s,footer,"Favorites",2,()->NatFavorites.show(a));
   s.smartButton=action(a,s,footer,"Smart EV",6,()->NatSmartEvMenu.show(a));
   s.smartButton.setTooltipText("Smart EV • hold: Driver Mode");s.smartButton.setOnLongClickListener(v->{NatDriverWork.show(a);return true;});
   s.evButton=action(a,s,footer,"EV Charging",0,()->NatMinimalEv.splitAction(a,0));
   s.evButton.setTextColor(green(s));s.evButton.setTextSize(15);s.evButton.setTooltipText("EV Charging • กดค้างเพื่อค้นหาสถานีใน Maps เมื่อจอด");s.evButton.setOnLongClickListener(v->{NatMinimalEv.nearby(a);return true;});
   action(a,s,footer,"OverDrive",7,()->NatV36Shortcuts.control(a));
-  action(a,s,footer,"Favorites",2,()->NatFavorites.show(a));
+  action(a,s,footer,"Snow AI",8,()->NatV36Shortcuts.snow(a));
   action(a,s,footer,"Clean",3,()->NatMinimalEv.splitAction(a,3));
   action(a,s,footer,"Diagnostics",4,()->NatMinimalEv.splitAction(a,4));
-  action(a,s,footer,"Layout",5,()->layoutMenu(a));
   s.host.addView(footer,new FrameLayout.LayoutParams(-1,footerH,Gravity.BOTTOM|Gravity.LEFT));
  }
  private static final String[] CUSTOM_KEYS={"range","power","forecast","route","climate","daily","cost","temperature","tyres","health","gps"};

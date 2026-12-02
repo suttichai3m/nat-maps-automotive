@@ -140,7 +140,7 @@ internal val compatibility = Compatibility(
 )
 
 private const val MIN_NAT_VERSION_CODE = 1068833415
-private const val DEFAULT_NAT_VERSION_CODE = 1068833423
+private const val DEFAULT_NAT_VERSION_CODE = 1068833424
 private val natVersionCodeOption = stringOption(
     key = "natVersionCode",
     default = DEFAULT_NAT_VERSION_CODE.toString(),
@@ -201,6 +201,7 @@ val automotiveMicroGPatch = bytecodePatch(
         injectGmsCoreCheck()
         injectNavigationTtsWarmup()
         injectWindowRefresh()
+        injectNatNativeGuidance()
         redirectApiModelOutlines()
         replaceWindowBoundsCalls()
         replaceInstallSourceCalls()
@@ -221,6 +222,26 @@ val automotiveMicroGPatch = bytecodePatch(
         startSafeMode()
         writeIncludedFeatures(IncludedFeatures.features)
     }
+}
+
+private fun BytecodePatchContext.injectNatNativeGuidance() {
+    // From Maps 26.10.120003.E. This class's constructor derives d from the active route,
+    // and l from the native reroute state. It runs before Turn Card binding.
+    val model = runCatching { mutableClassDefBy("Ljdb;") }.getOrNull() ?: return
+    val ctor = model.methods.singleOrNull {
+        it.name == "<init>" && it.parameterTypes.map { type -> type.toString() } ==
+            listOf("Lwgn;", "Labpy;", "Ljdj;")
+    } ?: return
+    if (model.fields.none { it.name == "d" && it.type == "Lwjl;" } ||
+        model.fields.none { it.name == "l" && it.type == "Z" }) return
+    val instructions = ctor.implementation?.instructions ?: return
+    val exit = instructions.indices.singleOrNull { instructions[it].opcode == Opcode.RETURN_VOID } ?: return
+    if (exit != instructions.lastIndex) return
+    ctor.addInstruction(
+        exit,
+        "invoke-static/range {p0 .. p0}, Lapp/morphe/extension/mapsautomotive/patches/NatNativeGuidance;->capture(Ljava/lang/Object;)V",
+    )
+    Logger.getLogger("NatNativeGuidance").info("Installed active CarNavUiState guidance hook")
 }
 
 private fun patchManifest(document: Document, appName: String, requestedCode: String?) {
