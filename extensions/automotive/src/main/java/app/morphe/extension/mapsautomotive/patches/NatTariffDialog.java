@@ -20,8 +20,12 @@ final class NatTariffDialog {
         TextView entry = new TextView(activity);
         entry.setTextSize(28);
         entry.setGravity(android.view.Gravity.CENTER);
-        entry.setText(String.format(Locale.US, "%.2f", NatV33Telemetry.tariff(activity)));
+        entry.setText(String.format(Locale.US, "%.2f", NatV33Telemetry.manualTariff(activity)));
         body.addView(entry);
+        android.widget.CheckBox receiptRate=new android.widget.CheckBox(activity);
+        receiptRate.setText("ใช้ราคาเฉลี่ยจากใบเสร็จสำหรับค่าเดินทางประมาณ");
+        receiptRate.setChecked(NatV33Telemetry.useReceiptTariff(activity));
+        body.addView(receiptRate);
         boolean[] replace = {true};
         for (String[] keys : new String[][]{
                 {"4.00", "5.00", "6.00"}, {"7.00", "8.00", "9.00"},
@@ -67,6 +71,7 @@ final class NatTariffDialog {
                 return;
             }
             NatV33Telemetry.tariff(activity, rate);
+            NatV33Telemetry.useReceiptTariff(activity,receiptRate.isChecked());
             saved.run();
             dialog.dismiss();
         }));

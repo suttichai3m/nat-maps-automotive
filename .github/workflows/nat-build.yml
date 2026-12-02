@@ -17,6 +17,8 @@ jobs:
           java-version: '21'
       - name: Test charging rescue and battery fill
         run: bash scripts/test-charging-rescue.sh
+      - name: Test charging receipt price modes
+        run: bash scripts/test-charging-price.sh
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:

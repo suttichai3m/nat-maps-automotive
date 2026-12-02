@@ -40,7 +40,16 @@ final class NatV33Telemetry {
  static Slow slow(){Slow s=slow;return s!=null&&NatSplitMath.fresh(SystemClock.elapsedRealtime(),s.at,15000)?s:null;}
  private static String day(long wall){SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd",Locale.ROOT);f.setTimeZone(TimeZone.getTimeZone("Asia/Bangkok"));return f.format(new Date(wall));}
  static Today today(){Today t=today;return t!=null&&t.day.equals(day(System.currentTimeMillis()))?t:null;}
- static double tariff(Context c){double v=prefs(c).getFloat("tariff",7f);return NatDailyMath.validRate(v)?v:7;}
+ static double manualTariff(Context c){double v=prefs(c).getFloat("tariff",7f);return NatDailyMath.validRate(v)?v:7;}
+ static boolean useReceiptTariff(Context c){return prefs(c).getBoolean("receipt_tariff",false);}
+ static void useReceiptTariff(Context c,boolean enabled){prefs(c).edit().putBoolean("receipt_tariff",enabled).apply();}
+ static double tariff(Context c){
+  if(useReceiptTariff(c)){
+   double price=NatHistoryStore.get(c).receiptRate();
+   if(Double.isFinite(price)&&price>=0&&price<=100)return price;
+  }
+  return manualTariff(c);
+ }
  static void tariff(Context c,double v){if(NatDailyMath.validRate(v))prefs(c).edit().putFloat("tariff",(float)v).apply();}
  // Worker thread only. Distance spans same-day restarts; unobserved energy is never fabricated.
  static void sample(Context c,BydEnergyReader.Sample s){

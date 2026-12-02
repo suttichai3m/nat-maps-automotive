@@ -10,7 +10,7 @@ export function validDay(r) {
   return r && dateOK(r.day) && integer(r.revision,1,Number.MAX_SAFE_INTEGER) &&
     numeric(r.start_odo,0,9999999) && numeric(r.end_odo,0,9999999) &&
     numeric(r.start_soc,0,100) && numeric(r.end_soc,0,100) && numeric(r.km,0,6000) &&
-    numeric(r.net,-6000,6000) && numeric(r.cost,-600000,600000) && numeric(r.rate,0.000001,100) &&
+    numeric(r.net,-6000,6000) && numeric(r.cost,-600000,600000) && numeric(r.rate,0,100) &&
     integer(r.energy_pairs,0,86400) && integer(r.moving_ms,0,86400000) && integer(r.trips,0,86400);
 }
 const keys=["day","revision","start_odo","end_odo","start_soc","end_soc","km","net","cost","rate","energy_pairs","moving_ms","trips"];
@@ -116,12 +116,39 @@ async function thermal(request,url,db,device){
   }
   return new Response(null,{status:204,headers:baseHeaders});
 }
+function chargingReceipt(value) {
+  if (!value || !integer(value.revision,1,Number.MAX_SAFE_INTEGER)
+      || !integer(value.paid_cents,0,100000000)
+      || !["per_kwh","paid","free"].includes(value.mode)) return null;
+  const receipt={mode:value.mode,paid_cents:value.paid_cents,revision:value.revision};
+  for (const [key,max] of [["station",120],["provider",120],["notes",400]]) {
+    if (typeof value[key]!=="string" || value[key].length>max) return null;
+    receipt[key]=value[key];
+  }
+  if (!["","AC","DC"].includes(value.type)) return null;
+  receipt.type=value.type;
+  const decimal=v=>typeof v==="string" && /^[0-9]{1,7}(\.[0-9]{1,3})?$/.test(v);
+  const milli=v=>{const [whole,fraction=""]=v.split("."); return BigInt(whole)*1000n+BigInt(fraction.padEnd(3,"0"));};
+  if (value.billed!==undefined) {
+    if (!decimal(value.billed) || Number(value.billed)<=0 || Number(value.billed)>1000) return null;
+    receipt.billed=value.billed;
+  }
+  if (value.mode==="free" && value.paid_cents!==0) return null;
+  if (value.mode==="per_kwh") {
+    if (!receipt.billed || !decimal(value.price) || Number(value.price)<=0) return null;
+    for (const key of ["fees","discount"]) if (value[key]!=="" && !decimal(value[key])) return null;
+    const units=milli(receipt.billed)*milli(value.price)+1000n*(milli(value.fees||"0")-milli(value.discount||"0"));
+    if (units<0n || (units+5000n)/10000n!==BigInt(value.paid_cents)) return null;
+    Object.assign(receipt,{price:value.price,fees:value.fees,discount:value.discount});
+  }
+  return receipt;
+}
 async function charging(request,url,db,device){
   if(request.method==="GET"){
     const after=url.searchParams.get("after")||"";
     if(after&&!/^[a-f0-9-]{36}$/.test(after))return json({error:"Invalid cursor"},400);
-    const {results}=await db.prepare("SELECT charging_id,snapshot FROM charging_sessions WHERE device_id=? AND charging_id>? AND snapshot IS NOT NULL ORDER BY charging_id LIMIT 101").bind(device,after).all();
-    return json({sessions:results.slice(0,100).map(row=>JSON.parse(row.snapshot)),next:results.length>100?results[99].charging_id:null});
+    const {results}=await db.prepare("SELECT s.charging_id,s.snapshot,r.receipt FROM charging_sessions s LEFT JOIN charging_receipts r ON r.device_id=s.device_id AND r.charging_id=s.charging_id WHERE s.device_id=? AND s.charging_id>? AND s.snapshot IS NOT NULL ORDER BY s.charging_id LIMIT 101").bind(device,after).all();
+    return json({sessions:results.slice(0,100).map(row=>({...JSON.parse(row.snapshot),...(row.receipt?{receipt:JSON.parse(row.receipt)}:{})})),next:results.length>100?results[99].charging_id:null});
   }
   const body=await payload(request);
   if(body instanceof Response)return body;
@@ -130,7 +157,9 @@ async function charging(request,url,db,device){
   if(!r||typeof r.id!=="string"||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(r.id)
       ||!integer(r.start_ms,0,Date.now()+300000)||!integer(r.end_ms,r.start_ms+1,Date.now()+300000)
       ||r.end_ms-r.start_ms>7*86400000||!soc(r.start_soc)||!soc(r.end_soc)
-      ||!numeric(r.energy_kwh,0,150)||!numeric(r.rate,0.000001,100))return json({error:"Invalid charging session"},422);
+      ||!numeric(r.energy_kwh,0,150)||!numeric(r.rate,0,100))return json({error:"Invalid charging session"},422);
+  const receipt=r.receipt===undefined?null:chargingReceipt(r.receipt);
+  if(r.receipt!==undefined&&!receipt)return json({error:"Invalid charging receipt"},422);
   const snapshot=JSON.stringify({id:r.id,start_ms:r.start_ms,end_ms:r.end_ms,start_soc:r.start_soc,end_soc:r.end_soc,energy_kwh:r.energy_kwh,rate:r.rate});
   const [,stored]=await db.batch([
     db.prepare("INSERT INTO charging_sessions(device_id,charging_id,start_time,end_time,battery_start,battery_end,energy_added_kwh,electricity_price,data_source,snapshot) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(device_id,charging_id) DO NOTHING")
@@ -138,6 +167,16 @@ async function charging(request,url,db,device){
     db.prepare("SELECT snapshot FROM charging_sessions WHERE device_id=? AND charging_id=?").bind(device,r.id)
   ]);
   if(stored.results[0]?.snapshot!==snapshot)return json({error:"Charging session conflict"},409);
+  if(receipt){
+    const encoded=JSON.stringify(receipt);
+    const [,result]=await db.batch([
+      db.prepare("INSERT INTO charging_receipts(device_id,charging_id,revision,paid_cents,receipt) VALUES(?,?,?,?,?) ON CONFLICT(device_id,charging_id) DO UPDATE SET revision=excluded.revision,paid_cents=excluded.paid_cents,receipt=excluded.receipt WHERE excluded.revision>charging_receipts.revision")
+        .bind(device,r.id,receipt.revision,receipt.paid_cents,encoded),
+      db.prepare("SELECT receipt FROM charging_receipts WHERE device_id=? AND charging_id=?").bind(device,r.id)
+    ]);
+    if(result.results[0]?.receipt!==encoded)return json({error:"Charging receipt revision conflict"},409);
+    return new Response(null,{status:204,headers:{...baseHeaders,"X-NAT-Receipt-Revision":String(receipt.revision)}});
+  }
   return new Response(null,{status:204,headers:baseHeaders});
 }
 async function route(request,env) {

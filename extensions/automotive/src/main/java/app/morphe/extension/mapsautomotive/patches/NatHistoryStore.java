@@ -72,7 +72,16 @@ final class NatHistoryStore extends SQLiteOpenHelper {
         values.put("end_ms",row.getLong("end_ms"));
         values.put("snapshot",row.toString());
         values.put("synced",synced?1:0);
-        return getWritableDatabase().insertWithOnConflict("manual_charging",null,values,SQLiteDatabase.CONFLICT_IGNORE)>=0;
+        boolean inserted=getWritableDatabase().insertWithOnConflict("manual_charging",null,values,SQLiteDatabase.CONFLICT_IGNORE)>=0;
+        JSONObject receipt=row.optJSONObject("receipt");
+        if(inserted){receiptRateAt=0;return true;}
+        if(!synced||receipt==null)return false;
+        JSONObject existing=chargingById(row.getString("id"));
+        if(existing==null)return false;
+        JSONObject current=existing.optJSONObject("receipt");
+        if(current!=null&&current.optLong("revision")>=receipt.optLong("revision"))return false;
+        existing.put("receipt",receipt);
+        return updateReceipt(existing,true);
     }
 
     org.json.JSONArray charging(boolean pending) throws org.json.JSONException {
@@ -84,9 +93,77 @@ final class NatHistoryStore extends SQLiteOpenHelper {
         return result;
     }
 
-    void acknowledgeCharging(String id) {
+    synchronized boolean saveReceipt(String id,JSONObject receipt) throws org.json.JSONException {
+        JSONObject session=chargingById(id);
+        if(session==null)return false;
+        JSONObject previous=session.optJSONObject("receipt");
+        long revision=previous==null?0:previous.optLong("revision");
+        receipt.put("revision",Math.max(System.currentTimeMillis(),revision+1));
+        return updateReceipt(session.put("receipt",receipt),false);
+    }
+
+    private JSONObject chargingById(String id) throws org.json.JSONException {
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT snapshot FROM manual_charging WHERE id=?",new String[]{id})){
+            return c.moveToFirst()?new JSONObject(c.getString(0)):null;
+        }
+    }
+
+    private boolean updateReceipt(JSONObject row,boolean synced) throws org.json.JSONException {
+        ContentValues values=new ContentValues();
+        values.put("snapshot",row.toString());
+        values.put("synced",synced?1:0);
+        boolean updated=getWritableDatabase().update("manual_charging",values,"id=?",new String[]{row.getString("id")})==1;
+        receiptRateAt=0;
+        return updated;
+    }
+
+    void acknowledgeCharging(JSONObject row) throws org.json.JSONException {
         ContentValues values=new ContentValues();values.put("synced",1);
-        getWritableDatabase().update("manual_charging",values,"id=?",new String[]{id});
+        getWritableDatabase().update("manual_charging",values,"id=? AND snapshot=?",
+                new String[]{row.getString("id"),row.toString()});
+    }
+
+    private long receiptRateAt;
+    private double cachedReceiptRate=Double.NaN;
+
+    synchronized double receiptRate() {
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(receiptRateAt==0||now-receiptRateAt>=30000){
+            cachedReceiptRate=chargingTotals(0).weighted();
+            receiptRateAt=now;
+        }
+        return cachedReceiptRate;
+    }
+
+    static final class ChargingTotals {
+        long cents, matchedCents;
+        int receipts;
+        double billed, matched, bms, estimated;
+        final java.util.Map<String,Long> stations=new java.util.TreeMap<>();
+        double weighted(){return matched>0?matchedCents/100.0/matched:Double.NaN;}
+    }
+
+    ChargingTotals chargingTotals(long since) {
+        ChargingTotals result=new ChargingTotals();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT snapshot FROM manual_charging WHERE end_ms>=?",
+                new String[]{Long.toString(since)})){
+            while(c.moveToNext()){
+                JSONObject row=new JSONObject(c.getString(0));
+                double bms=row.optDouble("energy_kwh",0),rate=row.optDouble("rate",0);
+                result.bms+=bms;result.estimated+=bms*rate;
+                JSONObject receipt=row.optJSONObject("receipt");
+                if(receipt==null||!receipt.has("paid_cents"))continue;
+                long paid=receipt.getLong("paid_cents");
+                result.receipts++;result.cents+=paid;
+                String station=receipt.optString("station");
+                result.stations.merge(station.isEmpty()?"ไม่ระบุสถานี":station,paid,Long::sum);
+                double billed=receipt.optDouble("billed");
+                if(Double.isFinite(billed)&&billed>0){
+                    result.billed+=billed;result.matched+=billed;result.matchedCents+=paid;
+                }
+            }
+        }catch(org.json.JSONException malformed){throw new IllegalStateException("Invalid charging history",malformed);}
+        return result;
     }
 
     @Override public void onUpgrade(SQLiteDatabase db,int from,int to) {

@@ -65,6 +65,25 @@ final class NatV36Daily {
  }
 
  static synchronized void cancelCharge(Context c){pref(c).edit().remove("charge_start").remove("charge_kwh").remove("charge_rate").remove("charge_moved").remove("charge_soc").commit();}
+ static String receiptSummary(Context c){
+  java.time.LocalDate today=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Bangkok"));
+  java.time.ZoneId zone=java.time.ZoneId.of("Asia/Bangkok");
+  java.time.LocalDate[] starts={today,today.with(java.time.DayOfWeek.MONDAY),today.withDayOfMonth(1)};
+  String[] names={"วันนี้","สัปดาห์นี้","เดือนนี้"};
+  StringBuilder text=new StringBuilder("ค่าใช้จ่ายชาร์จจริง");
+  for(int i=0;i<starts.length;i++){
+   NatHistoryStore.ChargingTotals totals=NatHistoryStore.get(c).chargingTotals(starts[i].atStartOfDay(zone).toInstant().toEpochMilli());
+   text.append(String.format(Locale.US,"\n%s · %s · ตามใบเสร็จ %.2f kWh · BMS %.2f kWh · ชาร์จประมาณ ฿%.2f",
+       names[i],totals.receipts==0?"ยังไม่มีใบเสร็จ":String.format(Locale.US,"฿%.2f",totals.cents/100.0),
+       totals.billed,totals.bms,totals.estimated));
+   if(i==2){
+    if(Double.isFinite(totals.weighted()))text.append(String.format(Locale.US,"\nเฉลี่ยถ่วงน้ำหนัก ฿%.2f/kWh",totals.weighted()));
+    for(java.util.Map.Entry<String,Long> station:totals.stations.entrySet())
+     text.append(String.format(Locale.US,"\n%s · ฿%.2f",station.getKey(),station.getValue()/100.0));
+   }
+  }
+  return text.toString();
+ }
  static String history(Context c){
   StringBuilder history=new StringBuilder();
   try{
@@ -72,7 +91,16 @@ final class NatV36Daily {
    for(int i=0;i<rows.length();i++){
     org.json.JSONObject r=rows.getJSONObject(i);
     long end=r.getLong("end_ms");
-    history.append(chargingLine(end,r.getDouble("energy_kwh"),r.getDouble("rate"),end-r.getLong("start_ms"))).append('\n');
+    history.append(chargingLine(end,r.getDouble("energy_kwh"),r.getDouble("rate"),end-r.getLong("start_ms")));
+    org.json.JSONObject receipt=r.optJSONObject("receipt");
+    if(receipt!=null) {
+     double billed=receipt.optDouble("billed");
+     double paid=receipt.getLong("paid_cents")/100.0;
+     history.append(String.format(Locale.US," · จ่ายจริง ฿%.2f",paid));
+     if(!receipt.optString("station").isEmpty())history.append(" · ").append(receipt.optString("station"));
+     if(billed>0)history.append(String.format(Locale.US," · %.3f kWh · ฿%.2f/kWh",billed,paid/billed));
+    }
+    history.append('\n');
    }
   }catch(Exception unavailable){history.append("อ่านประวัติ SQLite ไม่ได้\n");}
   String legacy=pref(c).getString("history","");

@@ -143,3 +143,22 @@ test("live SDK range and confirmed Arrival Battery are nullable and bounded",asy
   assert.equal((await req("/v1/live",tokens.onesync,"PUT",{...row,learned_consumption:0})).status,422);
   assert.equal((await req("/v1/live",tokens.onesync,"PUT",{...row,range_confidence:"insufficient_data"})).status,422);
 });
+
+test("charging receipts preserve base data, zero paid, revision and device isolation",async()=>{
+  const {req,tokens,sql}=setup();
+  const row={id:"08154415-c1c6-4fd9-af6b-ad19cac92f19",start_ms:1764500000000,end_ms:1764503600000,start_soc:20,end_soc:60,energy_kwh:30,rate:7};
+  const receipt={mode:"per_kwh",paid_cents:26625,revision:1,station:"Station A",provider:"Provider A",type:"DC",notes:"",billed:"35.5",price:"7.50",fees:"",discount:""};
+  assert.equal((await req("/v1/charging",tokens.onesync,"PUT",{...row,receipt:{...receipt,paid_cents:26624}})).status,422);
+  for(let attempt=0;attempt<2;attempt++){
+    const res=await req("/v1/charging",tokens.onesync,"PUT",{...row,receipt});
+    assert.equal(res.status,204);
+    assert.equal(res.headers.get("X-NAT-Receipt-Revision"),"1");
+  }
+  const free={mode:"free",paid_cents:0,revision:2,station:"Station A",provider:"",type:"AC",notes:"",billed:"35.5"};
+  assert.equal((await req("/v1/charging",tokens.onesync,"PUT",{...row,receipt:free})).status,204);
+  assert.equal((await req("/v1/charging",tokens.onesync,"PUT",{...row,receipt})).status,409);
+  assert.deepEqual((await (await req("/v1/charging",tokens.onesync)).json()).sessions,[{...row,receipt:free}]);
+  assert.deepEqual((await (await req("/v1/charging",tokens.twosync)).json()).sessions,[]);
+  assert.equal(sql.prepare("SELECT count(*) AS n FROM charging_sessions").get().n,1);
+  assert.equal(sql.prepare("SELECT total_cost_thb FROM charging_sessions").get().total_cost_thb,null);
+});

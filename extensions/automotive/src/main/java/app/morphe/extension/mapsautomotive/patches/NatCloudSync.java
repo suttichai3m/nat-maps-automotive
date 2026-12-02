@@ -151,6 +151,9 @@ final class NatCloudSync {
                 con.setRequestMethod("PUT");con.setDoOutput(true);con.setRequestProperty("Content-Type","application/json");
                 try(OutputStream out=con.getOutputStream()){out.write(record.toString().getBytes(StandardCharsets.UTF_8));}
                 if(con.getResponseCode()!=204)throw new java.io.IOException("Charging sync HTTP "+con.getResponseCode());
+                JSONObject receipt=record.optJSONObject("receipt");
+                if(receipt!=null&&!Long.toString(receipt.getLong("revision")).equals(con.getHeaderField("X-NAT-Receipt-Revision")))
+                    throw new java.io.IOException("Charging receipt not acknowledged");
                 return null;
             }
             if(con.getResponseCode()!=200)throw new java.io.IOException("Charging backup HTTP "+con.getResponseCode());
@@ -441,7 +444,7 @@ final class NatCloudSync {
                 for(int i=0;i<charges.length();i++){
                     JSONObject row=charges.getJSONObject(i);
                     chargeRequest(token,null,row);
-                    db.acknowledgeCharging(row.getString("id"));
+                    db.acknowledgeCharging(row);
                 }
                 status="ตรวจคิวแล้ว";success=true;
             }catch(Exception e){status="รอซิงก์ • "+e.getClass().getSimpleName();}
