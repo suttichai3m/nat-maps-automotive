@@ -22,7 +22,10 @@ final class NatChargingRescue {
     private static final long REFRESH_MS = 90_000;
     private static final long MAX_AGE_MS = 180_000;
 
-    final ScrollView view;
+    final View view;
+    private final ScrollView details;
+    private final Button inline;
+    private AlertDialog sheet;
     private final Activity activity;
     private final LinearLayout cards;
     private final TextView warning;
@@ -38,20 +41,75 @@ final class NatChargingRescue {
     private String error, rendered = "";
     private long refreshedAt = -1, warningAt = -1;
 
-    NatChargingRescue(Activity activity, int foreground, int muted) {
+    NatChargingRescue(Activity activity, int foreground, int muted, boolean dark, boolean inNavigation) {
         this.activity = activity;
         this.foreground = foreground;
         this.muted = muted;
-        view = new ScrollView(activity);
-        view.setVisibility(View.GONE);
+        details = new ScrollView(activity);
         LinearLayout body = column();
-        body.setPadding(dp(7), dp(8), dp(7), dp(8));
-        view.addView(body);
+        body.setPadding(dp(12), dp(8), dp(12), dp(8));
+        details.addView(body);
         warning = label(17, foreground);
         warning.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         body.addView(warning);
         cards = column();
         body.addView(cards);
+        if (inNavigation) {
+            inline = new Button(activity);
+            inline.setAllCaps(false);
+            inline.setTextSize(13);
+            inline.setMaxLines(2);
+            inline.setPadding(dp(8), 0, dp(8), 0);
+            inline.setTextColor(dark ? 0xffff6868 : 0xffa51d24);
+            inline.setFontFeatureSettings("tnum");
+            NatSplitScreen.Icon charging = new NatSplitScreen.Icon(0, inline.getCurrentTextColor());
+            charging.setBounds(0, 0, dp(19), dp(19));
+            inline.setCompoundDrawablesRelative(charging, null, null, null);
+            inline.setCompoundDrawablePadding(dp(5));
+            android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
+            background.setColor(dark ? 0xff371b24 : 0xffffeeef);
+            background.setCornerRadius(dp(12));
+            inline.setBackground(background);
+            inline.setOnClickListener(v -> showDetails());
+            view = inline;
+        } else {
+            inline = null;
+            view = details;
+        }
+        view.setVisibility(View.GONE);
+    }
+
+    private void showDetails() {
+        if (!unsafe() || view.getVisibility()!=View.VISIBLE || sheet != null || !activity.hasWindowFocus() || NatHistoryScreen.moving()
+                || !NatSplitScreen.parkedForZoom()) {
+            android.widget.Toast.makeText(activity, "จอดรถเข้าเกียร์ P ก่อนเปิดรายการสถานี", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        sheet = new AlertDialog.Builder(activity).setTitle("สถานีชาร์จใกล้เส้นทาง")
+                .setView(details).setPositiveButton("กลับไปยังแผนที่", null).create();
+        sheet.setOnDismissListener(dialog -> {
+            if (details.getParent() instanceof android.view.ViewGroup)
+                ((android.view.ViewGroup) details.getParent()).removeView(details);
+            sheet = null;
+        });
+        sheet.show();
+        details.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (sheet == null || !sheet.isShowing()) return;
+                NatV33Telemetry.request();
+                if (NatHistoryScreen.moving() || !NatSplitScreen.parkedForZoom()
+                        || !view.isAttachedToWindow() || NatNativeGuidance.rerouting()) closeDetails();
+                else details.postDelayed(this, 500);
+            }
+        },500);
+    }
+
+    boolean showingDetails() {
+        return sheet != null && sheet.isShowing();
+    }
+
+    void closeDetails() {
+        if (sheet != null) sheet.dismiss();
     }
 
     boolean unsafe() {
@@ -78,9 +136,10 @@ final class NatChargingRescue {
                 && mode == NatChargingRescueRules.Mode.EMERGENCY_CHARGING_CANDIDATES && sameRoute) next = mode;
         if (next != mode) actionGeneration++;
         mode = next;
-        int visibility = unsafe() ? View.VISIBLE : View.GONE;
+        int visibility = unsafe() && (inline == null || arrival != null || lastUnsafe != null) ? View.VISIBLE : View.GONE;
         if (view.getVisibility() != visibility) view.setVisibility(visibility);
         if (!unsafe()) {
+            closeDetails();
             lastUnsafe = null;
             if (!rendered.isEmpty()) {
                 rendered = "";
@@ -94,10 +153,13 @@ final class NatChargingRescue {
             refreshedAt = -1;
             set(warning, "กำลังประเมินเส้นทางใหม่" +
                     (lastUnsafe == null ? "" : "\nคำเตือนล่าสุด: " + lastUnsafe + "%"));
+            if(inline!=null)set(inline,"กำลังประเมินเส้นทางใหม่  ›");
             status("รอข้อมูลแบตเตอรี่ของเส้นทางปัจจุบัน");
             return;
         }
         lastUnsafe = arrival;
+        if(inline!=null)set(inline, (arrival<=0?"แบตไม่พอถึงปลายทาง":"ต่ำกว่าแบตสำรอง")
+                +"  "+arrival+"%\nดูสถานีชาร์จ  ›");
         warningAt = SystemClock.elapsedRealtime();
         set(warning, "แบตเตอรี่ไม่เพียงพอถึงปลายทาง\n" + arrival + "%  ·  สำรอง " + Math.round(reserve) + "%");
         long now = warningAt;
@@ -209,7 +271,8 @@ final class NatChargingRescue {
     }
 
     private void choose(NatNearbyStations.Station station, boolean preferStop) {
-        if (!canAct() || !activity.hasWindowFocus()) return;
+        if (!canAct() || (sheet == null && !activity.hasWindowFocus())) return;
+        closeDetails();
         String coord = station.lat + "," + station.lon;
         String destination = "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + coord;
         long generation = actionGeneration;

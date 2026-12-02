@@ -15,8 +15,13 @@ import android.widget.TextView;
 final class NatBatteryCardView extends FrameLayout {
     final TextView value;
     private final Artwork artwork;
+    private Integer percent;
 
     NatBatteryCardView(Context context) {
+        this(context, 42);
+    }
+
+    NatBatteryCardView(Context context, int maximumTextSize) {
         super(context);
         artwork = new Artwork(context);
         addView(artwork, new LayoutParams(-1, -1));
@@ -26,7 +31,7 @@ final class NatBatteryCardView extends FrameLayout {
         value.setFontFeatureSettings("tnum");
         value.setIncludeFontPadding(false);
         value.setSingleLine(true);
-        value.setAutoSizeTextTypeUniformWithConfiguration(16, 42, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        value.setAutoSizeTextTypeUniformWithConfiguration(16, maximumTextSize, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         addView(value, new LayoutParams(-1, -1));
         reading(null, 0xff94a4b3);
     }
@@ -40,6 +45,7 @@ final class NatBatteryCardView extends FrameLayout {
     }
 
     void reading(Integer percent, int color) {
+        this.percent = percent;
         String display = percent == null ? "N/A" : percent + "%";
         if (!display.contentEquals(value.getText())) value.setText(display);
         if (value.getCurrentTextColor() != color) value.setTextColor(color);
@@ -49,6 +55,10 @@ final class NatBatteryCardView extends FrameLayout {
             artwork.color = color;
             artwork.invalidate();
         }
+    }
+
+    void mirror(NatBatteryCardView source) {
+        reading(source.percent, source.artwork.color);
     }
 
     String diagnostics() {

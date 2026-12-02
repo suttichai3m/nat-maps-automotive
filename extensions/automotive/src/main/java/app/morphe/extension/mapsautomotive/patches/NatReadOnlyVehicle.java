@@ -22,6 +22,8 @@ final class NatReadOnlyVehicle {
   GearReading(long at,String position){this.at=at;this.position=position;}
  }
  private static volatile GearReading gearReading;
+ private static final java.util.concurrent.atomic.AtomicBoolean gearRetry=new java.util.concurrent.atomic.AtomicBoolean();
+ static void retryGearRead(){if("—".equals(freshGear()))gearRetry.set(true);}
  static String freshGear(){
   GearReading reading=gearReading;
   return BydBatteryPatch.isActive()&&reading!=null&&NatSplitMath.fresh(SystemClock.elapsedRealtime(),reading.at,1800)?reading.position:"—";
@@ -30,7 +32,11 @@ final class NatReadOnlyVehicle {
   long now=SystemClock.elapsedRealtime();
   GearReading previous=gearReading;
   if(previous!=null&&NatSplitMath.fresh(now,previous.at,900))return;
-  if(gearbox==null&&now-gearTry>=30000){gearTry=now;try{gc=Class.forName("android.hardware.bydauto.gearbox.BYDAutoGearboxDevice");gear=gc.getMethod("getGearboxAutoModeType");gearbox=gc.getMethod("getInstance",Context.class).invoke(null,c.getApplicationContext());}catch(Throwable e){gearbox=null;}}
+  // A parked settings request can retry a transient SDK bind on the existing telemetry worker.
+  boolean retry=gearRetry.getAndSet(false)&&now-gearTry>=2000
+      &&(previous==null||"—".equals(previous.position));
+  if(retry)gearbox=null;
+  if(gearbox==null&&(retry||now-gearTry>=30000)){gearTry=now;try{gc=Class.forName("android.hardware.bydauto.gearbox.BYDAutoGearboxDevice");gear=gc.getMethod("getGearboxAutoModeType");gearbox=gc.getMethod("getInstance",Context.class).invoke(null,c.getApplicationContext());}catch(Throwable e){gearbox=null;}}
   String position=gearbox==null?"—":match(gc,get(gear,gearbox),"GEARBOX_AUTO_MODE_",
       new String[]{"P","R","N","D","S","M"},new String[]{"P","R","N","D","S","M"});
   gearReading=new GearReading(now,position);

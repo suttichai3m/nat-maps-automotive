@@ -10,6 +10,7 @@ import java.util.Locale;
 
 final class NatTariffDialog {
     static void show(Activity activity, Runnable saved) {
+        NatReadOnlyVehicle.retryGearRead();
         NatV33Telemetry.request();
         awaitParked(activity,saved,8);
     }
@@ -43,28 +44,30 @@ final class NatTariffDialog {
         receiptRate.setOnCheckedChangeListener((button,selected)->source.setText(sourceLabel(activity,selected)));
         boolean[] replace = {true};
         for (String[] keys : new String[][]{
-                {"4.00", "5.00", "6.00"}, {"7.00", "8.00", "9.00"},
+                {"6.50", "7.00", "7.50"},
                 {"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {".", "0", "ลบ"},
-                {"ล้าง", "กำหนดเอง", "คืนค่าเริ่มต้น"}}) {
+                {"ล้าง", "คืนค่าเริ่มต้น"}}) {
             LinearLayout row = new LinearLayout(activity);
             body.addView(row);
             for (String key : keys) {
                 Button button = new Button(activity);
                 button.setText(key);
+                button.setTextSize(19);
+                button.setMinHeight(Math.round(52 * activity.getResources().getDisplayMetrics().density));
                 row.addView(button, new LinearLayout.LayoutParams(0, -2, 1));
                 button.setOnClickListener(view -> {
                     String value = entry.getText().toString();
                     entry.setError(null);
-                    if (key.equals("ล้าง") || key.equals("กำหนดเอง")) entry.setText("");
+                    if (key.equals("ล้าง")) entry.setText("");
                     else if (key.equals("คืนค่าเริ่มต้น")) entry.setText("7.00");
-                    else if (key.length() == 4 && key.endsWith(".00")) entry.setText(key);
+                    else if (key.length() == 4 && key.charAt(1) == '.') entry.setText(key);
                     else if (key.equals("ลบ")) entry.setText(value.isEmpty() ? "" : value.substring(0, value.length() - 1));
                     else {
                         if (replace[0]) value = "";
                         String candidate = value + key;
                         if (candidate.matches("[0-9]{0,3}(\\.[0-9]{0,2})?")) entry.setText(candidate);
                     }
-                    replace[0] = key.equals("คืนค่าเริ่มต้น") || (key.length() == 4 && key.endsWith(".00"));
+                    replace[0] = key.equals("คืนค่าเริ่มต้น") || (key.length() == 4 && key.charAt(1) == '.');
                 });
             }
         }
@@ -74,8 +77,9 @@ final class NatTariffDialog {
                 .setView(scroll).setNegativeButton("ยกเลิก", null).setPositiveButton("บันทึก", null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             if (!parked(activity)) {
+                NatReadOnlyVehicle.retryGearRead();
                 Toast.makeText(activity, blockedReason(), Toast.LENGTH_LONG).show();
-                dialog.dismiss();
+                NatV33Telemetry.request();
                 return;
             }
             double rate=NatDailyMath.tariffInput(entry.getText().toString());
@@ -96,7 +100,15 @@ final class NatTariffDialog {
             @Override public void run() {
                 if (!dialog.isShowing() || activity.isDestroyed()) return;
                 NatV33Telemetry.request();
-                entry.postDelayed(this, 750);
+                NatV33Telemetry.Fast speed=NatV33Telemetry.fast();
+                String gear=NatReadOnlyVehicle.freshGear();
+                if(NatHistoryScreen.moving() || (speed!=null && Double.isFinite(speed.speed) && speed.speed>0)
+                        || (!"—".equals(gear) && !"P".equals(gear))) {
+                    dialog.dismiss();
+                    return;
+                }
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(parked(activity));
+                entry.postDelayed(this, 500);
             }
         });
     }
