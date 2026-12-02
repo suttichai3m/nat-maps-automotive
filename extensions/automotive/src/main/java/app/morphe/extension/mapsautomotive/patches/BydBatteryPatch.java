@@ -743,6 +743,8 @@ public final class BydBatteryPatch {
             try { NatPrediction.observe(record,tracker.activeSession()); } catch (RuntimeException ignored) { /* optional energy summary */ }
             BydDriveLog.sample(record);
             try { NatTripTimeline.sample(context, record); } catch (RuntimeException ignored) { /* optional recorder */ }
+            // NAT: parking spots and waiting time (off unless Documents/nat-config.json turns it on).
+            NatParkLog.onSample(context, sample.wall, sample.soc, sample.mileage);
         } catch (Throwable error) {
             if (recordFailures++ % 30 == 0) ReportLog.w(TAG, "drive records failed: " + BydEnergyReader.describe(error));
         }
