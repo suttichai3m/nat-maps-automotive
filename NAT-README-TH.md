@@ -12,3 +12,30 @@ Patch ปิดโดยค่าเริ่มต้น ต้องเลื�
 
 ## V2 experimental
 เพิ่ม ReplacementSpan สำหรับกรอบตัวเลข 1.65 เท่าและแถบระดับ 0–100% สีแดงต่ำกว่า 20% สีส้มต่ำกว่า 35% นอกนั้นสีเขียว รองรับสีตาม Android UI mode. ใช้กับ TextView ที่ตรงกับข้อความ arrival เท่านั้น; อาจไม่ทำงานกับ renderer อื่นหรือพื้นที่จำกัด. ยังไม่ได้ compile หรือทดสอบ Android. ผลการลอง Gradle อยู่ใน NAT-BUILD-LOG.txt. ไม่มี APK หรือ MPP ใหม่ใน ZIP นี้.
+
+## V3: NAT Park Log (ฝั่งรถ) + NAT Drive (ฝั่งมือถือ)
+แนวคิดคล้าย "Parking spot memory" ของ My Bar แต่ทำเพื่อคนขับ Grab: บันทึกว่าจอดรอที่ไหน รอนานเท่าไรถึงได้งาน
+
+### ฝั่งรถ: NatParkLog.java
+- เรียกจาก BydBatteryPatch ทุกครั้งที่อ่านแบต (ทุก 10 วินาที) อ่านเกียร์ด้วย BydGear
+- เข้าเกียร์ P: บันทึก `park` (เวลา, ตำแหน่ง GPS ล่าสุด, แบต %, ไมล์)
+- ออกจาก P ไป D/M/S: บันทึก `depart` พร้อมเวลารอ (นาที)
+- เขียนต่อท้ายไฟล์ `Android/data/app.morphe.android.apps.maps.automotive/files/Documents/nat-park-log.jsonl`
+- ถ้าตั้ง Telegram bot ไว้ ส่งข้อความภาษาไทยพร้อมลิงก์ Maps และบรรทัด `#NATPARK|v1|...` ให้แอปมือถือนำเข้า
+- **ปิดไว้เป็นค่าเริ่มต้น** เปิดโดยวางไฟล์ `nat-config.json` (สร้างได้จากหน้า ตั้งค่า ของ NAT Drive):
+  ```
+  adb push nat-config.json /sdcard/Android/data/app.morphe.android.apps.maps.automotive/files/Documents/nat-config.json
+  ```
+  ```json
+  {"parkLog": true, "sendDepart": true, "telegramToken": "<bot token>", "telegramChatId": "<chat id>"}
+  ```
+- สถานะ: compile ผ่านกับ stub ของ Android API แล้ว ยังไม่ได้ build เป็น .mpp และยังไม่ได้ทดสอบบน Seal จริง
+
+### ฝั่งมือถือ: nat-drive/
+เว็บแอป (PWA) ติดตั้งลงหน้าจอมือถือได้เมื่อเปิดผ่าน https (เช่น GitHub Pages)
+- **รับงาน?** ใส่ระยะไปรับ/ไปส่ง/กลับ ได้แบตที่เหลือ ต้นทุนไฟ กำไรสุทธิ และบาท/กม.
+- **กะงาน** จับเวลารองาน + ตำแหน่ง, บันทึกงานที่ส่งเสร็จ
+- **จุดรอ** จัดอันดับจุดที่ได้งานเร็วที่สุดตามช่วงเวลา + พยากรณ์ฝน 6 ชม. (Open-Meteo)
+- **รายได้** สรุปวัน/7 วัน/30 วัน หักค่าไฟแล้ว
+- **ตั้งค่า** ค่ารถ, นำเข้าจุดจอดจากรถ (วางข้อความ Telegram หรือไฟล์ .jsonl), สร้าง nat-config.json
+- ข้อมูลเก็บในเครื่องมือถือ (localStorage) เท่านั้น

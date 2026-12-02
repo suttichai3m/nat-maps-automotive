@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1a0f1f">
+<link rel="manifest" href="manifest.json">
+<title>NAT Drive</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600&family=Inter+Tight:wght@300;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a driver's night console — calm, fast to read at a red light.
+   IDEA: the car's own battery gauge, extended over the whole job: now → pickup → drop-off → back.
+   PICTURE: one big arrival percent over a segmented battery bar.
+   COLOUR/TYPE: plum-black night ground, white figures, rose for risk, dusk for secondary; Inter Tight figures, Plex Sans Thai text.
+   LAYOUT: one column, tabs at the bottom like a car app; tool opens mid-use. */
+:root{color-scheme:dark;--bg:#1a0f1f;--panel:#251829;--line:#3a2a3f;--ink:#fff;--mute:#b9a9c6;--rose:#ff8fa3;--dusk:#8f7aa8;--ok:#cfe9ff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans Thai","Inter Tight",system-ui,sans-serif;overflow-x:clip;padding-bottom:84px}
+.num{font-family:"Inter Tight",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{padding:18px max(5vw,16px) 6px;display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+header h1{font:600 20px/1.1 "Inter Tight",sans-serif;margin:0}
+header span{color:var(--mute);font-size:14px}
+main{max-width:720px;margin:0 auto;padding:0 max(4vw,14px)}
+section{display:none}section.on{display:block}
+h2{font-size:22px;line-height:1.15;margin:18px 0 10px;text-wrap:balance}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:block;font-size:14px;color:var(--mute)}
+input,textarea,select{width:100%;font:16px "Inter Tight","IBM Plex Sans Thai",sans-serif;color:var(--ink);background:#130a17;border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:4px;min-height:44px}
+textarea{min-height:110px}
+input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+button{font:600 16px "IBM Plex Sans Thai",sans-serif;min-height:48px;border-radius:12px;border:1px solid var(--line);background:#2f2135;color:var(--ink);padding:10px 14px;cursor:pointer}
+button.main{background:var(--rose);color:#1a0f1f;border:0}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1 1 140px}
+.big{font:300 clamp(64px,22vw,120px)/1 "Inter Tight",sans-serif;letter-spacing:-.03em}
+.verdict{font-size:18px;font-weight:600;margin:6px 0 12px}
+.bar{display:flex;height:34px;border-radius:8px;overflow:hidden;background:#130a17;border:1px solid var(--line)}
+.bar i{display:block;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;color:var(--mute);margin-top:8px}
+.legend b{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.kv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
+.kv div{background:#130a17;border-radius:10px;padding:10px}
+.kv small{display:block;color:var(--mute);font-size:13px}.kv strong{font:600 20px "Inter Tight",sans-serif;white-space:nowrap}
+.list{list-style:none;padding:0;margin:0}
+.list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.list li:last-child{border:0}.list small{color:var(--mute);font-size:13px;grid-column:1/-1}
+a{color:var(--ok)}
+.meter{height:8px;background:#130a17;border-radius:4px;overflow:hidden;margin-top:6px}.meter i{display:block;height:100%;background:var(--dusk)}
+.status{font-size:14px;color:var(--mute);min-height:1.5em}
+.timer{font:300 48px/1 "Inter Tight",sans-serif}
+nav{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:#120a15;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{border:0;border-radius:0;background:none;color:var(--mute);font-size:13px;min-height:62px;padding:6px 2px}
+nav button[aria-current=true]{color:var(--ink);box-shadow:inset 0 3px 0 var(--rose)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#130a17;border-radius:10px;padding:10px;font-size:13px}
+.note{font-size:13px;color:var(--mute)}
+@media(prefers-reduced-motion:no-preference){.bar i{transition:width .35s ease}}
+</style>
+</head>
+<body>
+<header><h1>NAT Drive</h1><span id="clock" class="num"></span></header>
+<main>
+
+<section id="job" class="on">
+  <h2>รับงานนี้แล้วแบตพอไหม</h2>
+  <div class="card">
+    <div class="big num" id="arrPct">–</div>
+    <div class="verdict" id="verdict">ใส่ระยะงานด้านล่าง</div>
+    <div class="bar" id="jbar" aria-label="แบตตลอดงาน"></div>
+    <div class="legend"><span><b style="background:var(--ink)"></b>เหลือหลังจบงาน</span><span><b style="background:var(--dusk)"></b>ไปรับ</span><span><b style="background:var(--rose)"></b>ไปส่ง</span><span><b style="background:#5b4763"></b>กลับ/ไปชาร์จ</span></div>
+    <div class="kv">
+      <div><small>ต้นทุนไฟ</small><strong class="num" id="kCost">–</strong></div>
+      <div><small>กำไรสุทธิ</small><strong class="num" id="kNet">–</strong></div>
+      <div><small>บาท/กม.</small><strong class="num" id="kPerKm">–</strong></div>
+    </div>
+  </div>
+  <div class="card grid">
+    <label>แบตตอนนี้ %<input id="jSoc" type="number" inputmode="decimal" value="68"></label>
+    <label>ค่าโดยสาร ฿<input id="jFare" type="number" inputmode="decimal" value="320"></label>
+    <label>ไปรับ กม.<input id="jPick" type="number" inputmode="decimal" value="3.5"></label>
+    <label>ไปส่ง กม.<input id="jTrip" type="number" inputmode="decimal" value="24"></label>
+    <label>กลับ/ไปชาร์จ กม.<input id="jBack" type="number" inputmode="decimal" value="10"></label>
+    <label>รถติดหนัก<select id="jTraffic"><option value="1">ปกติ</option><option value="1.1">ติดบ้าง (+10%)</option><option value="1.2">ติดมาก (+20%)</option></select></label>
+  </div>
+  <p class="note" id="jBasis"></p>
+</section>
+
+<section id="shift">
+  <h2>กะงานวันนี้</h2>
+  <div class="card">
+    <div class="status" id="sState">ยังไม่ได้เริ่มรอ</div>
+    <div class="timer num" id="sTimer">00:00</div>
+    <div class="row" style="margin-top:12px">
+      <button class="main" id="bWait">เริ่มรองาน ณ จุดนี้</button>
+      <button id="bGot">ได้งานแล้ว</button>
+    </div>
+    <div class="status" id="sLoc"></div>
+  </div>
+  <div class="card">
+    <h2 style="margin-top:0">บันทึกงานที่ส่งเสร็จ</h2>
+    <div class="grid">
+      <label>ค่าโดยสาร ฿<input id="dFare" type="number" inputmode="decimal"></label>
+      <label>ระยะรวม กม.<input id="dKm" type="number" inputmode="decimal"></label>
+      <label>รอนาน (นาที)<input id="dWait" type="number" inputmode="numeric"></label>
+      <label>ทิป ฿<input id="dTip" type="number" inputmode="decimal" value="0"></label>
+    </div>
+    <div class="row" style="margin-top:12px"><button class="main" id="bSave">บันทึกงาน</button><button id="bUndo">ยกเลิกงานล่าสุด</button></div>
+  </div>
+  <ul class="list card" id="jobList"></ul>
+</section>
+
+<section id="spots">
+  <h2 id="spotTitle">จุดรองานที่ได้งานเร็ว</h2>
+  <div class="card"><div class="row"><select id="spBand" aria-label="ช่วงเวลา"></select></div>
+    <div class="status" id="rain" style="margin-top:10px"></div></div>
+  <ul class="list card" id="spotList"></ul>
+  <p class="note">นับจากการรอที่บันทึกเองและจากจุดจอดที่รถส่งมา (เวลาเข้าเกียร์ P ถึงออกจาก P) · จุดที่อยู่ห่างกันไม่เกินราว 450 ม. นับเป็นจุดเดียวกัน</p>
+</section>
+
+<section id="money">
+  <h2 id="mTitle">สรุปรายได้</h2>
+  <div class="card"><div class="row"><select id="mRange"><option value="1">วันนี้</option><option value="7">7 วัน</option><option value="30">30 วัน</option></select></div>
+    <div class="kv" id="mKv"></div></div>
+  <div class="card"><h2 style="margin-top:0">รายได้รายวัน</h2><div id="mDays"></div></div>
+</section>
+
+<section id="setup">
+  <h2>ตั้งค่ารถและนำเข้าข้อมูล</h2>
+  <div class="card grid">
+    <label>วิ่งได้ กม. ต่อแบต 1%<input id="cKm" type="number" inputmode="decimal" step="0.1"></label>
+    <label>ความจุแบต kWh<input id="cKwh" type="number" inputmode="decimal" step="0.1"></label>
+    <label>ค่าไฟ ฿/kWh<input id="cRate" type="number" inputmode="decimal" step="0.1"></label>
+    <label>แบตขั้นต่ำที่ยอมให้เหลือ %<input id="cRes" type="number" inputmode="numeric"></label>
+  </div>
+  <p class="note">ค่าเริ่มต้นตั้งไว้ใกล้ BYD Seal (82.5 kWh) · ค่า กม./1% ที่แม่นที่สุดดูได้ในหน้า BYD battery ของ NAT Maps บนจอรถ</p>
+  <div class="card">
+    <h2 style="margin-top:0">นำเข้าจุดจอดจากรถ</h2>
+    <p class="note">วางข้อความจาก Telegram ที่มีบรรทัด #NATPARK หรือเลือกไฟล์ nat-park-log.jsonl</p>
+    <textarea id="iText" placeholder="#NATPARK|v1|depart|..."></textarea>
+    <div class="row" style="margin-top:10px"><button class="main" id="bImport">นำเข้า</button><label style="flex:1 1 140px">ไฟล์<input id="iFile" type="file" accept=".jsonl,.json,.txt"></label></div>
+    <div class="status" id="iStatus"></div>
+  </div>
+  <div class="card">
+    <h2 style="margin-top:0">สร้างไฟล์ตั้งค่าให้รถ</h2>
+    <div class="grid">
+      <label>Telegram bot token<input id="tToken" autocomplete="off" placeholder="123456:ABC..."></label>
+      <label>Telegram chat id<input id="tChat" inputmode="numeric" placeholder="123456789"></label>
+    </div>
+    <pre id="cfgOut"></pre>
+    <div class="row"><button id="bCopyCfg">คัดลอกไฟล์ตั้งค่า</button><button id="bCopyAdb">คัดลอกคำสั่ง adb</button></div>
+    <p class="note">ไม่บันทึก token ไว้ในแอปนี้ · บันทึกข้อความด้านบนเป็นไฟล์ชื่อ nat-config.json แล้วส่งเข้ารถด้วยคำสั่ง adb ที่คัดลอกไป</p>
+  </div>
+  <div class="card">
+    <h2 style="margin-top:0">สำรองข้อมูล</h2>
+    <div class="row"><button id="bExport">คัดลอกข้อมูลทั้งหมด</button><button id="bSample">ใส่ข้อมูลตัวอย่าง</button><button id="bClear">ล้างข้อมูล</button></div>
+    <div class="status" id="bStatus"></div>
+  </div>
+</section>
+</main>
+
+<nav id="nav">
+  <button data-t="job" aria-current="true">รับงาน?</button>
+  <button data-t="shift">กะงาน</button>
+  <button data-t="spots">จุดรอ</button>
+  <button data-t="money">รายได้</button>
+  <button data-t="setup">ตั้งค่า</button>
+</nav>
+
+<script>
+{
+const KEY = 'natdrive.v1';
+const PKG = 'app.morphe.android.apps.maps.automotive';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const baht = n => '฿' + Math.round(n).toLocaleString('th-TH');
+const num = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+const fresh = () => ({settings:{kmPer1:5.0, kwh:82.5, rate:6.5, reserve:15}, waits:[], jobs:[], shift:null});
+let db = fresh();
+try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.settings) db = Object.assign(fresh(), s); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} };
+
+/* ---------- tabs ---------- */
+const tabs = ['job','shift','spots','money','setup'];
+function show(t) {
+  if (!tabs.includes(t)) t = 'job';
+  tabs.forEach(x => $(x).classList.toggle('on', x === t));
+  document.querySelectorAll('#nav button').forEach(b => b.setAttribute('aria-current', b.dataset.t === t));
+  if (t === 'spots') renderSpots();
+  if (t === 'money') renderMoney();
+  if (t === 'shift') renderJobs();
+}
+$('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { show(b.dataset.t); try { history.replaceState(null, '', '#' + b.dataset.t); } catch (x) {} } });
+window.addEventListener('hashchange', () => show(location.hash.slice(1)));
+
+/* ---------- job check ---------- */
+function calcJob() {
+  const s = db.settings, soc = num($('jSoc').value), fare = num($('jFare').value), f = num($('jTraffic').value) || 1;
+  const kmPer1 = s.kmPer1 > 0 ? s.kmPer1 / f : 1;
+  const pick = num($('jPick').value) / kmPer1, trip = num($('jTrip').value) / kmPer1, back = num($('jBack').value) / kmPer1;
+  const afterDrop = soc - pick - trip, afterBack = afterDrop - back;
+  const km = num($('jPick').value) + num($('jTrip').value) + num($('jBack').value);
+  const kwh = (pick + trip + back) / 100 * s.kwh, cost = kwh * s.rate, net = fare - cost;
+  $('arrPct').textContent = Math.round(afterBack) + '%';
+  let v, c;
+  if (afterDrop < 5) { v = 'ไม่พอถึงปลายทาง ห้ามรับ'; c = 'var(--rose)'; }
+  else if (afterBack < s.reserve) { v = 'ส่งถึง แต่กลับมาจะต่ำกว่า ' + s.reserve + '% ต้องชาร์จใกล้ปลายทาง'; c = 'var(--rose)'; }
+  else { v = 'รับได้ เหลือแบตพอ'; c = 'var(--ok)'; }
+  $('verdict').textContent = v; $('verdict').style.color = c; $('arrPct').style.color = afterBack < s.reserve ? 'var(--rose)' : 'var(--ink)';
+  const w = x => Math.max(0, Math.min(100, x)) + '%';
+  const rest = Math.max(0, afterBack);
+  $('jbar').innerHTML = `<i style="width:${w(rest)};background:var(--ink)"></i><i style="width:${w(Math.min(back, Math.max(0, afterDrop)))};background:#5b4763"></i><i style="width:${w(Math.min(trip, Math.max(0, soc - pick)))};background:var(--rose)"></i><i style="width:${w(Math.min(pick, soc))};background:var(--dusk)"></i>`;
+  $('kCost').textContent = baht(cost); $('kNet').textContent = baht(net); $('kPerKm').textContent = km ? (net / km).toFixed(1) : '–';
+  $('jBasis').textContent = `คิดจาก ${s.kmPer1} กม./1%${f > 1 ? ' หักรถติด ' + Math.round((f - 1) * 100) + '%' : ''} · ใช้ไฟ ${kwh.toFixed(1)} kWh × ${s.rate} ฿/kWh · รวม ${km.toFixed(1)} กม.`;
+}
+['jSoc','jFare','jPick','jTrip','jBack','jTraffic'].forEach(id => $(id).addEventListener('input', calcJob));
+
+/* ---------- shift / waiting ---------- */
+function locate(cb) {
+  if (!navigator.geolocation) return cb(null);
+  navigator.geolocation.getCurrentPosition(p => cb({lat:p.coords.latitude, lng:p.coords.longitude}), () => cb(null), {enableHighAccuracy:true, timeout:8000, maximumAge:60000});
+}
+$('bWait').addEventListener('click', () => {
+  db.shift = {start: Date.now(), lat: null, lng: null}; save(); tick();
+  $('sLoc').textContent = 'กำลังหาตำแหน่ง…';
+  locate(p => {
+    if (db.shift && p) { db.shift.lat = p.lat; db.shift.lng = p.lng; save(); $('sLoc').textContent = 'บันทึกตำแหน่งแล้ว'; }
+    else $('sLoc').textContent = 'หาตำแหน่งไม่ได้ (เปิดแอปจากลิงก์ในเบราว์เซอร์มือถือเพื่อใช้ GPS) จะนับเวลารออย่างเดียว';
+  });
+});
+$('bGot').addEventListener('click', () => {
+  if (!db.shift) { $('sState').textContent = 'กด "เริ่มรองาน" ก่อน'; return; }
+  const end = Date.now(), m = Math.round((end - db.shift.start) / 60000);
+  db.waits.push({start: db.shift.start, end, lat: db.shift.lat, lng: db.shift.lng, src: 'phone'});
+  db.shift = null; save(); $('dWait').value = m; tick();
+  $('sState').textContent = `รอ ${m} นาที · ส่งเสร็จแล้วกรอกค่าโดยสารด้านล่าง`;
+});
+$('bSave').addEventListener('click', () => {
+  const fare = num($('dFare').value);
+  if (!fare) { $('dFare').focus(); return; }
+  db.jobs.push({ts: Date.now(), fare, tip: num($('dTip').value), km: num($('dKm').value), waitMin: num($('dWait').value)});
+  save(); ['dFare','dKm','dWait'].forEach(id => $(id).value = ''); $('dTip').value = 0; renderJobs();
+});
+$('bUndo').addEventListener('click', () => { db.jobs.pop(); save(); renderJobs(); });
+function tick() {
+  const now = new Date();
+  $('clock').textContent = now.toLocaleTimeString('th-TH', {hour:'2-digit', minute:'2-digit'});
+  if (db.shift) {
+    const sec = Math.floor((Date.now() - db.shift.start) / 1000);
+    $('sTimer').textContent = String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+    $('sState').textContent = 'กำลังรองานตั้งแต่ ' + new Date(db.shift.start).toLocaleTimeString('th-TH', {hour:'2-digit', minute:'2-digit'});
+  } else $('sTimer').textContent = '00:00';
+}
+setInterval(tick, 1000);
+function costOf(j) { const s = db.settings; return j.km / (s.kmPer1 || 1) / 100 * s.kwh * s.rate; }
+function renderJobs() {
+  const day = new Date().toDateString(), list = db.jobs.filter(j => new Date(j.ts).toDateString() === day).reverse();
+  $('jobList').innerHTML = list.length ? list.map(j => `<li><span>${esc(new Date(j.ts).toLocaleTimeString('th-TH', {hour:'2-digit', minute:'2-digit'}))} · ${esc(j.km)} กม.</span><strong class="num">${baht(j.fare + (j.tip || 0))}</strong><small>รอ ${esc(j.waitMin || 0)} นาที · ค่าไฟ ${baht(costOf(j))}</small></li>`).join('') : '<li><span>ยังไม่มีงานวันนี้</span></li>';
+}
+
+/* ---------- spots ---------- */
+const bands = [[0,6,'ดึก 00–06'],[6,10,'เช้า 06–10'],[10,15,'กลางวัน 10–15'],[15,19,'เย็น 15–19'],[19,24,'ค่ำ 19–24']];
+const bandOf = h => bands.findIndex(b => h >= b[0] && h < b[1]);
+$('spBand').innerHTML = '<option value="-1">ทุกช่วงเวลา</option>' + bands.map((b, i) => `<option value="${i}">${b[2]}</option>`).join('');
+$('spBand').value = bandOf(new Date().getHours());
+$('spBand').addEventListener('change', renderSpots);
+const median = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+function renderSpots() {
+  const band = +$('spBand').value, G = 0.004, groups = {};
+  for (const w of db.waits) {
+    if (w.lat == null) continue;
+    if (band >= 0 && bandOf(new Date(w.start).getHours()) !== band) continue;
+    const k = Math.round(w.lat / G) + ':' + Math.round(w.lng / G);
+    (groups[k] = groups[k] || {lat:0, lng:0, mins:[], n:0});
+    const g = groups[k]; g.lat += w.lat; g.lng += w.lng; g.n++; g.mins.push((w.end - w.start) / 60000);
+  }
+  const rows = Object.values(groups).map(g => ({lat: g.lat / g.n, lng: g.lng / g.n, n: g.n, med: median(g.mins)}))
+    .sort((a, b) => (a.n < 2) - (b.n < 2) || a.med - b.med).slice(0, 12);
+  const max = Math.max(30, ...rows.map(r => r.med));
+  $('spotTitle').textContent = rows.length ? `จุดรอที่ได้งานเร็วสุด: ${Math.round(rows[0].med)} นาที` : 'จุดรองานที่ได้งานเร็ว';
+  $('spotList').innerHTML = rows.length ? rows.map((r, i) => `<li><span>${i + 1}. <a href="https://maps.google.com/?q=${r.lat.toFixed(5)},${r.lng.toFixed(5)}">${r.lat.toFixed(4)}, ${r.lng.toFixed(4)}</a></span><strong class="num">${Math.round(r.med)} นาที</strong><small>รอกลาง ๆ จาก ${r.n} ครั้ง${r.n < 3 ? ' · ข้อมูลยังน้อย' : ''}<span class="meter" style="display:block"><i style="width:${Math.round(r.med / max * 100)}%"></i></span></small></li>`).join('')
+    : '<li><span>ยังไม่มีข้อมูลการรอในช่วงนี้ · กด "เริ่มรองาน" ในหน้ากะงาน หรือนำเข้าจุดจอดจากรถ</span></li>';
+  rainHint();
+}
+let rainDone = false;
+function rainHint() {
+  if (rainDone) return; rainDone = true;
+  $('rain').textContent = 'กำลังดูพยากรณ์ฝน…';
+  locate(p => {
+    if (!p) { $('rain').textContent = 'ดูพยากรณ์ฝนไม่ได้เพราะไม่มีตำแหน่ง'; return; }
+    fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lng}&hourly=precipitation_probability&forecast_hours=6&timezone=auto`)
+      .then(r => r.json()).then(d => {
+        const t = d.hourly.time, pr = d.hourly.precipitation_probability, i = pr.findIndex(x => x >= 50);
+        $('rain').textContent = i < 0 ? `6 ชม. ข้างหน้าโอกาสฝนสูงสุด ${Math.max(...pr)}%` : `ฝนน่าจะตกราว ${t[i].slice(11, 16)} (โอกาส ${pr[i]}%) · ช่วงฝนมักมีงานเข้ามาก`;
+      }).catch(() => { $('rain').textContent = 'ดึงพยากรณ์ฝนไม่ได้ในหน้านี้ (ใช้ได้เมื่อเปิดจากลิงก์ในเบราว์เซอร์)'; });
+  });
+}
+
+/* ---------- money ---------- */
+$('mRange').addEventListener('change', renderMoney);
+function renderMoney() {
+  const days = +$('mRange').value, from = new Date(); from.setHours(0, 0, 0, 0); from.setDate(from.getDate() - days + 1);
+  const js = db.jobs.filter(j => j.ts >= from.getTime());
+  const rev = js.reduce((a, j) => a + j.fare + (j.tip || 0), 0), km = js.reduce((a, j) => a + j.km, 0), cost = js.reduce((a, j) => a + costOf(j), 0);
+  const waits = js.reduce((a, j) => a + (j.waitMin || 0), 0);
+  $('mTitle').textContent = js.length ? `เหลือสุทธิ ${baht(rev - cost)} จาก ${js.length} งาน` : 'สรุปรายได้';
+  $('mKv').innerHTML = [['รายได้', baht(rev)], ['ค่าไฟ', baht(cost)], ['สุทธิ', baht(rev - cost)], ['ระยะ', Math.round(km) + ' กม.'], ['บาท/กม.', km ? ((rev - cost) / km).toFixed(1) : '–'], ['รอเฉลี่ย', js.length ? Math.round(waits / js.length) + ' นาที' : '–']]
+    .map(([a, b]) => `<div><small>${a}</small><strong>${b}</strong></div>`).join('');
+  const by = {};
+  js.forEach(j => { const k = new Date(j.ts).toLocaleDateString('th-TH', {day:'numeric', month:'short'}); by[k] = (by[k] || 0) + j.fare + (j.tip || 0) - costOf(j); });
+  const mx = Math.max(1, ...Object.values(by));
+  $('mDays').innerHTML = Object.keys(by).length ? Object.entries(by).map(([d, v]) => `<div style="display:grid;grid-template-columns:4.5em minmax(0,1fr) 5.5em;gap:10px;align-items:center;margin:6px 0"><span class="note">${esc(d)}</span><span class="meter" style="height:14px;margin:0"><i style="width:${Math.max(2, v / mx * 100)}%;background:var(--rose)"></i></span><span class="num" style="text-align:right">${baht(v)}</span></div>`).join('') : '<p class="note">ยังไม่มีงานในช่วงนี้</p>';
+}
+
+/* ---------- setup ---------- */
+const cf = {cKm:'kmPer1', cKwh:'kwh', cRate:'rate', cRes:'reserve'};
+Object.entries(cf).forEach(([id, k]) => { $(id).value = db.settings[k]; $(id).addEventListener('input', () => { db.settings[k] = num($(id).value); save(); calcJob(); }); });
+function cfgText() { return JSON.stringify({parkLog: true, sendDepart: true, telegramToken: $('tToken').value.trim(), telegramChatId: $('tChat').value.trim()}, null, 2); }
+const adbCmd = `adb push nat-config.json /sdcard/Android/data/${PKG}/files/Documents/nat-config.json`;
+function renderCfg() { $('cfgOut').textContent = cfgText() + '\n\n' + adbCmd; }
+['tToken','tChat'].forEach(id => $(id).addEventListener('input', renderCfg));
+function copy(text, el) { try { navigator.clipboard.writeText(text).then(() => el.textContent = 'คัดลอกแล้ว', () => el.textContent = 'คัดลอกไม่ได้ ให้กดค้างที่ข้อความแล้วคัดลอกเอง'); } catch (e) { el.textContent = 'คัดลอกไม่ได้'; } }
+$('bCopyCfg').addEventListener('click', () => copy(cfgText(), $('bStatus')));
+$('bCopyAdb').addEventListener('click', () => copy(adbCmd, $('bStatus')));
+
+function parseCar(text) {
+  const out = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim(); let e = null;
+    const t = line.indexOf('#NATPARK|');
+    if (t >= 0) {
+      const p = line.slice(t).split('|');
+      e = {type: p[2], ts: +p[3], lat: p[4] ? +p[4] : null, lng: p[5] ? +p[5] : null, waitMin: p[8] !== undefined && p[8] !== '' ? +p[8] : null};
+    } else if (line.startsWith('{')) {
+      try { const o = JSON.parse(line); e = {type: o.type, ts: +o.ts, lat: o.lat ?? null, lng: o.lng ?? null, waitMin: o.waitMin ?? null}; } catch (x) {}
+    }
+    if (e && e.type === 'depart' && e.ts > 0 && e.waitMin != null && isFinite(e.waitMin)) out.push(e);
+  }
+  return out;
+}
+function importCar(text) {
+  const evs = parseCar(text), seen = new Set(db.waits.map(w => w.end)); let n = 0;
+  for (const e of evs) {
+    if (seen.has(e.ts) || e.waitMin > 240) continue;
+    db.waits.push({start: e.ts - e.waitMin * 60000, end: e.ts, lat: e.lat, lng: e.lng, src: 'car'}); seen.add(e.ts); n++;
+  }
+  save(); $('iStatus').textContent = evs.length ? `นำเข้า ${n} ครั้ง (ซ้ำหรือนานเกิน 4 ชม. ข้าม ${evs.length - n})` : 'ไม่พบบรรทัดออกจากจุดจอดในข้อความนี้';
+}
+$('bImport').addEventListener('click', () => importCar($('iText').value));
+$('iFile').addEventListener('change', e => { const f = e.target.files[0]; if (f) f.text().then(importCar); });
+$('bExport').addEventListener('click', () => copy(JSON.stringify(db), $('bStatus')));
+let clearArmed = false;
+$('bClear').addEventListener('click', () => {
+  if (!clearArmed) { clearArmed = true; $('bClear').textContent = 'กดอีกครั้งเพื่อยืนยัน'; setTimeout(() => { clearArmed = false; $('bClear').textContent = 'ล้างข้อมูล'; }, 4000); return; }
+  db = fresh(); save(); $('bStatus').textContent = 'ล้างข้อมูลแล้ว'; clearArmed = false; $('bClear').textContent = 'ล้างข้อมูล';
+  Object.entries(cf).forEach(([id, k]) => $(id).value = db.settings[k]); calcJob(); renderJobs();
+});
+$('bSample').addEventListener('click', () => {
+  const now = Date.now(), H = 3600000, spots = [[13.7466, 100.5393], [13.7563, 100.5018], [13.7279, 100.5241], [13.8024, 100.5536]];
+  for (let d = 0; d < 7; d++) for (let i = 0; i < 6; i++) {
+    const s = spots[(i + d) % 4], base = now - d * 24 * H - (i * 2 + 1) * H, wait = [6, 14, 22, 35][(i + d) % 4] + (i % 3) * 2;
+    db.waits.push({start: base - wait * 60000, end: base, lat: s[0] + (i % 2) * 0.0007, lng: s[1], src: 'sample'});
+    db.jobs.push({ts: base + 40 * 60000, fare: 180 + ((i * 37 + d * 53) % 260), tip: i % 4 ? 0 : 20, km: 9 + ((i * 7 + d * 5) % 22), waitMin: wait});
+  }
+  save(); $('bStatus').textContent = 'ใส่ข้อมูลตัวอย่าง 7 วันแล้ว (ล้างได้ก่อนใช้งานจริง)'; renderJobs();
+});
+
+/* ---------- start ---------- */
+if (db.shift == null && db.jobs.length === 0 && db.waits.length === 0) $('bStatus').textContent = 'ยังไม่มีข้อมูล · ลองกด "ใส่ข้อมูลตัวอย่าง" เพื่อดูหน้าจุดรอและรายได้';
+renderCfg(); calcJob(); renderJobs(); tick(); show(location.hash.slice(1));
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai') && !location.hostname.includes('claudeusercontent')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+}
+</script>
+</body>
+</html>

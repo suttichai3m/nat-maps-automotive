@@ -704,6 +704,8 @@ public final class BydBatteryPatch {
             record.model = file == null ? "fallback" : file.name + ":" + file.drainAtTimeText(bydTemperature(file, outsideC))
                     + ":m" + massKg(file) + (adjustedSent ? String.format(Locale.ROOT, ":A%.3f/%d", sentFactor, sentAuxW) : "");
             BydDriveLog.sample(record);
+            // NAT: parking spots and waiting time (off unless Documents/nat-config.json turns it on).
+            NatParkLog.onSample(context, sample.wall, sample.soc, sample.mileage);
         } catch (Throwable error) {
             if (recordFailures++ % 30 == 0) ReportLog.w(TAG, "drive records failed: " + BydEnergyReader.describe(error));
         }
