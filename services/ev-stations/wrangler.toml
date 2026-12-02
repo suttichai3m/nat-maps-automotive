@@ -1,7 +1,0 @@
-name = "nat-ev-stations-v32"
-main = "worker.mjs"
-compatibility_date = "2026-01-01"
-
-# Configure UPSTREAM_API_KEY, SUPABASE_PUBLISHABLE_KEY and CLIENT_ACCESS_TOKEN as Worker secrets.
-[vars]
-CLIENT_ORIGIN = "http://localhost:8000"

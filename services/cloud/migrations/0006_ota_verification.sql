@@ -1,3 +1,0 @@
-ALTER TABLE ota_releases ADD COLUMN verifying_ms INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE ota_releases ADD COLUMN rejected INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE ota_releases ADD COLUMN published_ms INTEGER;

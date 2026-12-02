@@ -1,4 +1,0 @@
-# NAT V3.1 — Integrated Navigation Battery (reference candidate, not Final)
-Based on the supplied map-original source. The newest implementation supersedes the previous independent 200x120 frame: the arrival battery is now placed within the native trip summary when a safe cell is available; only adjacent-to-summary fallback is allowed. See NAT-INTEGRATED-BATTERY-REFERENCE.md. Original Day/Night, energy prediction, GPS and BYD battery calculation source unchanged.
-
-165 pure JVM parser/geometry/theme cases passed; Android SDK and Morphe build dependencies unavailable here, so Android compilation, MPP/APK generation and BYD runtime remain unverified. No authenticated GitHub push was performed. Use the existing CI workflow and signing key. Keep working original APK. Test parked before real driving.
