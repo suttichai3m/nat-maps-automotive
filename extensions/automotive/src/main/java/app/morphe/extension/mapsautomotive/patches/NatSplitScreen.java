@@ -38,7 +38,475 @@ final class NatSplitScreen {
   return false;
  }
  static Rect mapBounds(View root){
-  for(State s:states.values())if(attached(s)&&s.host.g…9664 tokens truncated…ตราสิ้นเปลือง","ระยะทาง / ETA","อุณหภูมิแอร์","ระยะทาง / พลังงานวันนี้","ค่าไฟต่อหน่วย / ค่าไฟวันนี้","อุณหภูมิภายนอก / แบต","ลมยางหน้า / หลัง","SOH / BYD","GPS"};
+  for(State s:states.values())if(attached(s)&&s.host.getRootView()==root){Rect b=new Rect();if(s.nativeView.getGlobalVisibleRect(b))return b;}
+  return null;
+ }
+ static boolean enabled(Activity a){State s=states.get(a);return s!=null&&s.requested;}
+ static String status(Activity a){State s=states.get(a);return s==null?"Waiting for map":s.reason;}
+ static void toggle(Activity a){if(enabled(a))choose(a,0);else layoutMenu(a);}
+ static void temporaryToggle(Activity a){
+  State s=state(a);boolean enabled=s.requested;
+  restore(s);s.requested=!enabled;
+  if(s.requested&&s.layout==0)s.layout=NatSplitMath.BYD;
+  s.blocked=null;s.retryAt=0;
+ }
+ private static State state(Activity a){
+  State s=states.get(a);
+  if(s==null){s=new State();states.put(a,s);}
+  return s;
+ }
+ private static int savedLayout(Activity a){
+  android.content.SharedPreferences prefs=customPrefs(a);
+  if(prefs.contains("layout_v44")){
+   int value=prefs.getInt("layout_v44",0);
+   return value>=0&&value<=NatSplitMath.TRIPLE?value:0;
+  }
+  boolean upgraded=prefs.contains("last_split")||prefs.contains("resume");
+  try {
+   android.content.pm.PackageInfo info=a.getPackageManager().getPackageInfo(a.getPackageName(),0);
+   upgraded|=info.lastUpdateTime>info.firstInstallTime;
+  }catch(android.content.pm.PackageManager.NameNotFoundException ignored){upgraded=true;}
+  int value=upgraded?(prefs.getBoolean("resume",false)&&prefs.getBoolean("last_split",false)?NatSplitMath.BYD:0):NatSplitMath.TRIPLE;
+  prefs.edit().putInt("layout_v44",value).apply();
+  return value;
+ }
+ static void layoutMenu(Activity a){
+  if(a==null||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus())return;
+  State s=state(a);
+  int current=s.resumeChecked?s.layout:savedLayout(a);
+  String[] titles={"Full Map 100%","Map + Navigation 75:25","Map + BYD 75:25","Triple Split 50:25:25"};
+  new AlertDialog.Builder(a).setTitle("NAT Maps • Layout")
+    .setSingleChoiceItems(titles,current,(dialog,choice)->{dialog.dismiss();choose(a,choice);})
+    .setNegativeButton("ปิด",null).show();
+ }
+ private static void choose(Activity a,int layout){
+  if(a.isFinishing()||a.isDestroyed())return;
+  State s=state(a);
+  View root=a.getWindow().peekDecorView();if(root!=null)NatNavigationCard.invalidateSplitRead(root);
+  restore(s);s.layout=layout;s.requested=layout!=0;s.resumeChecked=true;s.blocked=null;s.retryAt=0;
+  customPrefs(a).edit().putInt("layout_v44",layout).putBoolean("last_split",s.requested).apply();
+  s.reason=layout==0?"Full Map requested":"Split requested";
+  if(s.requested&&root!=null&&a.hasWindowFocus())refresh(a,root);
+ }
+ private static int dp(Context c,int n){return Math.round(n*c.getResources().getDisplayMetrics().density);}
+ private static final class State {
+  FrameLayout host;View nativeView;FrameLayout.LayoutParams original,applied;
+  LinearLayout panel,navigation,footer,detailsBody;TextView nextTurn,navDetail,navRoute,navSignal;TextView maneuverIcon;TextView[] stepIcon,stepText,stepDistance;LinearLayout[] stepRows;TextView stepsEmpty;TextView driverSummary;Button evButton,smartButton;TextView soc,arrival,arrivalLabel,speed,power,remaining,rate,distance,eta,gps,byd,heading;
+  ImageView hero;FrameLayout heroFrame;LinearLayout zoomCard;TextView zoomTitle,zoomValue,zoomHint,zoomSource,zoomLabel;TextView todayDuration,todayRate,todayPerKm;TextView range,sdkRange,learnedRate,odo,acDriver,acPassenger,todayKm,todayEnergy,tariff,todayCost,dayNote,outside,battTemp,motorTemp,thermalStatus,soh,tyresFront,tyresRear;LocationManager lm;LocationListener listener;
+  WeakReference<View> blocked;int blockedW,blockedH;
+  long navReadAt=-1,uiAt=-1,gpsRetryAt,navChangedAt=-1,routeChangedAt=-1,gpsListeningAt=-1;
+  String lastRoute;
+  NatChargingRescue rescue;
+  LinearLayout normalMetrics;
+  int layout;
+  long bearingAt=-1,fixAt=-1,started,lastEvidence=-1,retryAt;
+  long forecastAt=-1,forecastSession=-1;double forecastEnergy=Double.NaN,forecastKm=Double.NaN;int forecastSoc;WeakReference<View> forecastPanel;
+  int heroNormalHeight,heroZoomHeight;
+  double bearing=Double.NaN,turn=Double.NaN;
+  boolean dark,requested,resumeChecked;String reason="Full Map (default)";
+ }
+ private static boolean shown(View v){return v!=null&&v.isShown()&&v.getAlpha()>0&&v.getWidth()>0&&v.getHeight()>0;}
+ private static String id(View v){try{return v.getId()==View.NO_ID?"":v.getResources().getResourceEntryName(v.getId());}catch(RuntimeException ignored){return "";}}
+ private static boolean evidence(View v,int depth,boolean renderer){
+  if(v==null||depth>40||!shown(v)||NatMinimalEv.owned(v))return false;
+  if("map_buttons_view_container".equals(id(v))||(renderer&&(v instanceof SurfaceView||v instanceof TextureView)))return true;
+  if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)if(evidence(g.getChildAt(i),depth+1,renderer))return true;}return false;
+ }
+ private static boolean withinViewport(View v,View frame,int depth){
+  if(depth>40||!shown(v)||NatMinimalEv.owned(v))return true;
+  boolean target=v instanceof SurfaceView||v instanceof TextureView||"map_buttons_view_container".equals(id(v));
+  if(target){
+   int[] p=new int[2],q=new int[2];v.getLocationOnScreen(p);frame.getLocationOnScreen(q);
+   if(p[0]<q[0]-2||p[0]+v.getWidth()>q[0]+frame.getWidth()+2||p[1]<q[1]-2||p[1]+v.getHeight()>q[1]+frame.getHeight()+2)return false;
+  }
+  if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)if(!withinViewport(g.getChildAt(i),frame,depth+1))return false;}
+  return true;
+ }
+ private static void remove(View v){if(v!=null&&v.getParent() instanceof ViewGroup)((ViewGroup)v.getParent()).removeView(v);}
+ private static void stopGps(State s){
+  if(s.listener!=null&&s.lm!=null)try{s.lm.removeUpdates(s.listener);}catch(RuntimeException ignored){}
+  s.listener=null;s.lm=null;s.gpsListeningAt=-1;s.bearingAt=s.fixAt=-1;s.bearing=s.turn=Double.NaN;
+ }
+ private static void removeUi(State s){
+  s.rescue=null;s.normalMetrics=null;
+  remove(s.panel);remove(s.navigation);remove(s.footer);s.panel=s.navigation=s.footer=s.detailsBody=null;s.nextTurn=s.navDetail=s.navRoute=s.navSignal=s.maneuverIcon=s.stepsEmpty=null;s.stepIcon=s.stepText=s.stepDistance=null;s.stepRows=null;s.navReadAt=s.navChangedAt=s.routeChangedAt=-1;s.lastRoute=null;s.hero=null;s.heroFrame=null;s.zoomCard=null;s.zoomTitle=s.zoomValue=s.zoomHint=s.zoomSource=s.zoomLabel=null;s.todayDuration=s.todayRate=s.todayPerKm=null;s.evButton=null;s.smartButton=null;s.driverSummary=null;
+  s.range=s.sdkRange=s.learnedRate=s.odo=s.acDriver=s.acPassenger=s.todayKm=s.todayEnergy=s.tariff=s.todayCost=s.dayNote=s.outside=s.battTemp=s.motorTemp=s.thermalStatus=s.soh=s.tyresFront=s.tyresRear=null;
+  s.soc=s.arrival=s.arrivalLabel=s.speed=s.power=s.remaining=s.rate=s.distance=s.eta=s.gps=s.byd=s.heading=null;
+ }
+ private static void restore(State s){
+  stopGps(s);removeUi(s);
+  try{
+   if(s.nativeView!=null&&s.nativeView.getParent()==s.host&&s.original!=null&&s.applied!=null){
+    ViewGroup.LayoutParams raw=s.nativeView.getLayoutParams();
+    if(raw==s.applied)s.nativeView.setLayoutParams(s.original);
+    else if(raw instanceof FrameLayout.LayoutParams){
+     FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)raw;
+     if(NatSplitMath.ownsGeometry(lp.width,lp.height,lp.gravity,s.applied.width,s.applied.height,s.applied.gravity)){
+      FrameLayout.LayoutParams back=new FrameLayout.LayoutParams(lp);
+      back.width=s.original.width;back.height=s.original.height;back.gravity=s.original.gravity;
+      s.nativeView.setLayoutParams(back);
+     }
+    }
+   }
+  }catch(RuntimeException error){ReportLog.w("NatSplitScreen","Native restore failed",error);}
+  finally{s.host=null;s.nativeView=null;s.original=s.applied=null;s.lastEvidence=-1;}
+ }
+ private static void fail(State s,String reason,boolean block,int w,int h){
+  if(block&&s.nativeView!=null){s.blocked=new WeakReference<>(s.nativeView);s.blockedW=w;s.blockedH=h;}
+  restore(s);
+  // Reattach after ordinary layout transitions. A verified geometry failure still requires an explicit toggle.
+  s.requested=!block;
+  s.retryAt=block?0:SystemClock.elapsedRealtime()+1800;
+  if(!reason.equals(s.reason))ReportLog.i("NatSplitScreen",reason);
+  s.reason=reason;
+ }
+ static void suspend(Activity a){View root=a.getWindow().peekDecorView();if(root!=null)NatNavigationCard.invalidateSplitRead(root);State s=states.get(a);if(s!=null)stopGps(s);}
+ static void clear(Activity a){View root=a.getWindow().peekDecorView();if(root!=null)NatNavigationCard.invalidateSplitRead(root);State s=states.remove(a);if(s!=null)restore(s);}
+ static void refresh(Activity a,View root){
+  if(a==null)return;if(a.isDestroyed()||a.isFinishing()){clear(a);return;}
+  State s=state(a);
+  if(!s.resumeChecked&&a.hasWindowFocus()){s.resumeChecked=true;s.layout=savedLayout(a);s.requested=s.layout!=0&&!NatMinimalEv.evMode(a);}
+  if(!enabled(a)||!SafeMode.on(a,SafeMode.BYD_BATTERY)||!NatMinimalEv.enabled(a)){if(s.nativeView!=null)restore(s);return;}
+  if(root==null||!a.hasWindowFocus()){suspend(a);return;}
+  try{
+   View content=a.findViewById(android.R.id.content);
+   if(!(content instanceof FrameLayout)){fail(s,"Full Map: content is not FrameLayout",false,0,0);return;}
+   FrameLayout h=(FrameLayout)content;int w=h.getWidth(),height=h.getHeight();
+   int side=w/4,mapW=NatSplitMath.mapWidth(w,s.layout),footer=dp(a,56),mapH=NatSplitMath.viewportHeight(height,footer,dp(a,260));
+   if(!NatSplitMath.fits(w,height,dp(a,540),dp(a,200),s.layout)||mapH==0){fail(s,"Full Map: viewport too small for safe split",false,w,height);return;}
+   long now=SystemClock.elapsedRealtime();
+   if(s.nativeView!=null){
+    if(s.host!=h||!attached(s)||s.nativeView.getLayoutParams()!=s.applied){
+     fail(s,"Native view changed; recovering on next map scan",false,w,height);return;
+    }
+    if(s.applied.width!=mapW||s.applied.height!=mapH){fail(s,"Viewport resized; rebuilding",false,w,height);return;}
+    boolean seen=evidence(s.nativeView,0,true);
+    if(seen)s.lastEvidence=now;
+    if(!NatSplitMath.keepViewport(seen,now,s.lastEvidence)){fail(s,"Full Map: map renderer no longer visible",false,w,height);return;}
+    if(now-s.started>2000){
+     if(!NatSplitMath.geometry(s.nativeView.getWidth(),s.nativeView.getHeight(),mapW,mapH,2)||
+        (s.panel!=null&&!NatSplitMath.geometry(s.panel.getWidth(),s.panel.getHeight(),side,mapH,2))||
+        (s.navigation!=null&&!NatSplitMath.geometry(s.navigation.getWidth(),s.navigation.getHeight(),side,mapH,2))||
+        !NatSplitMath.geometry(s.footer.getWidth(),s.footer.getHeight(),w,footer,2)||
+        !withinViewport(s.nativeView,s.nativeView,0)||!disjoint(s)){
+      fail(s,"Full Map: renderer / native controls failed geometry check; toggle Split to retry",true,w,height);return;
+     }
+    }
+    // Rebuild only our views for a theme change; keep the renderer and battery source intact.
+    if(s.dark!=ColorScheme.nightColors(a)){removeUi(s);build(a,s,side,mapH,footer);s.started=now;}
+   }else{
+    if(now<s.retryAt)return;
+    View child=null;
+    for(int i=0;i<h.getChildCount();i++){View v=h.getChildAt(i);if(NatMinimalEv.owned(v))continue;if(child!=null){s.reason="Full Map: multiple native children";return;}child=v;}
+    if(child==null||!evidence(child,0,false)||!(child.getLayoutParams() instanceof FrameLayout.LayoutParams)){s.reason="Full Map: waiting for recognized native map";return;}
+    if(s.blocked!=null&&s.blocked.get()==child&&s.blockedW==w&&s.blockedH==height)return;
+    FrameLayout.LayoutParams old=(FrameLayout.LayoutParams)child.getLayoutParams();
+    if(old.width!=-1||old.height!=-1||old.leftMargin!=0||old.rightMargin!=0||old.topMargin!=0||old.bottomMargin!=0||
+       h.getPaddingLeft()!=0||h.getPaddingRight()!=0||h.getPaddingTop()!=0||h.getPaddingBottom()!=0){s.reason="Full Map: unsupported native layout params";return;}
+    NatMinimalEv.clear(a);
+    s.host=h;s.nativeView=child;s.original=old;s.applied=new FrameLayout.LayoutParams(old);
+    s.applied.width=mapW;s.applied.height=mapH;s.applied.gravity=Gravity.TOP|Gravity.LEFT;
+    s.started=s.lastEvidence=now;child.setLayoutParams(s.applied);
+    build(a,s,side,mapH,footer);
+    s.reason="Split attached; awaiting geometry check";
+   }
+   if(s.panel!=null){
+    long gpsEvidence=s.fixAt>=0?s.fixAt:s.gpsListeningAt;
+    if(s.listener!=null&&gpsEvidence>=0&&now-gpsEvidence>=45000&&now>=s.gpsRetryAt){
+     stopGps(s);
+     s.gpsRetryAt=now+5000;
+    }
+    if(s.listener==null&&now>=s.gpsRetryAt){s.gpsRetryAt=now+5000;listen(a,s);}
+   }
+   if(now-s.started>2000)s.reason="Native viewport "+mapW+"px | Navigation "+(s.navigation!=null?"ON":"OFF")
+       +" | BYD "+(s.panel!=null?"ON":"OFF");
+  }catch(RuntimeException e){fail(s,"Full Map: split exception; restored",true,s.host==null?0:s.host.getWidth(),s.host==null?0:s.host.getHeight());ReportLog.w("NatSplitScreen","Split layout restored",e);}
+ }
+ private static boolean disjoint(State s){
+  Rect m=new Rect(),f=new Rect();
+  if(!s.nativeView.getGlobalVisibleRect(m)||!s.footer.getGlobalVisibleRect(f)||Rect.intersects(m,f))return false;
+  Rect byd=new Rect(),nav=new Rect();
+  if(s.panel!=null&&(!s.panel.getGlobalVisibleRect(byd)||Rect.intersects(m,byd)||Rect.intersects(f,byd)))return false;
+  return s.navigation==null||(s.navigation.getGlobalVisibleRect(nav)&&!Rect.intersects(m,nav)
+      &&!Rect.intersects(f,nav)&&(s.panel==null||!Rect.intersects(byd,nav)));
+ }
+ private static int fg(State s){return s.dark?0xfff1f5f9:0xff172b42;}
+ private static int muted(State s){return s.dark?0xff94a3b8:0xff526279;}
+ private static int card(State s){return s.dark?0xff172330:0xfff6f7f9;}
+ private static int surface(State s){return s.dark?0xff101821:0xffe8ecf1;}
+ private static int green(State s){return s.dark?0xff65d6a6:0xff136b45;}
+ private static int blue(State s){return s.dark?0xff73a9d8:0xff174c90;}
+ private static GradientDrawable bg(Context c,int color,int edge,int radius){
+  GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(c,radius));if(edge!=0)d.setStroke(dp(c,1),edge);return d;
+ }
+ private static TextView text(Context c,String value,int sp,int color,boolean bold){
+  TextView v=new TextView(c);v.setText(value);v.setTextSize(sp);v.setTextColor(color);v.setGravity(Gravity.CENTER);v.setIncludeFontPadding(false);
+  if(bold)v.setTypeface(Typeface.DEFAULT_BOLD);v.setFontFeatureSettings("tnum");return v;
+ }
+ private static LinearLayout vertical(Context c){LinearLayout x=new LinearLayout(c);x.setOrientation(LinearLayout.VERTICAL);return x;}
+ private static LinearLayout row(Context c){LinearLayout x=new LinearLayout(c);x.setOrientation(LinearLayout.HORIZONTAL);return x;}
+ private static void add(LinearLayout host,View child,int height){host.addView(child,new LinearLayout.LayoutParams(-1,height));}
+ private static TextView metric(Activity a,State s,LinearLayout row,String name,int accent,boolean battery,boolean arrival){
+  LinearLayout cell=vertical(a);cell.setGravity(Gravity.CENTER);cell.setPadding(dp(a,4),dp(a,5),dp(a,4),dp(a,5));
+  cell.setBackground(bg(a,card(s),0,12));
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMargins(dp(a,2),dp(a,2),dp(a,2),dp(a,2));row.addView(cell,lp);
+  TextView label=text(a,name,battery?13:12,muted(s),false);label.setMaxLines(2);add(cell,label,-2);
+  TextView value=battery?new NatBatteryGauge(a):text(a,"—",21,accent,true);
+  if(battery){value.setText("—");value.setTextColor(accent);value.setGravity(Gravity.CENTER);value.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);value.setTextSize(34);}value.setSingleLine(true);value.setAutoSizeTextTypeUniformWithConfiguration(arrival?29:battery?27:12,arrival?48:battery?42:24,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+  add(cell,value,battery?dp(a,48):-2);if(arrival)s.arrivalLabel=label;
+  cell.setClickable(true);cell.setFocusable(true);cell.setTooltipText("แตะเพื่อขยาย "+name);cell.setOnClickListener(v->zoom(a,s,label,value));return value;
+ }
+ private static void zoom(Activity a,State s,TextView label,TextView value){
+  if(s.panel==null||!active(a)||s.zoomCard==null||!a.hasWindowFocus())return;
+  if(!parkedForZoom()){
+   NatV33Telemetry.request();
+   Toast.makeText(a,"ขยายตัวเลขได้เมื่อเข้าเกียร์ P และมีความเร็ว 0 ล่าสุด",Toast.LENGTH_SHORT).show();
+   return;
+  }
+  if(s.zoomSource==value){clearLargeDisplay(a,s);return;}
+  TextView[] metrics=largeMetrics(s);
+  for(int i=0;i<metrics.length;i++)if(metrics[i]==value){
+   customPrefs(a).edit().putInt("large_display_metric",i).apply();break;
+  }
+  showLargeDisplay(s,label,value);
+ }
+ private static TextView[] largeMetrics(State s){
+  return new TextView[]{s.soc,s.arrival,s.range,s.speed,s.odo,s.todayEnergy,s.battTemp,s.todayCost,s.outside,s.motorTemp,s.remaining,s.rate};
+ }
+ private static void restoreLargeDisplay(Activity a,State s){
+  int index=customPrefs(a).getInt("large_display_metric",-1);
+  TextView[] metrics=largeMetrics(s);
+  if(index<0||index>=metrics.length)return;
+  TextView value=metrics[index];
+  if(value!=null&&value.getParent() instanceof LinearLayout){
+   View label=((LinearLayout)value.getParent()).getChildAt(0);
+   if(label instanceof TextView)showLargeDisplay(s,(TextView)label,value);
+  }
+ }
+ private static void clearLargeDisplay(Activity a,State s){
+  if(!parkedForZoom())return;
+  customPrefs(a).edit().remove("large_display_metric").apply();
+  closeZoom(s);
+ }
+ private static void showLargeDisplay(State s,TextView label,TextView value){
+  s.zoomLabel=label;s.zoomSource=value;if(s.heroFrame!=null){ViewGroup.LayoutParams lp=s.heroFrame.getLayoutParams();lp.height=s.heroZoomHeight;s.heroFrame.setLayoutParams(lp);}s.hero.setVisibility(View.INVISIBLE);s.zoomCard.setVisibility(View.VISIBLE);refreshZoom(s);
+ }
+ private static void closeZoom(State s){s.zoomSource=s.zoomLabel=null;if(s.heroFrame!=null){ViewGroup.LayoutParams lp=s.heroFrame.getLayoutParams();if(lp!=null){lp.height=s.heroNormalHeight;s.heroFrame.setLayoutParams(lp);}}if(s.zoomCard!=null)s.zoomCard.setVisibility(View.GONE);if(s.hero!=null)s.hero.setVisibility(View.VISIBLE);}
+ static boolean parkedForZoom(){
+  NatV33Telemetry.Fast speed=NatV33Telemetry.fast();
+  return "P".equals(NatReadOnlyVehicle.freshGear())&&speed!=null&&speed.speed==0;
+ }
+ private static void refreshZoom(State s){
+  if(s.zoomSource==null||s.zoomLabel==null||s.zoomCard==null)return;
+  if(!s.zoomSource.isAttachedToWindow())return;
+  set(s.zoomTitle,s.zoomLabel.getText().toString());set(s.zoomValue,s.zoomSource.getText().toString());s.zoomValue.setTextColor(s.zoomSource.getCurrentTextColor());
+  s.zoomCard.setContentDescription(s.zoomTitle.getText()+" "+s.zoomValue.getText()+" ปิดได้เมื่อจอด");
+ }
+ private static Button action(Activity a,State s,LinearLayout parent,String name,int symbol,Runnable callback){
+  Button b=new Button(a);b.setText(name);b.setAllCaps(false);b.setTextSize(13);b.setTextColor(fg(s));b.setGravity(Gravity.CENTER);b.setMinHeight(dp(a,48));b.setMinimumHeight(dp(a,48));
+  b.setPadding(dp(a,4),0,dp(a,4),0);b.setSingleLine(true);b.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+  b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(s.dark?0x33ffffff:0x22000000),bg(a,card(s),0,8),null));
+  Icon icon=new Icon(symbol,fg(s));icon.setBounds(0,0,dp(a,20),dp(a,20));b.setCompoundDrawablesRelative(icon,null,null,null);b.setCompoundDrawablePadding(dp(a,3));
+  b.setContentDescription(name);b.setTooltipText(name);
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMargins(dp(a,3),dp(a,3),dp(a,3),dp(a,3));parent.addView(b,lp);
+  b.setOnClickListener(v->{try{callback.run();}catch(RuntimeException e){ReportLog.w("NatSplitScreen","Action unavailable: "+name,e);Toast.makeText(a,"NAT action unavailable",Toast.LENGTH_SHORT).show();}});
+  return b;
+ }
+ private static void build(Activity a,State s,int width,int mapH,int footerH){
+  s.dark=ColorScheme.nightColors(a);
+  if(NatSplitMath.has(s.layout,NatSplitMath.BYD))buildByd(a,s,width,mapH);
+  if(NatSplitMath.has(s.layout,NatSplitMath.NAVIGATION))buildNavigation(a,s,width,mapH);
+  buildFooter(a,s,footerH);
+ }
+ private static void buildByd(Activity a,State s,int width,int mapH){
+  LinearLayout panel=vertical(a);panel.setTag(OWN);panel.setBackgroundColor(surface(s));panel.setPadding(dp(a,6),dp(a,5),dp(a,6),dp(a,4));s.panel=panel;
+  panelHeader(a,s,panel,"BYD SEAL  •  "+NatBuildInfo.release(),NatSplitMath.BYD);
+  LinearLayout batteries=row(a);add(panel,batteries,dp(a,82));
+  s.soc=metric(a,s,batteries,"แบตเตอรี่ปัจจุบัน",green(s),true,false);
+  s.arrival=metric(a,s,batteries,"แบตเมื่อถึงปลายทาง",blue(s),true,true);
+  LinearLayout normal=vertical(a);s.normalMetrics=normal;
+  panel.addView(normal,new LinearLayout.LayoutParams(-1,0,1));
+  s.rescue=new NatChargingRescue(a,fg(s),muted(s));
+  panel.addView(s.rescue.view,new LinearLayout.LayoutParams(-1,0,1));
+  LinearLayout rangeAndSpeed=row(a);add(normal,rangeAndSpeed,dp(a,50));
+  s.range=metric(a,s,rangeAndSpeed,"NAT Real Range",green(s),false,false);
+  s.speed=metric(a,s,rangeAndSpeed,"ความเร็ว",fg(s),false,false);
+  s.hero=new ImageView(a);s.hero.setScaleType(ImageView.ScaleType.FIT_CENTER);
+  s.hero.setContentDescription("BYD Seal blue, static studio image");s.hero.setImageBitmap(NatSealHero.bitmap());
+  s.hero.setBackground(bg(a,0xff080d14,0,8));s.hero.setClipToOutline(true);
+  int heroH=Math.min(dp(a,88),Math.max(dp(a,48),mapH/6));s.heroNormalHeight=heroH;s.heroZoomHeight=Math.min(dp(a,150),Math.max(heroH,mapH/4));
+  s.heroFrame=new FrameLayout(a);add(normal,s.heroFrame,heroH);s.heroFrame.addView(s.hero,new FrameLayout.LayoutParams(-1,-1));
+  s.zoomCard=vertical(a);s.zoomCard.setGravity(Gravity.CENTER);s.zoomCard.setPadding(dp(a,6),dp(a,3),dp(a,6),dp(a,3));s.zoomCard.setBackground(bg(a,card(s),blue(s),10));
+  s.zoomTitle=text(a,"",16,fg(s),true);s.zoomTitle.setSingleLine(true);s.zoomTitle.setAutoSizeTextTypeUniformWithConfiguration(11,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);add(s.zoomCard,s.zoomTitle,dp(a,23));
+  s.zoomValue=text(a,"—",48,fg(s),true);s.zoomValue.setMaxLines(2);s.zoomValue.setAutoSizeTextTypeUniformWithConfiguration(16,64,1,android.util.TypedValue.COMPLEX_UNIT_SP);s.zoomCard.addView(s.zoomValue,new LinearLayout.LayoutParams(-1,0,1));
+  s.zoomHint=text(a,"แตะเพื่อปิด ×",12,muted(s),false);add(s.zoomCard,s.zoomHint,dp(a,18));set(s.zoomHint,"ปิดได้เมื่อจอด");
+  s.heroFrame.addView(s.zoomCard,new FrameLayout.LayoutParams(-1,-1));s.zoomCard.setVisibility(View.GONE);s.zoomCard.setClickable(true);s.zoomCard.setFocusable(true);s.zoomCard.setOnClickListener(v->clearLargeDisplay(a,s));
+  
+  s.heading=text(a,"—",11,muted(s),true);
+  s.heading.setSingleLine(true);
+  s.heading.setAutoSizeTextTypeUniformWithConfiguration(9,11,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+  LinearLayout.LayoutParams headingParams=new LinearLayout.LayoutParams(-1,dp(a,20));
+  headingParams.setMargins(dp(a,4),dp(a,1),dp(a,4),dp(a,2));
+  normal.addView(s.heading,headingParams);
+  // Battery cards remain outside the scrollable details, even on smaller displays.
+  ScrollView details=new ScrollView(a);details.setFillViewport(true);normal.addView(details,new LinearLayout.LayoutParams(-1,0,1));
+  LinearLayout body=vertical(a);s.detailsBody=body;details.addView(body,new ScrollView.LayoutParams(-1,-2));
+  s.driverSummary=text(a,"",14,fg(s),true);s.driverSummary.setGravity(Gravity.START);s.driverSummary.setPadding(dp(a,6),dp(a,6),dp(a,6),dp(a,6));add(body,s.driverSummary,-2);s.driverSummary.setVisibility(View.GONE);
+  int metricsH=dp(a,46);
+  LinearLayout rangeEvidence=row(a);rangeEvidence.setTag("nat_custom_range");add(body,rangeEvidence,metricsH);
+  s.sdkRange=metric(a,s,rangeEvidence,"BYD SDK Range",muted(s),false,false);
+  s.learnedRate=metric(a,s,rangeEvidence,"Learned Consumption",fg(s),false,false);
+  LinearLayout m1=row(a);m1.setTag("nat_custom_power");add(body,m1,metricsH);s.odo=metric(a,s,m1,"เลขไมล์สะสม ODO",fg(s),false,false);s.power=metric(a,s,m1,"POWER / REGEN",fg(s),false,false);
+  LinearLayout m2=row(a);m2.setTag("nat_custom_forecast");add(body,m2,metricsH);s.remaining=metric(a,s,m2,"พลังงานที่ต้องใช้อีก",fg(s),false,false);s.rate=metric(a,s,m2,"อัตราสิ้นเปลืองคาดการณ์",fg(s),false,false);
+  LinearLayout m3=row(a);m3.setTag("nat_custom_route");add(body,m3,metricsH);s.distance=metric(a,s,m3,"ระยะทาง (Maps)",fg(s),false,false);s.eta=metric(a,s,m3,"ถึงเวลา (Maps)",fg(s),false,false);
+  LinearLayout ac=row(a);ac.setTag("nat_custom_climate");add(body,ac,metricsH);s.acDriver=metric(a,s,ac,"แอร์คนขับ",blue(s),false,false);s.acPassenger=metric(a,s,ac,"แอร์ผู้โดยสาร",blue(s),false,false);
+  add(body,text(a,"TODAY  •  ช่วงที่แอปบันทึกวันนี้",12,fg(s),true),dp(a,22));
+  LinearLayout daily=row(a);daily.setTag("nat_custom_daily");add(body,daily,metricsH);s.todayKm=metric(a,s,daily,"ระยะจาก ODO ที่บันทึก",fg(s),false,false);s.todayEnergy=metric(a,s,daily,"พลังงานสุทธิช่วงที่วัด",fg(s),false,false);
+  LinearLayout costs=row(a);costs.setTag("nat_custom_cost");add(body,costs,metricsH);s.tariff=metric(a,s,costs,"ค่าไฟ / kWh  ⚙",blue(s),false,false);s.todayCost=metric(a,s,costs,"ค่าไฟช่วงที่วัด (ประมาณ)",green(s),false,false);
+  View tariffCell=(View)s.tariff.getParent();tariffCell.setTooltipText("แตะขยาย • กดค้างเพื่อตั้งค่าไฟเมื่อจอด");tariffCell.setOnLongClickListener(v->{editTariff(a,s);return true;});
+  LinearLayout todayMore=row(a);todayMore.setTag("nat_custom_daily");add(body,todayMore,metricsH);s.todayDuration=metric(a,s,todayMore,"เวลาขับที่บันทึก",fg(s),false,false);s.todayRate=metric(a,s,todayMore,"สิ้นเปลืองช่วงที่วัด",fg(s),false,false);
+  LinearLayout perKm=row(a);perKm.setTag("nat_custom_cost");add(body,perKm,metricsH);s.todayPerKm=metric(a,s,perKm,"ค่าไฟช่วงที่วัด / km",green(s),false,false);
+  s.dayNote=text(a,"รอข้อมูลรถ • เริ่มนับจากการเปิดแอปวันนี้",10,muted(s),false);add(body,s.dayNote,dp(a,34));
+  LinearLayout v1=row(a);v1.setTag("nat_custom_temperature");add(body,v1,metricsH);s.outside=metric(a,s,v1,"อุณหภูมิภายนอก",fg(s),false,false);s.battTemp=metric(a,s,v1,"แบตแรงดันสูง • เฉลี่ย",fg(s),false,false);
+  LinearLayout thermal=row(a);add(body,thermal,metricsH);
+  s.motorTemp=metric(a,s,thermal,"อุณหภูมิมอเตอร์",fg(s),false,false);
+  s.thermalStatus=metric(a,s,thermal,"สัญญาณอุณหภูมิ",fg(s),false,false);
+  LinearLayout v2=row(a);v2.setTag("nat_custom_tyres");add(body,v2,metricsH);s.tyresFront=metric(a,s,v2,"ยางหน้า L / R (PSI)",fg(s),false,false);s.tyresRear=metric(a,s,v2,"ยางหลัง L / R (PSI)",fg(s),false,false);
+  LinearLayout v3=row(a);v3.setTag("nat_custom_health");add(body,v3,metricsH);s.soh=metric(a,s,v3,"SOH จาก BMS",green(s),false,false);s.byd=metric(a,s,v3,"ข้อมูล BYD",fg(s),false,false);
+  LinearLayout m4=row(a);m4.setTag("nat_custom_gps");add(body,m4,metricsH);s.gps=metric(a,s,m4,"GPS",fg(s),false,false);
+  s.host.addView(panel,new FrameLayout.LayoutParams(width,mapH,Gravity.RIGHT|Gravity.TOP));
+  applyCustom(a,s);restoreLargeDisplay(a,s);
+ }
+ static String health(Activity activity){
+  State s=states.get(activity);
+  if(s==null)return "Layout: N/A";
+  long now=SystemClock.elapsedRealtime();
+  NatPrediction.Snapshot forecast=NatPrediction.freshSnapshot();
+  String gps=s.lm==null?"unavailable":NatSplitMath.fresh(now,s.fixAt,3000)?"fix":s.fixAt>=0?"stale":"waiting for fix";
+  return s.reason+"\nGPS: "+gps+" · fix age: "+age(now,s.fixAt)
+      +"\nNavigation content changed: "+age(now,s.navChangedAt)+" · polled: "+age(now,s.navReadAt)
+      +"\nNative route summary changed: "+age(now,s.routeChangedAt)
+      +"\nForecast: "+(forecast==null?"unavailable or stale":age(now,forecast.at))
+      +"\nNative viewport evidence: "+age(now,s.lastEvidence)+" · UI refresh: "+age(now,s.uiAt)
+      +"\nGear for zoom: "+NatReadOnlyVehicle.freshGear();
+ }
+ private static String age(long now,long then){return then<0||now<then?"N/A":(now-then)/1000+" s";}
+ private static void panelHeader(Activity a,State s,LinearLayout panel,String title,int flag){
+  LinearLayout header=row(a);header.setGravity(Gravity.CENTER_VERTICAL);
+  TextView label=text(a,title,14,fg(s),true);
+  label.setSingleLine(true);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+  header.addView(label,new LinearLayout.LayoutParams(0,-1,1));
+  Button close=new Button(a);close.setText("×");close.setTextSize(20);
+  close.setMinWidth(0);close.setMinimumWidth(0);close.setPadding(0,0,0,0);
+  close.setContentDescription(flag==NatSplitMath.BYD?"ปิดแผง BYD":"ปิดแผงนำทาง");
+  header.addView(close,new LinearLayout.LayoutParams(dp(a,48),-1));
+  close.setOnClickListener(v->choose(a,s.layout&~flag));
+  add(panel,header,dp(a,48));
+ }
+ private static void buildNavigation(Activity a,State s,int width,int mapH){
+  LinearLayout panel=vertical(a);s.navigation=panel;panel.setTag(OWN);panel.setBackgroundColor(surface(s));
+  panel.setPadding(dp(a,8),dp(a,5),dp(a,8),dp(a,8));
+  panelHeader(a,s,panel,"การนำทาง",NatSplitMath.NAVIGATION);
+  LinearLayout primary=row(a);primary.setGravity(Gravity.CENTER_VERTICAL);primary.setPadding(dp(a,10),dp(a,6),dp(a,10),dp(a,6));
+  primary.setBackground(bg(a,card(s),blue(s),16));
+  s.maneuverIcon=text(a,"",50,blue(s),true);
+  primary.addView(s.maneuverIcon,new LinearLayout.LayoutParams(dp(a,56),-1));
+  LinearLayout cue=vertical(a);cue.setGravity(Gravity.CENTER_VERTICAL);
+  primary.addView(cue,new LinearLayout.LayoutParams(0,-1,1));
+  s.nextTurn=text(a,"รอเส้นทาง",32,fg(s),true);s.nextTurn.setSingleLine(true);
+  s.nextTurn.setAutoSizeTextTypeUniformWithConfiguration(14,34,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+  s.navDetail=text(a,"",14,fg(s),false);s.navDetail.setMaxLines(2);s.navDetail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+  add(cue,s.nextTurn,-2);add(cue,s.navDetail,-2);add(panel,primary,dp(a,85));
+  add(panel,text(a,"ถัดไป · ระยะจากจุดก่อนหน้า",12,muted(s),true),dp(a,30));
+  LinearLayout timeline=vertical(a);panel.addView(timeline,new LinearLayout.LayoutParams(-1,0,1));
+  s.stepsEmpty=text(a,"รอข้อมูลเส้นทางจาก Maps",13,muted(s),false);add(timeline,s.stepsEmpty,dp(a,40));
+  s.stepRows=new LinearLayout[4];s.stepIcon=new TextView[4];s.stepText=new TextView[4];s.stepDistance=new TextView[4];
+  for(int i=0;i<4;i++){
+   LinearLayout step=row(a);step.setGravity(Gravity.CENTER_VERTICAL);step.setPadding(dp(a,6),0,dp(a,6),0);
+   LinearLayout.LayoutParams stepParams=new LinearLayout.LayoutParams(-1,0,1);stepParams.topMargin=dp(a,3);
+   timeline.addView(step,stepParams);step.setBackground(bg(a,card(s),0,8));s.stepRows[i]=step;
+   s.stepIcon[i]=text(a,"",24,blue(s),true);step.addView(s.stepIcon[i],new LinearLayout.LayoutParams(dp(a,28),-1));
+   s.stepText[i]=text(a,"",13,fg(s),false);s.stepText[i].setMaxLines(2);s.stepText[i].setEllipsize(android.text.TextUtils.TruncateAt.END);
+   step.addView(s.stepText[i],new LinearLayout.LayoutParams(0,-1,1));
+   s.stepDistance[i]=text(a,"",12,muted(s),true);s.stepDistance[i].setSingleLine(true);
+   step.addView(s.stepDistance[i],new LinearLayout.LayoutParams(-2,-1));step.setVisibility(View.GONE);
+  }
+  s.navRoute=text(a,"ETA และระยะทาง: N/A",14,fg(s),true);s.navRoute.setMaxLines(3);
+  s.navRoute.setBackground(bg(a,card(s),0,10));add(panel,s.navRoute,dp(a,56));
+  s.navSignal=text(a,"ระดับการจราจร: N/A · ดูสีบนแผนที่",12,muted(s),false);add(panel,s.navSignal,dp(a,28));
+  FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(width,mapH,Gravity.TOP|Gravity.LEFT);
+  params.leftMargin=s.applied.width;s.host.addView(panel,params);
+ }
+ private static void refreshNavigation(Activity a,State s,NatNavigationCard.RouteRead route){
+  long now=SystemClock.elapsedRealtime();
+  if(s.navReadAt<0||now-s.navReadAt>=1000){
+   s.navReadAt=now;
+   String[] guidance=FloatingMaps.guidanceText(a);
+   String oldTitle=s.nextTurn.getText().toString(),oldDetail=s.navDetail.getText().toString();
+   NatNativeGuidance.Snapshot nativeSteps=guidance==null?null:NatNativeGuidance.fresh();
+   NatUpcomingTurns.Current visible=guidance==null?null:NatUpcomingTurns.current(a.getWindow().peekDecorView());
+   NatNativeGuidance.Maneuver current=nativeSteps==null?null:nativeSteps.current;
+   Drawable maneuver=current==null?null:routeIcon(a,current,42);
+   if(maneuver==null&&visible!=null&&(current==null||visible.distance.equals(current.distance())
+       &&visible.road.equals(current.road)))maneuver=visible.maneuver;
+   if(maneuver!=null)maneuver.setBounds(0,0,dp(a,42),dp(a,42));
+   s.maneuverIcon.setCompoundDrawablesRelative(maneuver,null,null,null);
+   set(s.maneuverIcon,maneuver==null&&current!=null?current.arrow():"");
+   set(s.nextTurn,current!=null?current.distance():visible!=null?visible.distance:guidance==null?"รอเส้นทาง":guidance[0]);
+   set(s.navDetail,current!=null?mergeCue(current):visible!=null?visible.road:guidance==null?"":guidance[1]);
+   int count=nativeSteps==null?0:nativeSteps.upcoming.size();
+   s.stepsEmpty.setVisibility(count==0?View.VISIBLE:View.GONE);
+   set(s.stepsEmpty,nativeSteps==null?"รอข้อมูลเส้นทางที่กำลังนำทาง":"ไม่มีจุดถัดไป");
+   for(int i=0;i<4;i++){
+    s.stepRows[i].setVisibility(i<count?View.VISIBLE:View.GONE);
+    if(i>=count)continue;
+    NatNativeGuidance.Maneuver turn=nativeSteps.upcoming.get(i);
+    Drawable icon=routeIcon(a,turn,22);
+    s.stepIcon[i].setCompoundDrawablesRelative(icon,null,null,null);
+    set(s.stepIcon[i],icon==null?turn.arrow():"");set(s.stepText[i],mergeCue(turn));set(s.stepDistance[i],turn.distance());
+   }
+   if(guidance==null)s.navChangedAt=-1;
+   else if(!oldTitle.contentEquals(s.nextTurn.getText())||!oldDetail.contentEquals(s.navDetail.getText()))s.navChangedAt=now;
+  }
+  String distance=route!=null&&Double.isFinite(route.km)?routeDistance(route.km):"N/A";
+  String eta=route!=null&&route.eta!=null?route.eta:"N/A";
+  String duration=route!=null&&route.duration!=null?route.duration:"N/A";
+  String summary="เวลาเดินทาง "+duration+"\nถึง "+eta+"  ·  ระยะ "+distance+(route!=null&&route.held?"\nข้อมูลล่าสุด":"");
+  if(route==null){s.lastRoute=null;s.routeChangedAt=-1;}
+  else if(!route.held&&!summary.equals(s.lastRoute)){s.lastRoute=summary;s.routeChangedAt=now;}
+  set(s.navRoute,summary);
+ }
+ private static String mergeCue(NatNativeGuidance.Maneuver turn){
+  String label=turn.label();
+  return label.isEmpty()?turn.road:turn.road.isEmpty()?label:label+" · "+turn.road;
+ }
+ private static Drawable routeIcon(Activity a,NatNativeGuidance.Maneuver turn,int size){
+  if(turn.icon==null||!turn.icon.matches("maneuver_[a-z0-9_]{1,70}"))return null;
+  int id=a.getResources().getIdentifier(turn.icon,"drawable",a.getPackageName());
+  if(id==0)return null;
+  Drawable drawable=a.getDrawable(id);
+  if(drawable!=null){int px=dp(a,size);drawable.setBounds(0,0,px,px);}
+  return drawable;
+ }
+ private static String routeDistance(double km){
+  return km<1 ? String.format(Locale.US,"%.0f ม.",km*1000) : fmt(km,"กม.");
+ }
+ private static void buildFooter(Activity a,State s,int footerH){
+  LinearLayout footer=row(a);footer.setTag(OWN);footer.setBackgroundColor(s.dark?0xff080d14:0xffe8ecf1);footer.setPadding(dp(a,6),0,dp(a,6),0);s.footer=footer;
+  action(a,s,footer,"Layout",5,()->layoutMenu(a));
+  action(a,s,footer,"Favorites",2,()->NatFavorites.show(a));
+  s.smartButton=action(a,s,footer,"Smart EV",6,()->NatSmartEvMenu.show(a));
+  s.smartButton.setTooltipText("Smart EV • hold: Driver Mode");s.smartButton.setOnLongClickListener(v->{NatDriverWork.show(a);return true;});
+  s.evButton=action(a,s,footer,"EV Charging",0,()->NatMinimalEv.splitAction(a,0));
+  s.evButton.setTextColor(green(s));s.evButton.setTextSize(15);s.evButton.setTooltipText("EV Charging • กดค้างเพื่อค้นหาสถานีใน Maps เมื่อจอด");s.evButton.setOnLongClickListener(v->{NatMinimalEv.nearby(a);return true;});
+  action(a,s,footer,"OverDrive",7,()->NatV36Shortcuts.control(a));
+  action(a,s,footer,"Snow AI",8,()->NatV36Shortcuts.snow(a));
+  action(a,s,footer,"Clean",3,()->NatMinimalEv.splitAction(a,3));
+  action(a,s,footer,"Diagnostics",4,()->NatMinimalEv.splitAction(a,4));
+  s.host.addView(footer,new FrameLayout.LayoutParams(-1,footerH,Gravity.BOTTOM|Gravity.LEFT));
+ }
+ private static final String[] CUSTOM_KEYS={"range","power","forecast","route","climate","daily","cost","temperature","tyres","health","gps"};
+ private static final String[] CUSTOM_NAMES={"ระยะขับได้ / ODO","ความเร็ว / POWER","พลังงานที่ต้องใช้ / อัตราสิ้นเปลือง","ระยะทาง / ETA","อุณหภูมิแอร์","ระยะทาง / พลังงานวันนี้","ค่าไฟต่อหน่วย / ค่าไฟวันนี้","อุณหภูมิภายนอก / แบต","ลมยางหน้า / หลัง","SOH / BYD","GPS"};
  private static android.content.SharedPreferences customPrefs(Activity a){return a.getSharedPreferences("nat_v36_dashboard",0);}
  private static void applyCustom(Activity a,State s){
   if(s.detailsBody==null)return;
