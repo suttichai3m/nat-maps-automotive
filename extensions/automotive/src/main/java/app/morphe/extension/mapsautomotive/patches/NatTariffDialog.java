@@ -10,11 +10,22 @@ import java.util.Locale;
 
 final class NatTariffDialog {
     static void show(Activity activity, Runnable saved) {
-        if (!NatCloudPairing.parked()) {
+        NatV33Telemetry.request();
+        awaitParked(activity,saved,8);
+    }
+
+    private static void awaitParked(Activity activity,Runnable saved,int tries) {
+        if(activity.isDestroyed()||activity.isFinishing())return;
+        if(activity.hasWindowFocus()&&parked(activity)){open(activity,saved);return;}
+        if(tries>0&&!NatHistoryScreen.moving()){
             NatV33Telemetry.request();
-            Toast.makeText(activity, "ต้องเข้าเกียร์ P และมีความเร็ว 0 ล่าสุดก่อนตั้งค่าไฟ", Toast.LENGTH_LONG).show();
+            activity.getWindow().getDecorView().postDelayed(()->awaitParked(activity,saved,tries-1),250);
             return;
         }
+        Toast.makeText(activity,blockedReason(),Toast.LENGTH_LONG).show();
+    }
+
+    private static void open(Activity activity,Runnable saved) {
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
         TextView entry = new TextView(activity);
@@ -26,6 +37,10 @@ final class NatTariffDialog {
         receiptRate.setText("ใช้ราคาเฉลี่ยจากใบเสร็จสำหรับค่าเดินทางประมาณ");
         receiptRate.setChecked(NatV33Telemetry.useReceiptTariff(activity));
         body.addView(receiptRate);
+        TextView source = new TextView(activity);
+        source.setText(sourceLabel(activity,receiptRate.isChecked()));
+        body.addView(source);
+        receiptRate.setOnCheckedChangeListener((button,selected)->source.setText(sourceLabel(activity,selected)));
         boolean[] replace = {true};
         for (String[] keys : new String[][]{
                 {"4.00", "5.00", "6.00"}, {"7.00", "8.00", "9.00"},
@@ -58,15 +73,13 @@ final class NatTariffDialog {
         AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("ตั้งราคาค่าไฟ (บาท/kWh)")
                 .setView(scroll).setNegativeButton("ยกเลิก", null).setPositiveButton("บันทึก", null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            if (!NatCloudPairing.parked()) {
-                Toast.makeText(activity, "ยกเลิกการบันทึก เพราะสถานะจอดรถไม่พร้อม", Toast.LENGTH_LONG).show();
+            if (!parked(activity)) {
+                Toast.makeText(activity, blockedReason(), Toast.LENGTH_LONG).show();
                 dialog.dismiss();
                 return;
             }
-            double rate;
-            try { rate = Double.parseDouble(entry.getText().toString()); }
-            catch (NumberFormatException invalid) { rate = Double.NaN; }
-            if (!(rate >= 0 && NatDailyMath.validRate(rate))) {
+            double rate=NatDailyMath.tariffInput(entry.getText().toString());
+            if(!Double.isFinite(rate)){
                 entry.setError("กรอกราคา 0.00–100.00 บาท/kWh");
                 return;
             }
@@ -87,4 +100,24 @@ final class NatTariffDialog {
             }
         });
     }
+    static boolean parked(Activity activity) {
+        // Fast gear and speed are sampled on the same worker cadence.
+        return !activity.isDestroyed()&&!activity.isFinishing()&&!NatHistoryScreen.moving()
+                &&NatSplitScreen.parkedForZoom();
+    }
+
+    static String sourceLabel(Activity activity,boolean selected) {
+        if(!selected)return "แหล่งราคา: กำหนดเอง";
+        double average=NatHistoryStore.get(activity).receiptRate();
+        return Double.isFinite(average)&&average>=0&&average<=100
+                ? String.format(Locale.US,"แหล่งราคา: ค่าเฉลี่ยใบเสร็จ %.2f บาท/kWh",average)
+                : "แหล่งราคา: กำหนดเองชั่วคราว · ยังไม่มีค่าเฉลี่ยใบเสร็จที่ใช้ได้";
+    }
+
+    private static String blockedReason(){
+        if(NatHistoryScreen.moving())return "แก้ราคาค่าไฟไม่ได้ขณะรถเคลื่อนที่";
+        if(!"P".equals(NatReadOnlyVehicle.freshGear()))return "ยังยืนยันเกียร์ P ไม่ได้ · เข้าเกียร์ P แล้วลองอีกครั้ง";
+        return "ยังยืนยันความเร็ว 0 ล่าสุดไม่ได้ · รอข้อมูลรถแล้วลองอีกครั้ง";
+    }
+
 }

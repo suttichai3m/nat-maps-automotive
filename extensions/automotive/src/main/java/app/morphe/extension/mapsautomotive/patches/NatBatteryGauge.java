@@ -3,6 +3,7 @@ package app.morphe.extension.mapsautomotive.patches;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.drawable.Drawable;
 import android.widget.TextView;
 import java.util.Objects;
 
@@ -12,9 +13,15 @@ final class NatBatteryGauge extends TextView {
     private Integer percent;
     private boolean held;
     private int gaugeColor;
+    private final Drawable frame;
 
     NatBatteryGauge(Context context) {
         super(context);
+        int frameId = getResources().getIdentifier("nat_battery_frame","drawable",context.getPackageName());
+        frame = frameId==0?null:context.getDrawable(frameId).mutate();
+        int terminalInset=Math.round(12*getResources().getDisplayMetrics().density);
+        setPadding(0,0,terminalInset,0);
+
     }
 
     void reading(Integer value, int color, boolean isHeld, int ink) {
@@ -31,26 +38,27 @@ final class NatBatteryGauge extends TextView {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        float dp = getResources().getDisplayMetrics().density;
-        float left = 5 * dp, top = 4 * dp, right = getWidth() - 13 * dp;
-        float bottom = getHeight() - 3 * dp;
-        if (right > left + 4 * dp && bottom > top) {
-            int color = gaugeColor;
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(color);
-            float third = (bottom - top) / 3;
-            canvas.drawRoundRect(right, top + third, right + 7 * dp, bottom - third, dp, dp, paint);
-            if (percent != null && percent > 0) {
-                float width = (right - left - 4 * dp) * NatChargingRescueRules.batteryFill(percent) / 100f;
-                paint.setAlpha(held ? 70 : 148);
-                canvas.drawRoundRect(left + 2 * dp, top + 2 * dp, left + 2 * dp + width,
-                        bottom - 2 * dp, 3 * dp, 3 * dp, paint);
+        int w=getWidth(), h=getHeight();
+        if(w>20&&h>16){
+            float left=w*(8f/120), right=w*(101f/120);
+            float top=h*(8f/50), bottom=h*(42f/50);
+            if(percent!=null&&percent>0){
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(gaugeColor);paint.setAlpha(held?70:100);
+                float fill=(right-left)*NatChargingRescueRules.batteryFill(percent)/100f;
+                canvas.drawRoundRect(left,top,left+fill,bottom,3,3,paint);
             }
-            paint.setColor(color);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setAlpha(held ? 150 : 255);
-            paint.setStrokeWidth(2.5f * dp);
-            canvas.drawRoundRect(left, top, right, bottom, 6 * dp, 6 * dp, paint);
+            if(frame!=null){
+                frame.setBounds(0,0,w,h);
+                frame.setTint(gaugeColor);
+                frame.draw(canvas);
+            }else{
+                paint.setColor(gaugeColor);paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(Math.max(2,h*.06f));
+                canvas.drawRoundRect(w*.033f,h*.08f,w*.875f,h*.92f,h*.15f,h*.15f,paint);
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawRoundRect(w*.91f,h*.3f,w*.982f,h*.7f,3,3,paint);
+            }
         }
         super.onDraw(canvas);
     }

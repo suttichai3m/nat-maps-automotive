@@ -1,6 +1,11 @@
 package app.morphe.extension.mapsautomotive.patches;
 final class NatDailyMath {
  private NatDailyMath(){}
+ static double tariffInput(String text){
+  if(text==null||!text.matches("[0-9]{1,3}(\\.[0-9]{1,2})?"))return Double.NaN;
+  double value=Double.parseDouble(text);
+  return validRate(value)?value:Double.NaN;
+ }
  static boolean validRate(double x){return Double.isFinite(x)&&x>=0&&x<=100;}
  static double cost(double kwh,double rate){return Double.isFinite(kwh)&&kwh>=0&&validRate(rate)?kwh*rate:Double.NaN;}
  static double range(double energy,double rate){return Double.isFinite(energy)&&energy>=0&&Double.isFinite(rate)&&rate>0&&rate<=99.9?energy*100/rate:Double.NaN;}

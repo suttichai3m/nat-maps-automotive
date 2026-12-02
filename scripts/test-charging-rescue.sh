@@ -17,6 +17,30 @@ final class TestRescue {
     assert NatChargingRescueRules.batteryFill(soc) == (soc == null ? 0 : Math.max(0,soc));
    }
   }
+  int[] values={-61,-21,0,5,15,54,100};
+  String[] colors={"RED","RED","RED","ORANGE","YELLOW","GREEN","GREEN"};
+  for(int i=0;i<values.length;i++){
+   assert NatChargingRescueRules.batteryBand(values[i]).name().equals(colors[i]);
+   assert NatChargingRescueRules.batteryFill(values[i])==Math.max(0,values[i]);
+  }
+  assert NatChargingRescueRules.batteryBand(null).name().equals("GREY");
+  assert NatDailyMath.tariffInput("0.00")==0;
+  assert NatDailyMath.tariffInput("7.50")==7.5;
+  assert NatDailyMath.tariffInput("100.00")==100;
+  for(String invalid:new String[]{"","-1","7.500","100.01","NaN"})assert Double.isNaN(NatDailyMath.tariffInput(invalid));
+  assert NatVehicleSignalRules.battery12v(7,7,8).equals("Normal");
+  assert NatVehicleSignalRules.battery12v(8L,7,8).equals("Low");
+  assert NatVehicleSignalRules.battery12v(7.0,7,8).equals("—");
+  assert NatVehicleSignalRules.battery12v(7,7,7).equals("—");
+  assert NatVehicleSignalRules.battery12v(7,Integer.MIN_VALUE,Integer.MIN_VALUE).equals("—");
+  // Wire tags from the existing Maps forecast parser. Include a non-charging intermediate stop.
+  byte[] bytes={42,6,10,4,8,20,32,40,42,12,10,6,8,30,16,24,32,15,18,2,8,76,
+                42,8,10,4,8,50,32,60,18,0};
+  var plan=BydForecast.plannedCharges(BydForecast.parse(bytes));
+  assert plan.size()==2;
+  assert plan.get(0).number==1&&plan.get(0).distanceM==50&&plan.get(0).driveSeconds==55;
+  assert plan.get(0).arrivalWh==24&&plan.get(0).targetWh==76;
+  assert plan.get(1).number==2&&plan.get(1).distanceM==100;
   assert NatChargingRescueRules.batteryFill(100) == 100;
   assert NatChargingRescueRules.batteryFill(-61) == 0;
   assert NatChargingRescueRules.canTryStationFallback(401);
@@ -35,9 +59,9 @@ final class TestRescue {
   assert Double.isNaN(NatChargingRescueRules.stationSoc(20,5,.2,Double.NaN));
   assert NatChargingRescueRules.stationSoc(5,35,.2,60) < 0;
   assert NatChargingRescueRules.stationSoc(9,3,.2,60) < 15;
-  System.out.println("PASS: charging state, reserve settings, hysteresis, reroute, missing feed, battery fill and station screening");
+  System.out.println("PASS: charging state, battery colors and fill, verified 12V mappings, tariff parsing and ordered Maps charging stops");
  }
 }
 JAVA
-javac -encoding UTF-8 -d "$classes" "$src/NatChargingRescueRules.java" "$classes/TestRescue.java"
+javac -encoding UTF-8 -d "$classes" "$src/NatChargingRescueRules.java" "$src/NatDailyMath.java" "$src/NatVehicleSignalRules.java" "$src/BydForecast.java" "$classes/TestRescue.java"
 java -ea -cp "$classes" app.morphe.extension.mapsautomotive.patches.TestRescue

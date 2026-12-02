@@ -21,6 +21,7 @@ final class NatPrediction {
     static Snapshot freshSnapshot(){Snapshot s=snapshot;return s!=null&&BydBatteryPatch.isActive()&&NatStabilityMath.fresh(SystemClock.elapsedRealtime(),s.at)?s:null;}
     static synchronized void clear(){snapshot=null;live.setSession(-1);live.endRoute();}
     static final class Snapshot {
+        java.util.List<BydForecast.PlannedCharge> planned=java.util.Collections.emptyList();
         final long at,session; final double soc, capacity, km; final int google, charges; final String plan; final int next; final double nextKm; final double remainingKwh;
         Snapshot(double s,double c,double d,int g,int n,String plan,int next,double nextKm,double remainingKwh,long session) { at=SystemClock.elapsedRealtime(); this.session=session; soc=s; capacity=c; km=d; google=g; charges=n; this.plan=plan; this.next=next; this.nextKm=nextKm; this.remainingKwh=remainingKwh; }
     }
@@ -37,7 +38,27 @@ final class NatPrediction {
         }
         BydForecast.Stop first=f.stops.get(0);
         live.setSession(session);
-        snapshot=new Snapshot(soc,capacityWh/1000.0,f.totalDistanceM()/1000.0,signed(f.finalArrivalWh(),capacityWh),f.chargeStops(),plan.toString(),first.hasArrival?signed(first.arrivalWh,capacityWh):Integer.MIN_VALUE,first.distanceM/1000.0,NatStabilityMath.remainingKwh(currentWh,f.finalArrivalWh(),minimumAdded,complete),session);
+        Snapshot nextSnapshot=new Snapshot(soc,capacityWh/1000.0,f.totalDistanceM()/1000.0,signed(f.finalArrivalWh(),capacityWh),f.chargeStops(),plan.toString(),first.hasArrival?signed(first.arrivalWh,capacityWh):Integer.MIN_VALUE,first.distanceM/1000.0,NatStabilityMath.remainingKwh(currentWh,f.finalArrivalWh(),minimumAdded,complete),session);
+        nextSnapshot.planned=BydForecast.plannedCharges(f);
+        snapshot=nextSnapshot;
+    }
+    static String chargingPlan(Snapshot forecast) {
+        if(forecast==null||forecast.planned.isEmpty())return "";
+        StringBuilder details=new StringBuilder();
+        int capacityWh=(int)Math.round(forecast.capacity*1000);
+        for(BydForecast.PlannedCharge stop:forecast.planned){
+            if(details.length()>0)details.append("\n\n");
+            details.append(String.format(Locale.US,"จุดชาร์จ %02d",stop.number));
+            if(stop.distanceM>=0)details.append(" · ").append(fmt(stop.distanceM/1000.0)).append(" กม.");
+            if(stop.driveSeconds>0)details.append(" · ขับ ").append(stop.driveSeconds/60).append(" นาที");
+            if(stop.arrivalWh!=BydForecast.NO_ENERGY)
+                details.append("\nSOC ถึงจุดชาร์จ ").append(energyPercent(stop.arrivalWh,capacityWh));
+            if(stop.targetWh>0&&stop.targetWh<=capacityWh)
+                details.append(" → เป้าหมายขั้นต่ำ ").append(energyPercent(stop.targetWh,capacityWh));
+            if(stop.chargeSeconds>0)details.append(" · ชาร์จ ").append(Math.round(stop.chargeSeconds/60.0)).append(" นาที");
+            if(stop.powerW>0)details.append(" · ").append(fmt(stop.powerW/1000.0)).append(" kW");
+        }
+        return details.append("\n\nชื่อสถานี ที่อยู่ และพิกัดยังไม่มีในข้อมูลพลังงานที่ได้รับจาก Maps").toString();
     }
     private static int signed(int wh,int cap){return NatStabilityMath.signedSoc(wh,cap,BydDisplayCurve.shown(wh,cap));}
     private static String energyPercent(int wh,int cap) { return wh<=0 ? fmt(wh*100.0/cap)+"%" : BydDisplayCurve.shown(wh,cap)+"%"; }

@@ -2,6 +2,7 @@ package app.morphe.extension.mapsautomotive.patches;
 import android.content.Context;
 import android.os.SystemClock;
 import java.lang.reflect.Method;
+import java.lang.reflect.InvocationTargetException;
 /** Named, documented read-only SDK calls. No wrappers overriding permission checks. */
 final class NatReadOnlyVehicle {
  static final class Values{final long at;final String gear,front,rear,lowVoltage;Values(long a,String g,String f,String r,String l){at=a;gear=g;front=f;rear=r;lowVoltage=l;}}
@@ -34,13 +35,52 @@ final class NatReadOnlyVehicle {
       new String[]{"P","R","N","D","S","M"},new String[]{"P","R","N","D","S","M"});
   gearReading=new GearReading(now,position);
  }
+ private static volatile String voltageFailure="UNKNOWN";
+ private static volatile String voltageDetail="SDK ยังไม่ตอบกลับ";
+ private static volatile long lastVoltageAt=-1;
+
+ static String voltageLevel(){
+  if("PERMISSION DENIED".equals(voltageFailure)||"UNSUPPORTED".equals(voltageFailure))return voltageFailure;
+  Values sample=read();
+  if(sample!=null&&"Normal".equals(sample.lowVoltage))return "NORMAL";
+  if(sample!=null&&"Low".equals(sample.lowVoltage))return "LOW";
+  return lastVoltageAt>=0&&!NatSplitMath.fresh(SystemClock.elapsedRealtime(),lastVoltageAt,15000)?"STALE":"UNKNOWN";
+ }
+ static String voltageDiagnostics(){
+  return "BYDAutoBodyworkDevice.getBatteryVoltageLevel · "+voltageLevel()+" · "+voltageDetail;
+ }
+
+ private static void failure(Throwable error){
+  Throwable cause=error instanceof InvocationTargetException&&error.getCause()!=null?error.getCause():error;
+  if(cause instanceof SecurityException)voltageFailure="PERMISSION DENIED";
+  else if(cause instanceof ClassNotFoundException||cause instanceof NoSuchMethodException
+          ||cause instanceof UnsupportedOperationException)voltageFailure="UNSUPPORTED";
+  else voltageFailure="UNKNOWN";
+  voltageDetail=cause.getClass().getSimpleName();
+ }
+
+ private static String readVoltage(long now) {
+  if(voltage==null){voltageFailure="UNSUPPORTED";voltageDetail="ไม่พบ method";return "—";}
+  try {
+   Object raw=voltage.invoke(body);
+   String mapped=NatVehicleSignalRules.battery12v(raw,
+       constant(bc,"BODYWORK_BATTERY_VOLTAGE_LEVEL_NORMAL"),constant(bc,"BODYWORK_BATTERY_VOLTAGE_LEVEL_LOW"));
+   if(raw instanceof Enum<?>)voltageDetail="enum="+((Enum<?>)raw).name();
+   else if(raw instanceof Number)voltageDetail="raw="+raw+" · "+raw.getClass().getSimpleName();
+   else voltageDetail=raw==null?"raw=null":"ชนิดข้อมูล "+raw.getClass().getSimpleName();
+   voltageDetail+=" · matched="+!"—".equals(mapped);
+   voltageFailure="UNKNOWN";
+   if(!"—".equals(mapped))lastVoltageAt=now;
+   return mapped;
+  }catch(Exception error){failure(error);return "—";}
+ }
  static void poll(Context c){
   long now=SystemClock.elapsedRealtime();if(last>=0&&now-last<5000)return;last=now;
   String g="—",f="—",r="—",v="—";
   pollGear(c);
-  if(body==null&&now-bodyTry>=30000){bodyTry=now;try{bc=Class.forName("android.hardware.bydauto.bodywork.BYDAutoBodyworkDevice");try{door=bc.getMethod("getDoorState",int.class);}catch(NoSuchMethodException e){door=null;}try{voltage=bc.getMethod("getBatteryVoltageLevel");}catch(NoSuchMethodException e){voltage=null;}body=bc.getMethod("getInstance",Context.class).invoke(null,c.getApplicationContext());}catch(Throwable e){body=null;}}
+  if(body==null&&now-bodyTry>=30000){bodyTry=now;try{bc=Class.forName("android.hardware.bydauto.bodywork.BYDAutoBodyworkDevice");try{door=bc.getMethod("getDoorState",int.class);}catch(NoSuchMethodException e){door=null;}try{voltage=bc.getMethod("getBatteryVoltageLevel");}catch(NoSuchMethodException e){voltage=null;}body=bc.getMethod("getInstance",Context.class).invoke(null,c.getApplicationContext());}catch(Throwable e){body=null;failure(e);}}
   g=freshGear();
-  if(body!=null){f=door("LEFT_FRONT")+" / "+door("RIGHT_FRONT");r=door("LEFT_REAR")+" / "+door("RIGHT_REAR");v=match(bc,get(voltage,body),"BODYWORK_BATTERY_VOLTAGE_LEVEL_",new String[]{"NORMAL","LOW"},new String[]{"Normal","Low"});}
+  if(body!=null){f=door("LEFT_FRONT")+" / "+door("RIGHT_FRONT");r=door("LEFT_REAR")+" / "+door("RIGHT_REAR");v=readVoltage(now);}
   values=new Values(now,g,f,r,v);diag="Read-only SDK • gearbox="+(gearbox!=null)+" • bodywork="+(body!=null)+" • unknown values not inferred";
   if(BydBatteryPatch.isActive()&&("Normal".equals(v)||"Low".equals(v))
      &&(!v.equals(voltageStatus)||now-voltageRecorded>=180000)){

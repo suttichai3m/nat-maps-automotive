@@ -18,6 +18,16 @@ final class NatChargingRescueRules {
         return Mode.NORMAL_EV_DASHBOARD;
     }
 
+    enum BatteryBand { GREEN,YELLOW,ORANGE,RED,GREY }
+
+    static BatteryBand batteryBand(Integer soc) {
+        if(soc==null)return BatteryBand.GREY;
+        if(soc<=0)return BatteryBand.RED;
+        if(soc<10)return BatteryBand.ORANGE;
+        if(soc<20)return BatteryBand.YELLOW;
+        return BatteryBand.GREEN;
+    }
+
     static int batteryFill(Integer value) {
         return value == null ? 0 : Math.max(0, Math.min(100, value));
     }

@@ -296,8 +296,8 @@ final class NatSmartEvMenu {
   java.time.ZoneId zone=java.time.ZoneId.of("Asia/Bangkok");
   java.time.LocalDate today=java.time.LocalDate.now(zone);
   java.time.LocalDate[] starts={today,today.with(java.time.DayOfWeek.MONDAY),today.withDayOfMonth(1),today.withDayOfYear(1)};
-  NatReadOnlyVehicle.Values current=NatReadOnlyVehicle.read();
-  metric("สถานะล่าสุดจาก SDK",current==null?"N/A":current.lowVoltage);
+  metric("สถานะล่าสุดจาก SDK",NatReadOnlyVehicle.voltageLevel());
+  line(NatReadOnlyVehicle.voltageDiagnostics());
   line("แรงดันจริง · SOC · อุณหภูมิ · สุขภาพแบต · DC/DC: N/A");
   long since=starts[period].atStartOfDay(zone).toInstant().toEpochMilli();
   try{

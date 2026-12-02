@@ -103,6 +103,35 @@ final class BydForecast {
     }
 
     /** Parses VehicleEnergyForecast bytes; throws IllegalArgumentException on malformed input. */
+    static final class PlannedCharge {
+        final int number, distanceM, driveSeconds, arrivalWh, targetWh, chargeSeconds, powerW;
+        PlannedCharge(int number,int distanceM,int driveSeconds,Stop stop) {
+            this.number=number;
+            this.distanceM=distanceM;
+            this.driveSeconds=driveSeconds;
+            arrivalWh=stop.hasArrival?stop.arrivalWh:NO_ENERGY;
+            targetWh=stop.minDepartureWh;
+            chargeSeconds=stop.chargeTimeS;
+            powerW=stop.chargePowerW;
+        }
+    }
+
+    static List<PlannedCharge> plannedCharges(Forecast forecast) {
+        List<PlannedCharge> result=new ArrayList<>();
+        long distance=0, duration=0;
+        boolean distanceKnown=true,timeKnown=true;
+        for(Stop stop:forecast.stops){
+            if(stop.distanceM<=0)distanceKnown=false;
+            if(stop.timeS<=0)timeKnown=false;
+            distance+=Math.max(0,stop.distanceM);
+            duration+=Math.max(0,stop.timeS);
+            if(stop.charging)result.add(new PlannedCharge(result.size()+1,
+                    distanceKnown?(int)Math.min(Integer.MAX_VALUE,distance):-1,
+                    timeKnown?(int)Math.min(Integer.MAX_VALUE,duration):-1,stop));
+        }
+        return java.util.Collections.unmodifiableList(result);
+    }
+
     static Forecast parse(byte[] proto) {
         if (proto == null) throw new IllegalArgumentException("no forecast bytes");
         Forecast forecast = new Forecast();
