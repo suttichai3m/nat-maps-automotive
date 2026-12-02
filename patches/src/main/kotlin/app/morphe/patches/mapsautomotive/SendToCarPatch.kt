@@ -385,6 +385,18 @@ private fun BytecodePatchContext.expandSendToCarLinks(): String {
         ExternalLabel("morphe_dynamic_link", code[call]),
         ExternalLabel("morphe_short_link_expanded", code[call + 8]),
     )
+    requireExtensionMethod(SEND_TO_CAR_LINKS_CLASS, "queueDirectTrip", listOf("Ljava/lang/Object;", INTENT, URI), "Z")
+    mutable.addInstructionsWithLabels(
+        0,
+        """
+            invoke-static/range { p0 .. p2 }, $SEND_TO_CAR_LINKS_CLASS->queueDirectTrip(Ljava/lang/Object;$INTENT$URI)Z
+            move-result v0
+            if-eqz v0, :morphe_native_link
+            const/4 v0, 0x0
+            return v0
+        """.trimIndent(),
+        ExternalLabel("morphe_native_link", code[0]),
+    )
     sendToCarLogger.info(
         "Send to car links: $site at $call (getDynamicLink $getter, pattern $pattern), " +
             "listener ${block.listener}, continuation $url + $open, sent-trip clear $tripHelper + $clearTrip",

@@ -97,6 +97,10 @@ final class NatSendToCarRoute {
         return url.length() <= 2048 ? url : null;
     }
 
+    static String destinationPreview(String destination) {
+        return "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + encode(destination);
+    }
+
     private static String encode(String text) {
         try {
             return URLEncoder.encode(text, "UTF-8");

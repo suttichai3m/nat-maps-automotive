@@ -148,6 +148,23 @@ public final class SendToCarLinks {
         }
     }
 
+    /** Long Maps URLs reach the parser before the Firebase short-link branch. */
+    public static boolean queueDirectTrip(Object processor, Intent intent, Uri referrer) {
+        try {
+            if (!(processor instanceof Target) || intent == null || !SafeMode.on(SafeMode.SEND_TO_CAR)
+                    || !Intent.ACTION_VIEW.equals(intent.getAction()) || !intent.hasExtra(SEND_TO_CAR_EXTRA)) return false;
+            String type = intent.getStringExtra(SEND_TO_CAR_EXTRA);
+            String url = intent.getDataString();
+            if (type == null || "NONE".equals(type) || url == null || !isMapsUrl(url)) return false;
+            Target target = (Target) processor;
+            return mainHandler().post(() -> queueTrip(target, SendToCarPush.mapsActivity(), intent, referrer,
+                    new Result(url, "direct Maps URL"), intentType(type)));
+        } catch (RuntimeException failure) {
+            ReportLog.w(TAG, "sent Maps URL left with its native handler", failure);
+            return false;
+        }
+    }
+
     /** A link's expansion: when it was queued, then when the worker took it up (SystemClock.elapsedRealtime). */
     static final class InFlight {
         volatile long since;
@@ -192,6 +209,7 @@ public final class SendToCarLinks {
         final Result result;
         final String type;
         final long received = SystemClock.elapsedRealtime();
+        boolean autoPreviewAttempted;
         PendingRoute(Activity screen, Target target, Intent intent, Uri referrer, Result result, String type) {
             this.screen = new WeakReference<>(screen);
             this.target = new WeakReference<>(target);
@@ -249,8 +267,18 @@ public final class SendToCarLinks {
             return;
         }
         PendingRoute shown = pendingRoute;
-        android.app.AlertDialog prompt = new android.app.AlertDialog.Builder(screen).setTitle("ได้รับปลายทางจากโทรศัพท์")
-                .setItems(new String[]{"เพิ่มเป็นจุดแวะถัดไป", "เริ่มเส้นทางใหม่", "ยกเลิก"}, (dialog, choice) -> {
+        String place = NatSendToCarRoute.sentPlace(shown.result.url);
+        if (NatNativeGuidance.verifiedIdle() && !shown.autoPreviewAttempted && !place.isEmpty()) {
+            shown.autoPreviewAttempted = true;
+            Result preview = new Result(NatSendToCarRoute.destinationPreview(place), "sent destination preview");
+            if (maySubmit(screen, shown) && submitRoute(shown, preview)) {
+                Toast.makeText(screen, "ได้รับปลายทางจากโทรศัพท์: " + place, Toast.LENGTH_LONG).show();
+                return;
+            }
+        }
+        android.app.AlertDialog prompt = new android.app.AlertDialog.Builder(screen)
+                .setTitle(place.isEmpty()?"ได้รับปลายทางจากโทรศัพท์":place+" · จากโทรศัพท์")
+                .setItems(new String[]{"ดูตัวอย่างเพิ่มจุดแวะ", "แทนที่ปลายทาง • ดูเส้นทาง", "ยกเลิก"}, (dialog, choice) -> {
                     if (choice == 2) {
                         cancelPending(shown);
                         return;
@@ -359,16 +387,25 @@ public final class SendToCarLinks {
             return;
         }
         if (sentTrip) {
-            if (screen == null) return;
-            if (!hasPendingRoute() || !result.url.equals(pendingRoute.result.url)) {
-                if (routeDialog != null) routeDialog.dismiss();
-                pendingRoute = new PendingRoute(screen, target, intent, referrer, result, type);
-            }
-            if (routeChangeParked() && screen.hasWindowFocus()) showPendingRoute(screen);
-            scheduleRoutePrompt();
+            queueTrip(target, screen == null ? SendToCarPush.mapsActivity() : screen, intent, referrer, result, type);
             return;
         }
-        openResolved(target, intent, referrer, result, sentTrip, type);
+        openResolved(target, intent, referrer, result, false, type);
+    }
+
+    private static void queueTrip(Target target, Activity screen, Intent intent, Uri referrer, Result result, String type) {
+        if (screen == null || screen.isFinishing() || screen.isDestroyed()) {
+            // The original native saved trip is kept for the next launch.
+            SendToCarStatus.recordTrip(Utils.getContext(), type, SendToCarStatus.SCREEN_CLOSED);
+            return;
+        }
+        SendToCarStatus.recordTripSeen(Utils.getContext());
+        if (!hasPendingRoute() || !result.url.equals(pendingRoute.result.url)) {
+            if (routeDialog != null) routeDialog.dismiss();
+            pendingRoute = new PendingRoute(screen, target, intent, referrer, result, type);
+        }
+        if (routeChangeParked() && screen.hasWindowFocus()) showPendingRoute(screen);
+        scheduleRoutePrompt();
     }
 
     private static boolean openResolved(Target target, Intent intent, Uri referrer, Result result,
