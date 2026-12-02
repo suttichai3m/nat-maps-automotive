@@ -5,6 +5,8 @@ import java.lang.reflect.Method;
 /** Named, documented read-only SDK calls. No wrappers overriding permission checks. */
 final class NatReadOnlyVehicle {
  static final class Values{final long at;final String gear,front,rear,lowVoltage;Values(long a,String g,String f,String r,String l){at=a;gear=g;front=f;rear=r;lowVoltage=l;}}
+ private static long voltageRecorded=-1;
+ private static String voltageStatus;
  private static volatile Values values;private static volatile String diag="Vehicle SDK • waiting";private static long last=-1,gearTry=-60000,bodyTry=-60000;
  private static Object gearbox,body;private static Class<?> gc,bc;private static Method gear,door,voltage;private static final int NA=Integer.MIN_VALUE;
  static Values read(){Values v=values;return BydBatteryPatch.isActive()&&v!=null&&NatSplitMath.fresh(SystemClock.elapsedRealtime(),v.at,15000)?v:null;}
@@ -40,5 +42,10 @@ final class NatReadOnlyVehicle {
   g=freshGear();
   if(body!=null){f=door("LEFT_FRONT")+" / "+door("RIGHT_FRONT");r=door("LEFT_REAR")+" / "+door("RIGHT_REAR");v=match(bc,get(voltage,body),"BODYWORK_BATTERY_VOLTAGE_LEVEL_",new String[]{"NORMAL","LOW"},new String[]{"Normal","Low"});}
   values=new Values(now,g,f,r,v);diag="Read-only SDK • gearbox="+(gearbox!=null)+" • bodywork="+(body!=null)+" • unknown values not inferred";
+  if(BydBatteryPatch.isActive()&&("Normal".equals(v)||"Low".equals(v))
+     &&(!v.equals(voltageStatus)||now-voltageRecorded>=180000)){
+   NatHistoryStore.get(c).recordVoltageStatus(System.currentTimeMillis(),v);
+   voltageStatus=v;voltageRecorded=now;
+  }
  }
 }

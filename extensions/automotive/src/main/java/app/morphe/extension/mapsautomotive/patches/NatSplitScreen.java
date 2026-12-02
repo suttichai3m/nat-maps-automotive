@@ -92,18 +92,28 @@ final class NatSplitScreen {
  private static final class State {
   FrameLayout host;View nativeView;FrameLayout.LayoutParams original,applied;
   LinearLayout panel,navigation,footer,detailsBody;TextView nextTurn,navDetail,navRoute,navSignal;TextView maneuverIcon;TextView[] stepIcon,stepText,stepDistance;LinearLayout[] stepRows;TextView stepsEmpty;TextView driverSummary;Button evButton,smartButton;TextView soc,arrival,arrivalLabel,speed,power,remaining,rate,distance,eta,gps,byd,heading;
-  ImageView hero;FrameLayout heroFrame;LinearLayout zoomCard;TextView zoomTitle,zoomValue,zoomHint,zoomSource,zoomLabel;TextView todayDuration,todayRate,todayPerKm;TextView range,sdkRange,learnedRate,odo,acDriver,acPassenger,todayKm,todayEnergy,tariff,todayCost,dayNote,outside,battTemp,motorTemp,thermalStatus,soh,tyresFront,tyresRear;LocationManager lm;LocationListener listener;
+  ImageView hero;FrameLayout heroFrame;LinearLayout zoomCard;TextView zoomTitle,zoomValue,zoomHint,zoomSource,zoomLabel;TextView todayDuration,todayRate,todayPerKm;TextView range,sdkRange,learnedRate,odo,acDriver,acPassenger,todayKm,todayEnergy,tariff,todayCost,dayNote,outside,battTemp,motorTemp,thermalStatus,soh,tyresFront,tyresRear;
   WeakReference<View> blocked;int blockedW,blockedH;
-  long navReadAt=-1,uiAt=-1,gpsRetryAt,navChangedAt=-1,routeChangedAt=-1,gpsListeningAt=-1;
+  long navReadAt=-1,uiAt=-1,navChangedAt=-1,routeChangedAt=-1;
   String lastRoute;
   NatChargingRescue rescue;
   LinearLayout normalMetrics;
   final java.util.Map<String,TextView> largeDisplayMetrics=new java.util.LinkedHashMap<>();
   int layout;
-  long bearingAt=-1,fixAt=-1,started,lastEvidence=-1,retryAt;
+  long bearingAt=-1,started,lastEvidence=-1,retryAt;
   long forecastAt=-1,forecastSession=-1;double forecastEnergy=Double.NaN,forecastKm=Double.NaN;int forecastSoc;WeakReference<View> forecastPanel;
   int heroNormalHeight,heroZoomHeight;
   double bearing=Double.NaN,turn=Double.NaN;
+  final NatHybridLocationEngine location=new NatHybridLocationEngine(fix->{
+   long at=fix.getElapsedRealtimeNanos()/1000000;
+   if(!fix.hasBearing()||!fix.hasSpeed()||
+       (fix.hasBearingAccuracy()&&fix.getBearingAccuracyDegrees()>30)){
+    bearingAt=-1;bearing=turn=Double.NaN;return;
+   }
+   turn=NatSplitMath.turn(bearing,fix.getBearing(),fix.getSpeed()*3.6,at-bearingAt);
+   bearing=fix.getBearing();bearingAt=at;
+  });
+
   boolean dark,requested,resumeChecked;String reason="Full Map (default)";
  }
  private static boolean shown(View v){return v!=null&&v.isShown()&&v.getAlpha()>0&&v.getWidth()>0&&v.getHeight()>0;}
@@ -125,8 +135,8 @@ final class NatSplitScreen {
  }
  private static void remove(View v){if(v!=null&&v.getParent() instanceof ViewGroup)((ViewGroup)v.getParent()).removeView(v);}
  private static void stopGps(State s){
-  if(s.listener!=null&&s.lm!=null)try{s.lm.removeUpdates(s.listener);}catch(RuntimeException ignored){}
-  s.listener=null;s.lm=null;s.gpsListeningAt=-1;s.bearingAt=s.fixAt=-1;s.bearing=s.turn=Double.NaN;
+  s.location.stop();
+  s.bearingAt=-1;s.bearing=s.turn=Double.NaN;
  }
  private static void removeUi(State s){
   if(s.rescue!=null)remove(s.rescue.view);s.rescue=null;s.normalMetrics=null;s.largeDisplayMetrics.clear();
@@ -167,7 +177,12 @@ final class NatSplitScreen {
   if(a==null)return;if(a.isDestroyed()||a.isFinishing()){clear(a);return;}
   State s=state(a);
   if(!s.resumeChecked&&a.hasWindowFocus()){s.resumeChecked=true;s.layout=savedLayout(a);s.requested=s.layout!=0&&!NatMinimalEv.evMode(a);}
-  if(!enabled(a)||!SafeMode.on(a,SafeMode.BYD_BATTERY)||!NatMinimalEv.enabled(a)){if(s.nativeView!=null)restore(s);return;}
+  if(!SafeMode.on(a,SafeMode.BYD_BATTERY)){if(s.nativeView!=null)restore(s);else stopGps(s);return;}
+  if(!enabled(a)||!NatMinimalEv.enabled(a)){
+   if(s.nativeView!=null)restore(s);
+   if(root!=null&&a.hasWindowFocus())s.location.update(a,SystemClock.elapsedRealtime());else stopGps(s);
+   return;
+  }
   if(root==null||!a.hasWindowFocus()){suspend(a);return;}
   try{
    View content=a.findViewById(android.R.id.content);
@@ -211,14 +226,7 @@ final class NatSplitScreen {
     build(a,s,side,mapH,footer);
     s.reason="Split attached; awaiting geometry check";
    }
-   if(s.panel!=null){
-    long gpsEvidence=s.fixAt>=0?s.fixAt:s.gpsListeningAt;
-    if(s.listener!=null&&gpsEvidence>=0&&now-gpsEvidence>=45000&&now>=s.gpsRetryAt){
-     stopGps(s);
-     s.gpsRetryAt=now+5000;
-    }
-    if(s.listener==null&&now>=s.gpsRetryAt){s.gpsRetryAt=now+5000;listen(a,s);}
-   }
+   if(s.panel!=null||s.navigation!=null)s.location.update(a,now);
    if(now-s.started>2000)s.reason="Native viewport "+mapW+"px | Navigation "+(s.navigation!=null?"ON":"OFF")
        +" | BYD "+(s.panel!=null?"ON":"OFF");
   }catch(RuntimeException e){fail(s,"Full Map: split exception; restored",true,s.host==null?0:s.host.getWidth(),s.host==null?0:s.host.getHeight());ReportLog.w("NatSplitScreen","Split layout restored",e);}
@@ -385,8 +393,7 @@ final class NatSplitScreen {
   if(s==null)return "Layout: N/A";
   long now=SystemClock.elapsedRealtime();
   NatPrediction.Snapshot forecast=NatPrediction.freshSnapshot();
-  String gps=s.lm==null?"unavailable":NatSplitMath.fresh(now,s.fixAt,3000)?"fix":s.fixAt>=0?"stale":"waiting for fix";
-  return s.reason+"\nGPS: "+gps+" · fix age: "+age(now,s.fixAt)
+  return s.reason+"\nNAT location: "+s.location.diagnostic(now)
       +"\nNavigation content changed: "+age(now,s.navChangedAt)+" · polled: "+age(now,s.navReadAt)
       +"\nNative route summary changed: "+age(now,s.routeChangedAt)
       +"\nForecast: "+(forecast==null?"unavailable or stale":age(now,forecast.at))
@@ -531,24 +538,6 @@ final class NatSplitScreen {
   new android.app.AlertDialog.Builder(a).setTitle("Custom Dashboard").setMultiChoiceItems(CUSTOM_NAMES,selected,(d,i,b)->selected[i]=b)
    .setNegativeButton("ยกเลิก",null).setNeutralButton("แสดงทั้งหมด",(d,w)->{android.content.SharedPreferences.Editor editor=customPrefs(a).edit();for(String k:CUSTOM_KEYS)editor.remove(k);editor.apply();State s=states.get(a);if(s!=null)applyCustom(a,s);})
    .setPositiveButton("บันทึก",(d,w)->{android.content.SharedPreferences.Editor e=customPrefs(a).edit();for(int i=0;i<selected.length;i++)e.putBoolean(CUSTOM_KEYS[i],selected[i]);e.apply();State s=states.get(a);if(s!=null)applyCustom(a,s);}).show();
- }
- private static void listen(Activity a,State s){
-  if(s.listener!=null)return;
-  try{
-   if(a.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;
-   s.lm=a.getSystemService(LocationManager.class);if(s.lm==null||!s.lm.isProviderEnabled(LocationManager.GPS_PROVIDER)){s.lm=null;return;}
-   s.listener=new LocationListener(){public void onLocationChanged(Location l){
-    if(s.listener!=this||s.panel==null||!a.hasWindowFocus())return;
-    long t=l.getElapsedRealtimeNanos()/1000000,now=SystemClock.elapsedRealtime();
-    if(!NatSplitMath.fresh(now,t,3000)||t<s.fixAt||!l.hasAccuracy()||!Float.isFinite(l.getAccuracy())||l.getAccuracy()<0)return;
-    s.fixAt=t;
-    if(!l.hasBearing()||!l.hasSpeed()||l.getAccuracy()>25||(l.hasBearingAccuracy()&&l.getBearingAccuracyDegrees()>30)){s.turn=s.bearing=Double.NaN;s.bearingAt=-1;return;}
-    s.turn=NatSplitMath.turn(s.bearing,l.getBearing(),l.getSpeed()*3.6,t-s.bearingAt);s.bearing=l.getBearing();s.bearingAt=t;
-   }public void onProviderDisabled(String x){s.fixAt=s.bearingAt=-1;s.turn=s.bearing=Double.NaN;}
-    public void onProviderEnabled(String x){s.gpsRetryAt=0;}public void onStatusChanged(String x,int y,Bundle z){}};
-   s.lm.requestLocationUpdates(LocationManager.GPS_PROVIDER,500,0,s.listener,Looper.getMainLooper());
-   s.gpsListeningAt=SystemClock.elapsedRealtime();
-  }catch(RuntimeException e){stopGps(s);}
  }
  private static String fmt(double v,String u){return Double.isFinite(v)?String.format(Locale.US,"%.1f %s",v,u):"—";}
  private static void set(TextView v,String value){if(!value.contentEquals(v.getText()))v.setText(value);}
@@ -706,11 +695,8 @@ final class NatSplitScreen {
   metricLabel(s.rate,held?"สิ้นเปลือง • ล่าสุด":estimated?"สิ้นเปลืองคาดการณ์ ≈":"สิ้นเปลืองคาดการณ์ (Maps)");
   set(s.distance,route!=null&&Double.isFinite(route.km)?routeDistance(route.km):"—");
   String eta=route==null?null:route.eta;set(s.eta,eta==null?"—":eta);
-  String gps;
-  if(a.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)!=android.content.pm.PackageManager.PERMISSION_GRANTED)gps="No permission";
-  else if(s.lm==null||!s.lm.isProviderEnabled(LocationManager.GPS_PROVIDER))gps="Unavailable";
-  else gps=NatSplitMath.fresh(now,s.fixAt,3000)?"FIX":s.fixAt>=0?"STALE":"NO FIX";
-  set(s.gps,gps);s.gps.setTextColor("FIX".equals(gps)?green(s):muted(s));
+  String gps=s.location.status(now);
+  set(s.gps,gps);s.gps.setTextColor(gps.equals("GNSS_FIX")||gps.equals("FUSED_FIX")?green(s):muted(s));
   String byd="—";try{org.json.JSONObject v=BydBatteryPatch.diagnosticSnapshot();String state=v.optString("status","unknown");byd="fresh".equals(state)?"Fresh":state.equals("inactive")?"Inactive":"No fresh data";}catch(Exception ignored){}
   NatReadOnlyVehicle.Values vehicle=NatReadOnlyVehicle.read();if(vehicle!=null&&!vehicle.gear.equals("—"))byd+=" • "+vehicle.gear;
   set(s.byd,byd);s.byd.setTextColor(byd.startsWith("Fresh")?green(s):muted(s));

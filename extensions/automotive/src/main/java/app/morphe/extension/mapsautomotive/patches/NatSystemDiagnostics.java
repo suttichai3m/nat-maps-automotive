@@ -199,7 +199,7 @@ final class NatSystemDiagnostics {
             try{permission=host.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;enabled=lm==null?null:lm.isProviderEnabled(LocationManager.GPS_PROVIDER);}catch(RuntimeException e){enabled=null;}
             boolean f=NatDiagnosticMath.fresh(now,gnssAt,GNSS_AGE)&&permission&&Boolean.TRUE.equals(enabled);long a=NatDiagnosticMath.age(now,fixAt);
             gpsStatus=NatDiagnosticMath.gps(permission,enabled,requested,a,hasAccuracy,accuracy,f,satCount,usedCount);gpsMetric.setText(gpsStatus);gpsMetric.setTextColor("FIX".equals(gpsStatus)?accent:fg);satMetric.setText(f?satCount+" / "+usedCount:"—");accuracyMetric.setText(fmt(accuracy,"m"));
-            gps.setText(gpsStatus+"\nPermission: "+(permission?"fine location granted":"not granted")+" • GPS provider: "+enabled+"\nGNSS callback: "+(registered?"registered":"unavailable")+"\nSatellites seen / used: "+(f?satCount+" / "+usedCount:"— / —")+"\nLast GPS fix: "+age(a)+(fixCached?" (cached)":"")+"\nAccuracy of last fix: "+fmt(accuracy,"m")+"\nGNSS data age: "+age(NatDiagnosticMath.age(now,gnssAt)));
+            gps.setText(gpsStatus+"\nPermission: "+(permission?"fine location granted":"not granted")+" • GPS provider: "+enabled+"\nGNSS callback: "+(registered?"registered":"unavailable")+"\nSatellites seen / used: "+(f?satCount+" / "+usedCount:"— / —")+"\nLast GPS fix: "+age(a)+(fixCached?" (cached)":"")+"\nAccuracy of last fix: "+fmt(accuracy,"m")+"\nGNSS data age: "+age(NatDiagnosticMath.age(now,gnssAt))+"\n"+NatSplitScreen.health(host));
             sky.invalidate();
         }
         JSONObject report() throws Exception{

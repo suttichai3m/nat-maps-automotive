@@ -274,6 +274,7 @@ final class NatSmartEvMenu {
   metric("ประตูหลัง L / R",v==null?"—":v.rear);
   metric("12V • ระดับแรงดัน SDK",v==null?"—":v.lowVoltage);
   metric("12V • ค่า V จริง","ยังไม่ยืนยัน");
+  action("Battery 12V Monitor",()->battery12v(0));
   metric("ล็อกประตู","ยังไม่ยืนยัน • สถานะปิดไม่เท่ากับล็อก");
   line(NatReadOnlyVehicle.status());
   action("ตั้งค่า TPMS / ตรวจเทียบกับ OverDrive",()->NatVehicleExtras.configure(a));
@@ -282,4 +283,27 @@ final class NatSmartEvMenu {
   line("อ่านจากข้อมูลสุขภาพแบตเดิมของ BYD • ไม่ใช่การวินิจฉัยความปลอดภัยของรถ • ไม่แสดงค่าที่หมดอายุ");
   action("รีเฟรชข้อมูล",this::health);action("System Diagnostics",()->closeThen(()->NatMinimalEv.splitAction(a,4)));action("‹ กลับเมนู",this::home);
  }
+ private void battery12v(int period){
+  heading("Battery 12V Monitor");
+  String[] periods={"วันนี้","สัปดาห์นี้","เดือนนี้","ปีนี้"};
+  java.time.ZoneId zone=java.time.ZoneId.of("Asia/Bangkok");
+  java.time.LocalDate today=java.time.LocalDate.now(zone);
+  java.time.LocalDate[] starts={today,today.with(java.time.DayOfWeek.MONDAY),today.withDayOfMonth(1),today.withDayOfYear(1)};
+  NatReadOnlyVehicle.Values current=NatReadOnlyVehicle.read();
+  metric("สถานะล่าสุดจาก SDK",current==null?"N/A":current.lowVoltage);
+  line("แรงดันจริง · SOC · อุณหภูมิ · สุขภาพแบต · DC/DC: N/A");
+  long since=starts[period].atStartOfDay(zone).toInstant().toEpochMilli();
+  try{
+   NatHistoryStore store=NatHistoryStore.get(a);
+   line(periods[period]+"\n"+store.voltageStatusHistory(since));
+   int[] buckets=store.voltageStatusBuckets(since,System.currentTimeMillis());
+   StringBuilder graph=new StringBuilder();
+   for(int bucket:buckets)graph.append(bucket==2?"▇":bucket==1?"▃":"·");
+   line(graph+"\n▇ Low · ▃ Normal · · ไม่มีข้อมูล");
+  }
+  catch(RuntimeException failure){line("ประวัติ 12V เปิดไม่ได้");}
+  for(int i=0;i<periods.length;i++){final int selection=i;action(periods[i],()->battery12v(selection));}
+  action("‹ กลับ Vehicle Health",this::health);
+ }
+
 }

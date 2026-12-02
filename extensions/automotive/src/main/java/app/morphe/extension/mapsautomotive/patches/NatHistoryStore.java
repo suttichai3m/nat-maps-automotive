@@ -23,7 +23,7 @@ final class NatHistoryStore extends SQLiteOpenHelper {
     }
 
     private NatHistoryStore(Context context) {
-        super(context, "nat-history.db", null, 5);
+        super(context, "nat-history.db", null, 6);
         setWriteAheadLoggingEnabled(true);
     }
 
@@ -38,6 +38,7 @@ final class NatHistoryStore extends SQLiteOpenHelper {
         createSamples(db);
         createThermal(db);
         createCharging(db);
+        createVoltageStatus(db);
     }
 
     private static void createSamples(SQLiteDatabase db) {
@@ -167,7 +168,7 @@ final class NatHistoryStore extends SQLiteOpenHelper {
     }
 
     @Override public void onUpgrade(SQLiteDatabase db,int from,int to) {
-        if (from < 1 || from > 4 || to < 2 || to > 5 || from >= to)
+        if (from < 1 || from > 5 || to < 2 || to > 6 || from >= to)
             throw new IllegalStateException("Unsupported history schema");
         if (from < 2) createSamples(db);
         if (from < 3 && to >= 3) createThermal(db);
@@ -175,7 +176,66 @@ final class NatHistoryStore extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE thermal_samples ADD COLUMN synced INTEGER NOT NULL DEFAULT 0");
             db.execSQL("CREATE INDEX IF NOT EXISTS thermal_pending ON thermal_samples(synced,wall)");
         }
-        if (to >= 5) createCharging(db);
+        if (from < 5 && to >= 5) createCharging(db);
+        if (from < 6 && to >= 6) createVoltageStatus(db);
+    }
+
+    private static void createVoltageStatus(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE voltage_status_12v(wall INTEGER PRIMARY KEY, status TEXT NOT NULL CHECK(status IN ('Normal','Low')))");
+    }
+
+    synchronized void recordVoltageStatus(long wall,String status) {
+        if(!"Normal".equals(status)&&!"Low".equals(status))return;
+        SQLiteDatabase db=getWritableDatabase();
+        try(Cursor c=db.rawQuery("SELECT wall,status FROM voltage_status_12v ORDER BY wall DESC LIMIT 1",null)){
+            if(c.moveToFirst() && (wall<=c.getLong(0) ||
+                    (status.equals(c.getString(1))&&wall-c.getLong(0)<180000)))return;
+        }
+        ContentValues values=new ContentValues();
+        values.put("wall",wall);values.put("status",status);
+        db.insertOrThrow("voltage_status_12v",null,values);
+    }
+
+    String voltageStatusHistory(long from) {
+        java.text.SimpleDateFormat format=new java.text.SimpleDateFormat("dd MMM HH:mm",java.util.Locale.getDefault());
+        format.setTimeZone(java.util.TimeZone.getTimeZone("Asia/Bangkok"));
+        try(Cursor c=getReadableDatabase().rawQuery(
+                "SELECT wall,status FROM voltage_status_12v WHERE wall>=? ORDER BY wall",
+                new String[]{Long.toString(from)})){
+            int count=0, low=0;long lastWall=0;
+            String previous=null, first=null, last=null;
+            java.util.ArrayDeque<String> events=new java.util.ArrayDeque<>();
+            while(c.moveToNext()){
+                String status=c.getString(1);
+                long wall=c.getLong(0);
+                if(first==null)first=format.format(new java.util.Date(wall))+" · "+status;
+                last=status;lastWall=wall;count++;
+                if(!status.equals(previous)){
+                    if("Low".equals(status))low++;
+                    if(events.size()==12)events.removeFirst();
+                    events.addLast(format.format(new java.util.Date(wall))+" · "+status);
+                }
+                previous=status;
+            }
+            if(count==0)return "ยังไม่มีข้อมูลระดับ 12V ในช่วงนี้";
+            return "ตัวอย่าง "+count+" · เข้าสถานะ Low "+low+" ครั้ง\nครั้งแรก "+first
+                    +"\nล่าสุด "+format.format(new java.util.Date(lastWall))+" · "+last+"\n\n"+String.join("\n",events);
+        }
+    }
+
+    int[] voltageStatusBuckets(long from,long now) {
+        int[] buckets=new int[24];
+        long step=Math.max(1,(now-from)/buckets.length+1);
+        try(Cursor cursor=getReadableDatabase().rawQuery(
+                "SELECT (wall-?)/? AS bucket,MAX(CASE status WHEN 'Low' THEN 2 ELSE 1 END)"
+                +" FROM voltage_status_12v WHERE wall BETWEEN ? AND ? GROUP BY bucket",
+                new String[]{Long.toString(from),Long.toString(step),Long.toString(from),Long.toString(now)})){
+            while(cursor.moveToNext()){
+                int bucket=cursor.getInt(0);
+                if(bucket>=0&&bucket<buckets.length)buckets[bucket]=cursor.getInt(1);
+            }
+        }
+        return buckets;
     }
 
     // Worker only; append a real sample once. Existing history/sync rows are untouched.
