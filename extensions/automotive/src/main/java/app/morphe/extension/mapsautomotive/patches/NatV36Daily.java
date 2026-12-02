@@ -29,6 +29,10 @@ final class NatV36Daily {
  static Summary read(Context c){SharedPreferences p=pref(c);return day(System.currentTimeMillis()).equals(p.getString("day",""))?new Summary(p.getLong("moving",0),p.getLong("stopped",0)):null;}
  static String duration(long ms){long n=ms/60000;return (n/60)+" ชม. "+(n%60)+" นาที";}
  static Energy energy(){Energy e=energy;return BydBatteryPatch.isActive()&&e!=null&&NatSplitMath.fresh(SystemClock.elapsedRealtime(),e.at,15000)&&Double.isFinite(e.kwh)&&e.kwh>=0&&e.kwh<=150?e:null;}
+ static boolean manualChargeActive(Context c){
+  SharedPreferences p=pref(c);
+  return p.contains("charge_start")&&!p.getBoolean("charge_moved",false);
+ }
  static String chargeStatus(Context c){SharedPreferences p=pref(c);return p.contains("charge_start")?"มีช่วงชาร์จที่เริ่มบันทึกไว้":"ยังไม่ได้เริ่มบันทึกช่วงชาร์จ";}
  static synchronized String beginCharge(Context c){
   SharedPreferences p=pref(c);Energy e=energy();if(p.contains("charge_start"))return "มีช่วงที่เปิดอยู่แล้ว";

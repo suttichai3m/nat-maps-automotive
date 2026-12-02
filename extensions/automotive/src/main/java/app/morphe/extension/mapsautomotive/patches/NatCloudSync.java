@@ -323,6 +323,7 @@ final class NatCloudSync {
         final double soc = sample.soc, speed = sample.speedKmh;
         final int odometer=sample.mileage;
         final double range=NatFieldTelemetry.range();
+        final NatRealRange.Snapshot measured=NatRealRange.fresh();
         ArrivalReading route=arrival;
         final Integer arrivalSoc=route!=null&&NatSplitMath.fresh(now,route.at,2500)?route.percent:null;
         sendingLive = true;
@@ -338,6 +339,11 @@ final class NatCloudSync {
                         .put("odometer_km",odometer>=0?odometer/10.0:JSONObject.NULL)
                         .put("nat_release",NatBuildInfo.release()).put("version_code",UpdateCheck.installedCode(app))
                         .put("sdk_range_km",Double.isFinite(range)&&range>=0&&range<=1500?range:JSONObject.NULL)
+                        .put("nat_range_km",measured!=null&&Double.isFinite(measured.estimate.range)
+                                &&measured.estimate.range<=1500?measured.estimate.range:JSONObject.NULL)
+                        .put("learned_consumption",measured!=null&&Double.isFinite(measured.estimate.consumption)
+                                ?measured.estimate.consumption:JSONObject.NULL)
+                        .put("range_confidence",measured==null?"insufficient_data":measured.estimate.confidence)
                         .put("arrival_soc",arrivalSoc==null?JSONObject.NULL:arrivalSoc);
                 con = (HttpsURLConnection)new URL(API+"/v1/live").openConnection();
                 con.setInstanceFollowRedirects(false);

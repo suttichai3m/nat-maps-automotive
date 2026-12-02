@@ -102,7 +102,7 @@ async function route(request,env) {
     const now=Date.now(),today=new Date(now+7*3600000).toISOString().slice(0,10);
     if(!device)return json({devices:devices.results,device:null,now});
     const queries=[
-      ["SELECT sampled_ms,soc,speed_kmh,odometer_km,nat_release,version_code,sdk_range_km,arrival_soc FROM latest_vehicle WHERE device_id=?",device.device_id],
+      ["SELECT sampled_ms,soc,speed_kmh,odometer_km,nat_release,version_code,sdk_range_km,arrival_soc,nat_range_km,learned_consumption,range_confidence FROM latest_vehicle WHERE device_id=?",device.device_id],
       ["SELECT total_distance_km,net_energy_kwh,estimated_energy_cost_thb,updated_at FROM daily_driving WHERE device_id=? AND driving_date=?",device.device_id,today],
       ["SELECT SUM(total_distance_km) distance,SUM(estimated_energy_cost_thb) cost FROM daily_driving WHERE device_id=? AND driving_date BETWEEN ? AND ?",device.device_id,today.slice(0,7)+"-01",today],
       ["SELECT sampled_ms,average_c,highest_c,lowest_c FROM thermal_samples WHERE device_id=? ORDER BY sampled_ms DESC LIMIT 1",device.device_id]

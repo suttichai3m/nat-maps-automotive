@@ -38,7 +38,11 @@ function admin(doc=document, request=fetch, schedule=setInterval) {
       const fresh=(sample,seconds)=>sample&&data.now>=sample.sampled_ms&&data.now-sample.sampled_ms<=seconds*1000;
       const live=fresh(data.live,90)?data.live:null,thermal=fresh(data.thermal,180)?data.thermal:null;
       vehicleStatus.textContent=data.live?(live?"ONLINE · ข้อมูลล่าสุด ":"DATA STALE · ข้อมูลเก่า ")+bangkok.format(data.live.sampled_ms)+" · เวลาไทย":"NEVER SYNCED · ยังไม่มีข้อมูลรถ ตรวจ Device Token และสัญญาณ BYD จาก Smart EV → Cloud Sync";
+      const rangeConfidence={estimated:"Estimated",learning:"Learning",insufficient_data:"Insufficient Data"};
       for(const [label,value] of [
+        ["NAT Real Range",measure(live?.nat_range_km,"กม.")],
+        ["Learned Consumption",measure(live?.learned_consumption,"kWh/100 กม.")],
+        ["Data Confidence",rangeConfidence[live?.range_confidence]??"N/A"],
         ["รุ่นที่รายงานจากรถ",data.live?.nat_release&&data.live?.version_code?data.live.nat_release+" · "+data.live.version_code:"N/A"],["ODO",measure(live?.odometer_km,"กม.")],["SOC",measure(live?.soc,"%")],["ความเร็ว",measure(live?.speed_kmh,"กม./ชม.")],["ระยะคงเหลือ · BYD SDK",measure(live?.sdk_range_km,"กม.")],["แบตเมื่อถึง · Maps จากซิงก์ล่าสุด",measure(live?.arrival_soc,"%")],
         ["ระยะวันนี้",measure(data.day?.total_distance_km,"กม.")],["พลังงานสุทธิวันนี้",measure(data.day?.net_energy_kwh,"kWh")],
         ["ค่าไฟประมาณวันนี้",measure(data.day?.estimated_energy_cost_thb,"บาท")],["ระยะเดือนนี้",measure(data.month?.distance,"กม.")],

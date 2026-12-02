@@ -1,8 +1,10 @@
 package app.morphe.extension.mapsautomotive.patches;
 
 import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -10,12 +12,52 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 
-/** Reads only visible rows produced by the native navcore turn card. */
+/** Reads native navcore bindings, including laid-out sibling rows outside the viewport. */
 final class NatUpcomingTurns {
     private static final String NATIVE = "com.google.android.libraries.geo.navcore.turncard.views.";
     private static final int MAX_VIEWS = 2000;
 
     private NatUpcomingTurns() {}
+
+    static final class Current {
+        final String distance, road;
+        final Drawable maneuver;
+        Current(String distance,String road,Drawable maneuver) {
+            this.distance=distance; this.road=road; this.maneuver=maneuver;
+        }
+    }
+
+    static Current current(View root) {
+        if(root==null||!root.hasWindowFocus())return null;
+        int id=getId(root,"current_step_container");
+        View step=id==0?null:root.findViewById(id);
+        if(step==null||!step.isShown()
+                ||!(NATIVE+"TurnCardStepContainerLayout").equals(step.getClass().getName()))return null;
+        return currentChild(step,0);
+    }
+
+    private static Current currentChild(View view,int depth) {
+        if(depth>9||!view.isShown()||!view.getGlobalVisibleRect(new Rect()))return null;
+        if((NATIVE+"TurnCardNextStepInstructionContainerLayout").equals(view.getClass().getName()))return null;
+        View icon=field(view,"maneuver_image","TurnCardStepManeuverImageView");
+        View distance=field(view,"distance_text","TurnCardStepDistanceTextView");
+        View cue=field(view,"top_cue_text","TurnCardStepCueTextView");
+        if(icon instanceof ImageView&&distance!=null&&cue!=null
+                &&Double.isFinite(NatNavigationSummary.routeKm(label(distance)))&&!label(cue).isEmpty()) {
+            Drawable original=((ImageView)icon).getDrawable();
+            Drawable.ConstantState state=original==null?null:original.getConstantState();
+            Drawable copy=state==null?null:state.newDrawable(view.getResources()).mutate();
+            return new Current(label(distance),label(cue),copy);
+        }
+        if(!(view instanceof ViewGroup))return null;
+        ViewGroup group=(ViewGroup)view;
+        Current result=null;
+        for(int i=0;i<group.getChildCount()&&i<20;i++){
+            Current row=currentChild(group.getChildAt(i),depth+1);
+            if(row!=null){if(result!=null)return null;result=row;}
+        }
+        return result;
+    }
 
     static List<String> read(View root, String[] current) {
         if (root == null || !root.hasWindowFocus() || current == null) return Collections.emptyList();
@@ -77,7 +119,7 @@ final class NatUpcomingTurns {
         int previousTop = Integer.MIN_VALUE;
         for (int i = 0; i < group.getChildCount(); i++) {
             Row row = row(group.getChildAt(i));
-            // Require a contiguous list. An unrelated view or an offscreen row ends the sequence.
+            // Keep only contiguous, ordered, bound rows, including offscreen laid-out rows.
             if (row == null) {
                 if (matched) break;
                 continue;
@@ -114,19 +156,18 @@ final class NatUpcomingTurns {
 
     private Row row(View view) {
         if (!(view instanceof ViewGroup) || !view.isShown() || view.getAlpha() <= 0
-                || !view.getGlobalVisibleRect(visible)) return null;
+                || !view.isAttachedToWindow() || !view.isLaidOut() || view.getHeight()==0) return null;
         View icon = field(view, "maneuver_image", "TurnCardStepManeuverImageView");
         View distance = field(view, "distance_text", "TurnCardStepDistanceTextView");
         View top = field(view, "top_cue_text", "TurnCardStepCueTextView");
         View bottom = field(view, "bottom_cue_text", "TurnCardStepCueTextView");
-        if (icon == null || distance == null || top == null
-                || !icon.getGlobalVisibleRect(visible) || !top.getGlobalVisibleRect(visible)
-                || !distance.getGlobalVisibleRect(visible)) return null;
+        if (icon == null || distance == null || top == null) return null;
         String d = label(distance), t = label(top), b = label(bottom);
         if (!Double.isFinite(NatNavigationSummary.routeKm(d)) || t.isEmpty()
                 || d.length() > 32 || t.length() > 180 || b.length() > 180) return null;
-        view.getGlobalVisibleRect(visible);
-        return new Row(d, t, b, visible.top);
+        int[] point=new int[2];
+        view.getLocationOnScreen(point);
+        return new Row(d, t, b, point[1]);
     }
 
     private static View field(View root, String id, String nativeClass) {
