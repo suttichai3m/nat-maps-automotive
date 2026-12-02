@@ -128,7 +128,7 @@ final class NatSplitScreen {
   s.listener=null;s.lm=null;s.gpsListeningAt=-1;s.bearingAt=s.fixAt=-1;s.bearing=s.turn=Double.NaN;
  }
  private static void removeUi(State s){
-  s.rescue=null;s.normalMetrics=null;
+  if(s.rescue!=null)remove(s.rescue.view);s.rescue=null;s.normalMetrics=null;
   remove(s.panel);remove(s.navigation);remove(s.footer);s.panel=s.navigation=s.footer=s.detailsBody=null;s.nextTurn=s.navDetail=s.navRoute=s.navSignal=s.maneuverIcon=s.stepsEmpty=null;s.stepIcon=s.stepText=s.stepDistance=null;s.stepRows=null;s.navReadAt=s.navChangedAt=s.routeChangedAt=-1;s.lastRoute=null;s.hero=null;s.heroFrame=null;s.zoomCard=null;s.zoomTitle=s.zoomValue=s.zoomHint=s.zoomSource=s.zoomLabel=null;s.todayDuration=s.todayRate=s.todayPerKm=null;s.evButton=null;s.smartButton=null;s.driverSummary=null;
   s.range=s.sdkRange=s.learnedRate=s.odo=s.acDriver=s.acPassenger=s.todayKm=s.todayEnergy=s.tariff=s.todayCost=s.dayNote=s.outside=s.battTemp=s.motorTemp=s.thermalStatus=s.soh=s.tyresFront=s.tyresRear=null;
   s.soc=s.arrival=s.arrivalLabel=s.speed=s.power=s.remaining=s.rate=s.distance=s.eta=s.gps=s.byd=s.heading=null;
@@ -314,8 +314,16 @@ final class NatSplitScreen {
  }
  private static void build(Activity a,State s,int width,int mapH,int footerH){
   s.dark=ColorScheme.nightColors(a);
+  s.rescue=new NatChargingRescue(a,fg(s),muted(s));s.rescue.view.setTag(OWN);
   if(NatSplitMath.has(s.layout,NatSplitMath.BYD))buildByd(a,s,width,mapH);
   if(NatSplitMath.has(s.layout,NatSplitMath.NAVIGATION))buildNavigation(a,s,width,mapH);
+  if(s.navigation!=null){
+   s.navigation.addView(s.rescue.view,new LinearLayout.LayoutParams(-1,0,1));
+  }else{
+   FrameLayout.LayoutParams rescueParams=new FrameLayout.LayoutParams(Math.min(dp(a,320),NatSplitMath.mapWidth(s.host.getWidth(),s.layout)/2),Math.min(mapH/2,dp(a,400)),Gravity.LEFT|Gravity.BOTTOM);
+   rescueParams.bottomMargin=0;
+   s.host.addView(s.rescue.view,rescueParams);
+  }
   buildFooter(a,s,footerH);
  }
  private static void buildByd(Activity a,State s,int width,int mapH){
@@ -326,8 +334,7 @@ final class NatSplitScreen {
   s.arrival=metric(a,s,batteries,"แบตเมื่อถึงปลายทาง",blue(s),true,true);
   LinearLayout normal=vertical(a);s.normalMetrics=normal;
   panel.addView(normal,new LinearLayout.LayoutParams(-1,0,1));
-  s.rescue=new NatChargingRescue(a,fg(s),muted(s));
-  panel.addView(s.rescue.view,new LinearLayout.LayoutParams(-1,0,1));
+  // Rescue appears in the navigation panel or over the map.
   LinearLayout rangeAndSpeed=row(a);add(normal,rangeAndSpeed,dp(a,50));
   s.range=metric(a,s,rangeAndSpeed,"NAT Real Range",green(s),false,false);
   s.speed=metric(a,s,rangeAndSpeed,"ความเร็ว",fg(s),false,false);
@@ -436,6 +443,7 @@ final class NatSplitScreen {
   s.navSignal=text(a,"ระดับการจราจร: N/A · ดูสีบนแผนที่",12,muted(s),false);add(panel,s.navSignal,dp(a,28));
   FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(width,mapH,Gravity.TOP|Gravity.LEFT);
   params.leftMargin=s.applied.width;s.host.addView(panel,params);
+
  }
  private static void refreshNavigation(Activity a,State s,NatNavigationCard.RouteRead route){
   long now=SystemClock.elapsedRealtime();
@@ -556,6 +564,17 @@ final class NatSplitScreen {
    if(s.smartButton!=null)set(s.smartButton,SendToCarLinks.hasPendingRoute()?"Smart EV • มีปลายทางรอ":"Smart EV");
    if(s.navigation!=null)refreshNavigation(a,s,route);
    if(s.panel!=null)update(a,s,route,forecast);
+   else if(s.rescue!=null){
+    double reserve=reserve(a);
+    boolean finalKnown=route!=null&&forecast!=null&&route.session==forecast.session&&
+        NatStabilityMath.matches(route.soc,route.km,forecast.google,forecast.km);
+    Integer arrival=route==null?null:route.soc;
+    NatV33Telemetry.Fast fast=NatV33Telemetry.fast();
+    boolean recalc=NatNativeGuidance.rerouting()||(route!=null&&route.held);
+    boolean recommend=a.getSharedPreferences("nat_v34_smart_ev",0).getBoolean("recommend_below_reserve",true);
+    s.rescue.update(recalc?null:arrival,reserve,fast==null?null:NatSplitMath.current(fast.soc),
+        finalKnown?forecast:null,recalc,route==null?-1:route.session,recommend);
+   }
    s.uiAt=SystemClock.elapsedRealtime();
   }
  }
@@ -636,8 +655,7 @@ final class NatSplitScreen {
    boolean recommend=a.getSharedPreferences("nat_v34_smart_ev",0).getBoolean("recommend_below_reserve",true);
    s.rescue.update(fresh?destinationSoc:null,reserve,fast==null?null:NatSplitMath.current(fast.soc),
        resolvedFinal?f:null,recalc,route==null?-1:route.session,recommend);
-   int normalVisibility=s.rescue.unsafe()?View.GONE:View.VISIBLE;
-   if(s.normalMetrics.getVisibility()!=normalVisibility)s.normalMetrics.setVisibility(normalVisibility);
+
   }
   set(s.speed,fmt(speed,"km/h"));
   String motion=!Double.isFinite(speed)?"ข้อมูลความเร็ว —":speed<=1?"จอดนิ่ง  •  PARKED":!Double.isFinite(turn)?"เคลื่อนที่  •  ทิศทาง —":turn<-3?"แนวโน้มเลี้ยวซ้าย":turn>3?"แนวโน้มเลี้ยวขวา":"แนวโน้มขับตรง";
