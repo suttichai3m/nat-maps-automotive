@@ -45,11 +45,13 @@ final class NatSignalRecorder {
  }
  private static File file(Context c){File dir=c.getExternalFilesDir("nat_signal");if(dir==null)dir=new File(c.getFilesDir(),"nat_signal");return new File(dir,"NAT-V4.0-vehicle-signal-last.json");}
  private static synchronized boolean start(Activity a){
+  if(NatBatteryGuardian.optionalPaused())return false;
   if(recording||writing||!BydBatteryPatch.isActive()||!SafeMode.on(a,SafeMode.BYD_BATTERY))return false;
   NatV33Telemetry.Fast f=NatV33Telemetry.fast();long now=SystemClock.elapsedRealtime();
   if(f==null||!NatSignalRules.parked(f.speed,now,f.at))return false;
   app=a.getApplicationContext();rows.clear();rejected=0;started=now;wall=System.currentTimeMillis();last=-1;ended=-1;recording=true;reason="recording";saved="checkpoint pending";checkpoint();return true;
  }
+ static void pauseForPower(){finish("Battery Guardian");}
  private static synchronized void finish(String why){
   if(!recording)return;recording=false;ended=SystemClock.elapsedRealtime();reason=why;checkpoint();
  }

@@ -77,9 +77,9 @@ final class BydEnergyReader implements BydBatterySource {
             Class<?> statisticClass = Class.forName("android.hardware.bydauto.statistic.BYDAutoStatisticDevice");
             Class<?> powerClass = Class.forName("android.hardware.bydauto.power.BYDAutoPowerDevice");
             statistic = statisticClass.getMethod("getInstance", Context.class).invoke(null, scoped);
+            if (statistic != null) socGetter = statisticClass.getMethod("getElecPercentageValue");
             power = powerClass.getMethod("getInstance", Context.class).invoke(null, scoped);
             if (statistic == null || power == null) return "sdk_null";
-            socGetter = statisticClass.getMethod("getElecPercentageValue");
             rawGetter = statisticClass.getMethod("getRemainingBatteryPower");
             mileageGetter = statisticClass.getMethod("getMileageNumber", int.class);
             energyGetter = powerClass.getMethod("getBatteryRemainPowerEV");
@@ -90,7 +90,6 @@ final class BydEnergyReader implements BydBatterySource {
             }
             return "ok";
         } catch (Throwable e) {
-            statistic = null;
             power = null;
             return "error " + describe(e);
         }
@@ -127,6 +126,12 @@ final class BydEnergyReader implements BydBatterySource {
             sample.telemetryStatus = "optional_read=unavailable";
         }
         return sample;
+    }
+
+    /** SOC diagnostics are independent of the energy and odometer model prerequisites. */
+    double diagnosticSoc() {
+        double raw=optionalNumber(socGetter,statistic);
+        return Double.isFinite(raw)&&raw>=0&&raw<=100?raw:Double.NaN;
     }
 
     /** Fast cache: read-only SOC, speed and optional documented engine power. Worker thread only. */

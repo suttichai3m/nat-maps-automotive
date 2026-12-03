@@ -317,8 +317,12 @@ public final class BydBatteryPatch {
             active = true;
             worker.post(() -> BydDriveLog.initialize(base));
             // The BYD SDK needs the application context, which exists once the Application is created.
-            worker.postDelayed(BydBatteryPatch::poll, START_DELAY_MS);
-            worker.postDelayed(BydBatteryPatch::pollNatFast, START_DELAY_MS+500);
+            worker.post(() -> {
+                try { NatBatteryGuardian.install(base,worker,BydBatteryPatch::pauseNatPolling,BydBatteryPatch::resumeNatPolling); }
+                catch(RuntimeException error){ReportLog.w(TAG,"Power lifecycle unavailable",error);}
+            });
+            worker.postDelayed(GUARDIAN_POLL, START_DELAY_MS);
+            worker.postDelayed(GUARDIAN_FAST, START_DELAY_MS+500);
             ReportLog.i(TAG, "BYD battery on" + (sdk ? "" : " (TS car adapter)") + ": " + modelUri);
         } catch (Throwable error) {
             active = false;
@@ -475,6 +479,7 @@ public final class BydBatteryPatch {
 
     /** Injection point: the energy model for Maps' listener, or null when there is no fresh reading. */
     public static InputStream openEnergyModel(Uri uri) {
+        if(NatBatteryGuardian.telemetryPaused())return null;
         byte[] model;
         String kind;
         synchronized (MODEL_LOCK) {
@@ -490,8 +495,27 @@ public final class BydBatteryPatch {
     }
 
     // Separate lightweight cache; do not accelerate model generation, drive logging or calibration.
+    private static final Runnable GUARDIAN_POLL=BydBatteryPatch::poll;
+    private static final Runnable GUARDIAN_FAST=BydBatteryPatch::pollNatFast;
+    private static final Runnable GUARDIAN_TRIP_LOG=BydBatteryPatch::quietTripLog;
+
+    private static void pauseNatPolling(){
+        worker.removeCallbacks(GUARDIAN_POLL);
+        worker.removeCallbacks(GUARDIAN_FAST);
+        worker.removeCallbacks(GUARDIAN_TRIP_LOG);
+        if(tripLogAuto&&!tripLogReading){tripLogAuto=false;tripLogTried=false;}
+        new Handler(Looper.getMainLooper()).post(NatSplitScreen::pauseForPower);
+    }
+
+    private static void resumeNatPolling(){
+        worker.removeCallbacks(GUARDIAN_POLL);
+        worker.removeCallbacks(GUARDIAN_FAST);
+        worker.post(GUARDIAN_POLL);
+        worker.postDelayed(GUARDIAN_FAST,500);
+    }
+
     private static void pollNatFast(){
-        if(!active)return;
+        if(!active||NatBatteryGuardian.telemetryPaused())return;
         try{
             if((NatV33Telemetry.wanted(SystemClock.elapsedRealtime())||NatSignalRecorder.running())&&reader instanceof BydEnergyReader){
                 NatV33Telemetry.fast(((BydEnergyReader)reader).readFast());
@@ -501,11 +525,18 @@ public final class BydBatteryPatch {
             }
         }catch(Throwable ignored){NatV33Telemetry.fast(null);}
         try{NatSignalRecorder.capture(context);}catch(RuntimeException ignored){}
-        if(worker!=null)worker.postDelayed(BydBatteryPatch::pollNatFast,500);
+        if(worker!=null&&!NatBatteryGuardian.telemetryPaused())worker.postDelayed(GUARDIAN_FAST,500);
     }
 
     // Worker thread only.
     private static void poll() {
+        if(NatBatteryGuardian.telemetryPaused())return;
+        try {
+            NatReadOnlyVehicle.poll(context);
+            NatBatteryGuardian.observe(NatVehicleData.verifiedOff()&&!NatHistoryScreen.moving(),NatReadOnlyVehicle.voltageLevel());
+        } catch(RuntimeException unavailable){ReportLog.i(TAG,"Guardian sample unavailable");}
+        if(NatBatteryGuardian.telemetryPaused())return;
+        NatVehicleData.readAndroid(context);
         try {
             if (!reader.ready()) {
                 String status = reader.init(context);
@@ -545,6 +576,8 @@ public final class BydBatteryPatch {
                 ReportLog.i(TAG, "signals " + signalStatus);
             }
             BydEnergyReader.Sample sample = reader.read();
+            NatVehicleData.observeNative(sample,reader instanceof BydEnergyReader
+                    ?((BydEnergyReader)reader).diagnosticSoc():Double.NaN);
             if (sample == null) {
                 BydVehicleModel.unavailable("sdk_unavailable");
                 BydSpeedBands.unavailable();
@@ -566,7 +599,7 @@ public final class BydBatteryPatch {
                         tripLogAuto = false;
                     } else if (BydTripLogReader.storageRoute() && BydTripLogReader.permitted(context)) {
                         readTripLog(BydTripLogReader.FILE);
-                    } else if (!postToWorker(BydBatteryPatch::quietTripLog, TRIP_LOG_ADB_DELAY_MS)) {
+                    } else if (!postToWorker(GUARDIAN_TRIP_LOG, TRIP_LOG_ADB_DELAY_MS)) {
                         tripLogAuto = false;
                     }
                 }
@@ -577,6 +610,7 @@ public final class BydBatteryPatch {
             if (failures++ % 30 == 0) ReportLog.w(TAG, "BYD read failed: " + BydEnergyReader.describe(error));
         }
         readHealth();
+        NatVehicleData.observeHealth();
         try { NatCloudSync.scheduleThermal(context); } catch (RuntimeException ignored) { /* optional cloud */ }
         if (energyModel != null && SystemClock.elapsedRealtime() - lastSampleAt > FRESH_MS) {
             energyModel = null;
@@ -587,7 +621,7 @@ public final class BydBatteryPatch {
             notifyModelChanged();
             ReportLog.i(TAG, "battery reading is stale, energy model withdrawn");
         }
-        worker.postDelayed(BydBatteryPatch::poll, POLL_MS);
+        if(!NatBatteryGuardian.telemetryPaused())worker.postDelayed(GUARDIAN_POLL, POLL_MS);
     }
 
     private static void publish(BydEnergyReader.Sample sample) {
@@ -627,6 +661,8 @@ public final class BydBatteryPatch {
         BydVehicleEnergyFile file = energyFile;
         // The optional signals, read once per reading for the drive record and the calibration (battery current, A/C).
         String signalText = readSignals();
+        NatVehicleData.observeRawPack(signalValue(signalText,"current"),signalValue(signalText,"dcbus"),
+                                      signalValue(signalText,"vmin"),signalValue(signalText,"vmax"));
         Boolean acOn = BydCalibration.acState(signalValue(signalText, "acstate"));
         sampleAcOn = acOn;
         if (file != null) observeCalibration(file, sample, current, outsideC, signalText, acOn);
@@ -1170,6 +1206,7 @@ public final class BydBatteryPatch {
     // Worker thread: the automatic read through the car's ADB, TRIP_LOG_ADB_DELAY_MS after the table was chosen at
     // Maps' start; not when BYD battery went off meanwhile or a read already gave a summary.
     private static void quietTripLog() {
+        if(NatBatteryGuardian.optionalPaused()){tripLogAuto=false;tripLogTried=false;return;}
         if (tripLogReading || !active || energyFile == null || !tripLogDue()) {
             tripLogAuto = false;
             return;

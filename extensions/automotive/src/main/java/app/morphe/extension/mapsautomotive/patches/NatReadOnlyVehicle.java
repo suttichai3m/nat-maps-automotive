@@ -9,7 +9,7 @@ final class NatReadOnlyVehicle {
  private static long voltageRecorded=-1;
  private static String voltageStatus;
  private static volatile Values values;private static volatile String diag="Vehicle SDK • waiting";private static long last=-1,gearTry=-60000,bodyTry=-60000;
- private static Object gearbox,body;private static Class<?> gc,bc;private static Method gear,door,voltage;private static final int NA=Integer.MIN_VALUE;
+ private static Object gearbox,body;private static Class<?> gc,bc;private static Method gear,door,voltage,powerLevel;private static final int NA=Integer.MIN_VALUE;
  static Values read(){Values v=values;return BydBatteryPatch.isActive()&&v!=null&&NatSplitMath.fresh(SystemClock.elapsedRealtime(),v.at,15000)?v:null;}
  static String status(){return diag;}
  private static int constant(Class<?> c,String key){try{return c.getField(key).getInt(null);}catch(Throwable e){return NA;}}
@@ -85,7 +85,10 @@ final class NatReadOnlyVehicle {
   long now=SystemClock.elapsedRealtime();if(last>=0&&now-last<5000)return;last=now;
   String g="—",f="—",r="—",v="—";
   pollGear(c);
-  if(body==null&&now-bodyTry>=30000){bodyTry=now;try{bc=Class.forName("android.hardware.bydauto.bodywork.BYDAutoBodyworkDevice");try{door=bc.getMethod("getDoorState",int.class);}catch(NoSuchMethodException e){door=null;}try{voltage=bc.getMethod("getBatteryVoltageLevel");}catch(NoSuchMethodException e){voltage=null;}body=bc.getMethod("getInstance",Context.class).invoke(null,c.getApplicationContext());}catch(Throwable e){body=null;failure(e);}}
+  if(body==null&&now-bodyTry>=30000){bodyTry=now;try{bc=Class.forName("android.hardware.bydauto.bodywork.BYDAutoBodyworkDevice");try{door=bc.getMethod("getDoorState",int.class);}catch(NoSuchMethodException e){door=null;}try{voltage=bc.getMethod("getBatteryVoltageLevel");}catch(NoSuchMethodException e){voltage=null;}try{powerLevel=bc.getMethod("getPowerLevel");}catch(NoSuchMethodException ignored){powerLevel=null;}body=bc.getMethod("getInstance",Context.class).invoke(null,c.getApplicationContext());}catch(Throwable e){body=null;failure(e);}}
+  if(body==null||powerLevel==null)NatVehicleData.powerLevel(null,body==null?voltageFailure:"Unsupported on this firmware");
+  else try{NatVehicleData.powerLevel(powerLevel.invoke(body),"Unmapped SDK power code");}
+  catch(ReflectiveOperationException|RuntimeException issue){NatVehicleData.powerLevel(null,NatVehicleData.errorName(issue));}
   g=freshGear();
   if(body!=null){f=door("LEFT_FRONT")+" / "+door("RIGHT_FRONT");r=door("LEFT_REAR")+" / "+door("RIGHT_REAR");v=readVoltage(now);}
   values=new Values(now,g,f,r,v);diag="Read-only SDK • gearbox="+(gearbox!=null)+" • bodywork="+(body!=null)+" • unknown values not inferred";

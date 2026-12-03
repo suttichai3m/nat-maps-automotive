@@ -38,6 +38,7 @@ final class NatSystemDiagnostics {
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private static final ExecutorService IO=Executors.newSingleThreadExecutor();
     private static java.lang.ref.WeakReference<Session> current=new java.lang.ref.WeakReference<>(null);
+    static void pauseForPower(){Session session=current.get();if(session!=null)session.stop();}
     static void show(Activity a){
         if(a==null||a.isFinishing()||a.isDestroyed())return;
         Session prior=current.get();
@@ -140,6 +141,7 @@ final class NatSystemDiagnostics {
             pause=button(actions,"Pause",()->{if(running)stop();else start();});
             button(actions,"Copy Diagnostic JSON",()->{try{android.content.ClipboardManager c=host.getSystemService(android.content.ClipboardManager.class);if(c==null)throw new IllegalStateException();c.setPrimaryClip(android.content.ClipData.newPlainText("NAT diagnostic",report().toString(2)));Toast.makeText(host,"Copied",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(host,"Copy failed",Toast.LENGTH_SHORT).show();}});
             button(actions,"Export Diagnostic TXT + JSON",this::export);
+            button(actions,"Battery Intelligence",()->{dialog.dismiss();MAIN.postDelayed(()->NatBatteryIntelligence.show(host),200);});
             button(actions,"Vehicle Signal Monitor • บันทึกค่าดิบ",()->{dialog.dismiss();MAIN.postDelayed(()->NatSignalRecorder.show(host),200);});
             ScrollView scroll=new ScrollView(host);scroll.setFillViewport(true);scroll.addView(body);
             dialog=NatCockpitStyle.dialog(host).setTitle("NAT "+NatBuildInfo.release()+" • System Diagnostics").setView(scroll).setPositiveButton("Close",null).create();
@@ -148,6 +150,7 @@ final class NatSystemDiagnostics {
             start();
         }
         void start(){
+            if(NatBatteryGuardian.optionalPaused())return;
             if(closed||running)return;running=true;generation++;previousAt=previousCpu=-1;pssAt=-1;pss=Double.NaN;last=null;history.clear();fixAt=gnssAt=-1;accuracy=Double.NaN;hasAccuracy=false;fixCached=false;sats.clear();satCount=usedCount=-1;pause.setText("Pause");bydSnapshot=null;resources.setText("Waiting for sample");byd.setText("Waiting for sample");historyText.setText("—");graph.invalidate();
             try{permission=host.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;lm=app.getSystemService(LocationManager.class);enabled=lm==null?null:lm.isProviderEnabled(LocationManager.GPS_PROVIDER);
                 if(permission&&Boolean.TRUE.equals(enabled)&&lm!=null){

@@ -90,7 +90,7 @@ final class NatSplitScreen {
  private static int dp(Context c,int n){return Math.round(n*c.getResources().getDisplayMetrics().density);}
  private static final class State {
   FrameLayout host;View nativeView;FrameLayout.LayoutParams original,applied;
-  LinearLayout panel,navigation,footer,detailsBody,header;TextView headerStatus;ScrollView bydDetails;AlertDialog detailsDialog;TextView[] wheelValues;NatBatteryCardView navCurrent,navDestination,navZoomGauge,navZoomSource;TextView nextTurn,navDetail,navRoute,navDistance,navDuration,navPlan;TextView maneuverIcon;TextView[] stepIcon,stepText,stepDistance;LinearLayout[] stepRows;TextView stepsEmpty;String[] arrowKeys;TextView driverSummary;Button smartButton;TextView soc,arrival,arrivalLabel,speed,power,remaining,rate,distance,eta,gps,byd,heading;
+  LinearLayout panel,navigation,footer,detailsBody,header;TextView headerStatus,navVoltage,bydVoltage;ScrollView bydDetails;AlertDialog detailsDialog;TextView[] wheelValues;NatBatteryCardView navCurrent,navDestination,navZoomGauge,navZoomSource;TextView nextTurn,navDetail,navRoute,navDistance,navDuration,navPlan;TextView maneuverIcon;TextView[] stepIcon,stepText,stepDistance;LinearLayout[] stepRows;TextView stepsEmpty;String[] arrowKeys;TextView driverSummary;Button smartButton;TextView soc,arrival,arrivalLabel,speed,power,remaining,rate,distance,eta,gps,byd,heading;
   ImageView hero;FrameLayout heroFrame;LinearLayout zoomCard;TextView zoomTitle,zoomValue,zoomHint,zoomSource,zoomLabel;NatBatteryCardView zoomBattery;TextView todayDuration,todayRate,todayPerKm;TextView range,sdkRange,learnedRate,odo,acDriver,acPassenger,todayKm,todayEnergy,tariff,todayCost,dayNote,outside,battTemp,motorTemp,thermalStatus,soh,battery12v,tyreFront,tyreRear;
   WeakReference<View> blocked;int blockedW,blockedH;
   long navReadAt=-1,uiAt=-1,navChangedAt=-1,routeChangedAt=-1;
@@ -139,7 +139,7 @@ final class NatSplitScreen {
  }
  private static void removeUi(State s){
   if(s.detailsDialog!=null)s.detailsDialog.dismiss();
-  remove(s.header);s.header=null;s.headerStatus=null;s.bydDetails=null;s.wheelValues=null;s.navCurrent=s.navDestination=s.navZoomGauge=s.navZoomSource=null;
+  remove(s.header);s.header=null;s.headerStatus=null;s.navVoltage=s.bydVoltage=null;s.bydDetails=null;s.wheelValues=null;s.navCurrent=s.navDestination=s.navZoomGauge=s.navZoomSource=null;
   if(s.rescue!=null){s.rescue.closeDetails();remove(s.rescue.view);}s.rescue=null;s.normalMetrics=null;s.largeDisplayMetrics.clear();
   remove(s.panel);remove(s.navigation);remove(s.footer);s.panel=s.navigation=s.footer=s.detailsBody=null;s.nextTurn=s.navDetail=s.navRoute=s.navDistance=s.navDuration=s.navPlan=s.maneuverIcon=s.stepsEmpty=null;s.stepIcon=s.stepText=s.stepDistance=null;s.stepRows=null;s.arrowKeys=null;s.navReadAt=s.navChangedAt=s.routeChangedAt=-1;s.lastRoute=null;s.hero=null;s.heroFrame=null;s.zoomCard=null;s.zoomBattery=null;s.zoomTitle=s.zoomValue=s.zoomHint=s.zoomSource=s.zoomLabel=null;s.todayDuration=s.todayRate=s.todayPerKm=null;s.smartButton=null;s.driverSummary=null;
   s.range=s.sdkRange=s.learnedRate=s.odo=s.acDriver=s.acPassenger=s.todayKm=s.todayEnergy=s.tariff=s.todayCost=s.dayNote=s.outside=s.battTemp=s.motorTemp=s.thermalStatus=s.soh=s.battery12v=s.tyreFront=s.tyreRear=null;
@@ -173,6 +173,7 @@ final class NatSplitScreen {
   if(!reason.equals(s.reason))ReportLog.i("NatSplitScreen",reason);
   s.reason=reason;
  }
+ static void pauseForPower(){for(State s:states.values())stopGps(s);}
  static void suspend(Activity a){View root=a.getWindow().peekDecorView();if(root!=null)NatNavigationCard.invalidateSplitRead(root);State s=states.get(a);if(s!=null)stopGps(s);}
  static void clear(Activity a){View root=a.getWindow().peekDecorView();if(root!=null)NatNavigationCard.invalidateSplitRead(root);State s=states.remove(a);if(s!=null)restore(s);}
  static void refresh(Activity a,View root){
@@ -394,6 +395,7 @@ final class NatSplitScreen {
   LinearLayout batteries=row(a);add(normal,batteries,dp(a,82));
   s.soc=metric(a,s,batteries,"soc","แบตเตอรี่ปัจจุบัน",green(s),true,false);
   s.arrival=metric(a,s,batteries,"arrival","แบตเมื่อถึงปลายทาง",blue(s),true,true);
+  s.bydVoltage=voltageCard(a,s,batteries);
   LinearLayout rangeAndSpeed=row(a);add(normal,rangeAndSpeed,dp(a,69));
   s.range=metric(a,s,rangeAndSpeed,"range","NAT Real Range",green(s),false,false);
   s.speed=metric(a,s,rangeAndSpeed,"speed","ความเร็ว",fg(s),false,false);
@@ -528,6 +530,18 @@ final class NatSplitScreen {
   s.detailsDialog.setOnDismissListener(dialog->{remove(content);s.detailsDialog=null;});
   s.detailsDialog.show();
  }
+ private static TextView voltageCard(Activity a,State s,LinearLayout group){
+  LinearLayout card=vertical(a);card.setGravity(Gravity.CENTER);
+  LinearLayout.LayoutParams dimensions=new LinearLayout.LayoutParams(0,-1,1);
+  dimensions.setMargins(dp(a,3),dp(a,2),dp(a,3),dp(a,2));group.addView(card,dimensions);
+  card.setBackground(bg(a,card(s),divider(s),8));
+  TextView label=text(a,"12V",12,muted(s),true);add(card,label,dp(a,17));
+  TextView reading=text(a,"N/A",20,fg(s),true);reading.setSingleLine(true);
+  reading.setAutoSizeTextTypeUniformWithConfiguration(10,28,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+  card.addView(reading,new LinearLayout.LayoutParams(-1,0,1));
+  card.setContentDescription("12V Battery Voltage");
+  card.setOnClickListener(v->NatBatteryIntelligence.showVoltage(a));return reading;
+ }
  private static NatBatteryCardView navBattery(Activity a,State s,LinearLayout row,String description){
   NatBatteryCardView battery=new NatBatteryCardView(a);battery.showApprovedBolt();
   LinearLayout.LayoutParams dimensions=new LinearLayout.LayoutParams(0,-1,1);
@@ -634,6 +648,7 @@ final class NatSplitScreen {
    LinearLayout batteries=row(a);
    s.navCurrent=navBattery(a,s,batteries,"แบตเตอรี่ปัจจุบัน");
    s.navDestination=navBattery(a,s,batteries,"แบตเตอรี่เมื่อถึง");
+   s.navVoltage=voltageCard(a,s,batteries);
    add(panel,batteries,dp(a,49));
   }
   s.navPlan=text(a,"",13,blue(s),true);
@@ -908,6 +923,8 @@ final class NatSplitScreen {
     String clock=android.text.format.DateFormat.getTimeFormat(a).format(new java.util.Date());
     set(s.headerStatus,(c==BydOutsideTemperature.UNAVAILABLE?"":c+"°C    ")+clock);
    }
+   if(s.navVoltage!=null)set(s.navVoltage,NatVehicleData.voltage());
+   if(s.bydVoltage!=null)set(s.bydVoltage,NatVehicleData.voltage());
    if(s.navigation!=null)refreshNavigation(a,s,route);
    if(s.panel!=null)update(a,s,route,forecast);
    else if(s.rescue!=null){

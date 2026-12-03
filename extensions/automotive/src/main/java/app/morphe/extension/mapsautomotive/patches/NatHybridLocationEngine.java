@@ -34,6 +34,7 @@ final class NatHybridLocationEngine implements LocationListener {
     }
 
     void update(Context context, long now) {
+        if(NatBatteryGuardian.telemetryPaused()){stop();return;}
         boolean access = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
                 == PackageManager.PERMISSION_GRANTED ||
                 context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;

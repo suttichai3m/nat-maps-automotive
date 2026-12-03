@@ -67,6 +67,8 @@ jobs:
         run: node --test services/cloud/worker.test.mjs
       - name: OTA safety and version rules
         run: bash scripts/test-nat-ota-gate.sh
+      - name: Battery Guardian and signal freshness tests
+        run: bash scripts/test-nat-battery-rules.sh
       - name: Build patch
         env:
           GITHUB_ACTOR: ${{ github.actor }}

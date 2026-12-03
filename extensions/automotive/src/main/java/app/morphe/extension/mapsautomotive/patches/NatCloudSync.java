@@ -26,6 +26,27 @@ final class NatCloudSync {
     private static final String ALIAS = "nat-history-device-v1";
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private static final ExecutorService LIVE_IO = Executors.newSingleThreadExecutor();
+    private static final java.util.Set<HttpsURLConnection> backgroundConnections =
+            new java.util.HashSet<>();
+
+    private static synchronized HttpsURLConnection openBackground(String endpoint) throws java.io.IOException {
+        if(NatBatteryGuardian.optionalPaused())throw new java.io.IOException("Battery Guardian paused");
+        HttpsURLConnection connection=(HttpsURLConnection)new URL(API+endpoint).openConnection();
+        backgroundConnections.add(connection);
+        return connection;
+    }
+
+    private static void closeBackground(HttpsURLConnection connection) {
+        if(connection==null)return;
+        synchronized(NatCloudSync.class){backgroundConnections.remove(connection);}
+        connection.disconnect();
+    }
+
+    static void pauseBackground(){
+        java.util.ArrayList<HttpsURLConnection> active;
+        synchronized(NatCloudSync.class){active=new java.util.ArrayList<>(backgroundConnections);backgroundConnections.clear();}
+        for(HttpsURLConnection connection:active)try{connection.disconnect();}catch(RuntimeException ignored){}
+    }
     private static boolean running;
     private static long next, retry=30000;
     private static volatile String status="ยังไม่ได้ซิงก์";
@@ -101,7 +122,7 @@ final class NatCloudSync {
                         String cursor=result.isNull("next")?null:java.time.LocalDate.parse(result.getString("next")).toString();
                         if(cursor!=null&&cursor.compareTo(after)<=0)throw new java.io.IOException();
                         after=cursor;
-                    }finally{con.disconnect();}
+                    }finally{closeBackground(con);}
                 }
                 int thermal=restoreThermal(store,token);
                 int charging=restoreCharging(store,token);
@@ -118,7 +139,7 @@ final class NatCloudSync {
     }
 
     private static JSONObject tariffRequest(String token,JSONObject row) throws Exception {
-        HttpsURLConnection connection=(HttpsURLConnection)new URL(API+"/v1/tariff").openConnection();
+        HttpsURLConnection connection=openBackground("/v1/tariff");
         try {
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(6000);
@@ -146,7 +167,7 @@ final class NatCloudSync {
                 }
                 return new JSONObject(out.toString("UTF-8"));
             }
-        } finally { connection.disconnect(); }
+        } finally { closeBackground(connection); }
     }
 
     private static int restoreThermal(NatHistoryStore store,String token) throws Exception {
@@ -175,12 +196,12 @@ final class NatCloudSync {
                 long next=page.getLong("next");
                 if(next<=cursor)throw new java.io.IOException("Invalid thermal cursor");
                 cursor=next;
-            }finally{con.disconnect();}
+            }finally{closeBackground(con);}
         }
     }
 
     private static JSONObject chargeRequest(String token,String after,JSONObject record) throws Exception {
-        HttpsURLConnection con=(HttpsURLConnection)new URL(API+"/v1/charging"+(after==null?"":"?after="+after)).openConnection();
+        HttpsURLConnection con=openBackground("/v1/charging"+(after==null?"":"?after="+after));
         try{
             con.setInstanceFollowRedirects(false);con.setConnectTimeout(6000);con.setReadTimeout(8000);
             con.setRequestProperty("Authorization","Bearer "+token);
@@ -203,7 +224,7 @@ final class NatCloudSync {
                 }
                 return new JSONObject(out.toString("UTF-8"));
             }
-        }finally{con.disconnect();}
+        }finally{closeBackground(con);}
     }
 
     private static int restoreCharging(NatHistoryStore store,String token) throws Exception {
@@ -247,6 +268,7 @@ final class NatCloudSync {
     private static volatile boolean checkingIdentity;
 
     static synchronized void checkOnStartup(Context context){
+        if(NatBatteryGuardian.optionalPaused())return;
         if(SystemClock.elapsedRealtime()>=nextIdentity&&prefs(context).contains("sync_token"))
             testConnection(context,null);
     }
@@ -274,7 +296,7 @@ final class NatCloudSync {
                         con.setRequestProperty("Authorization","Bearer "+access);
                         int code=con.getResponseCode();
                         if(code!=200&&code!=401)throw new java.io.IOException("Revoke HTTP "+code);
-                    }finally{con.disconnect();}
+                    }finally{closeBackground(con);}
                 }
                 configure(app,"sync_token","");
             }catch(Exception error){
@@ -314,7 +336,7 @@ final class NatCloudSync {
                 prefs(app).edit().putInt("auth_http",0).apply();
                 note(app,code,e.getClass().getSimpleName(),false);
             }finally{
-                if(con!=null)con.disconnect();
+                closeBackground(con);
                 java.util.List<Runnable> callbacks;
                 synchronized(NatCloudSync.class){
                     int auth=prefs(app).getInt("auth_http",0);
@@ -353,6 +375,7 @@ final class NatCloudSync {
     private static long liveDelay = 30000;
 
     static synchronized void offerLive(Context c, BydEnergyReader.Sample sample) {
+        if(NatBatteryGuardian.optionalPaused())return;
         latestLiveSample=sample;
         final long now = SystemClock.elapsedRealtime();
         if (sendingLive || now < nextLive || now < sample.elapsed || now-sample.elapsed > 15000
@@ -385,7 +408,7 @@ final class NatCloudSync {
                                 ?measured.estimate.consumption:JSONObject.NULL)
                         .put("range_confidence",measured==null?"insufficient_data":measured.estimate.confidence)
                         .put("arrival_soc",arrivalSoc==null?JSONObject.NULL:arrivalSoc);
-                con = (HttpsURLConnection)new URL(API+"/v1/live").openConnection();
+                con = openBackground("/v1/live");
                 con.setInstanceFollowRedirects(false);
                 con.setConnectTimeout(6000); con.setReadTimeout(8000);
                 con.setRequestMethod("PUT"); con.setDoOutput(true);
@@ -398,7 +421,7 @@ final class NatCloudSync {
             } catch(Exception unavailable) {
                 note(app,0,unavailable.getClass().getSimpleName(),false);
             } finally {
-                if(con!=null)con.disconnect();
+                closeBackground(con);
                 synchronized(NatCloudSync.class){
                     sendingLive=false;
                     liveDelay=success?30000:Math.min(liveDelay*2,1800000);
@@ -415,6 +438,7 @@ final class NatCloudSync {
 
     // Same bounded network executor as history; durable rows are acknowledged only after HTTP 204.
     static synchronized void scheduleThermal(Context c){
+        if(NatBatteryGuardian.optionalPaused())return;
         Context app=c.getApplicationContext();
         if(sendingThermal || SystemClock.elapsedRealtime()<nextThermal || !prefs(app).contains("sync_token"))return;
         sendingThermal=true;
@@ -426,7 +450,7 @@ final class NatCloudSync {
                 NatHistoryStore store=NatHistoryStore.get(app);
                 org.json.JSONArray rows=store.pendingThermal();
                 if(rows.length()==0){success=true;thermalStatus="No pending thermal samples";return;}
-                HttpsURLConnection con=(HttpsURLConnection)new URL(API+"/v1/thermal").openConnection();
+                HttpsURLConnection con=openBackground("/v1/thermal");
                 try{
                     con.setInstanceFollowRedirects(false);con.setConnectTimeout(6000);con.setReadTimeout(8000);
                     con.setRequestMethod("PUT");con.setDoOutput(true);
@@ -439,7 +463,7 @@ final class NatCloudSync {
                     store.acknowledgeThermal(rows);
                     more=rows.length()==32;
                     success=true;thermalStatus="Thermal samples synced";
-                }finally{con.disconnect();}
+                }finally{closeBackground(con);}
             }catch(Exception e){thermalStatus="Pending • "+e.getClass().getSimpleName();}
             finally{
                 synchronized(NatCloudSync.class){
@@ -452,6 +476,7 @@ final class NatCloudSync {
     }
 
     static synchronized void schedule(Context context) {
+        if(NatBatteryGuardian.optionalPaused())return;
         Context app=context.getApplicationContext();
         if(running || SystemClock.elapsedRealtime()<next || !prefs(app).contains("sync_token"))return;
         running=true;
@@ -463,7 +488,7 @@ final class NatCloudSync {
                 for(int n=0;n<7;n++){
                     JSONObject row=db.record(null,true);
                     if(row==null)break;
-                    HttpsURLConnection con=(HttpsURLConnection)new URL(API+"/v1/day").openConnection();
+                    HttpsURLConnection con=openBackground("/v1/day");
                     try{
                         con.setInstanceFollowRedirects(false);
                         con.setConnectTimeout(6000);con.setReadTimeout(8000);
@@ -475,7 +500,7 @@ final class NatCloudSync {
                         note(app,code,code==204?"N/A":"Daily HTTP "+code,code==204);
                         if(code!=204){status="HTTP "+code;return;}
                         db.acknowledge(row.getString("day"),row.getLong("revision"));
-                    }finally{con.disconnect();}
+                    }finally{closeBackground(con);}
                 }
                 JSONObject tariff=NatV33Telemetry.pendingTariff(app);
                 boolean tariffPending=tariff!=null;

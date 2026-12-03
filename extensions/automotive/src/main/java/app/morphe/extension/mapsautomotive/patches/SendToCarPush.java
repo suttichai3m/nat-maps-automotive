@@ -89,10 +89,10 @@ public final class SendToCarPush {
     private static final Runnable recovery=()->recoverWhenDue("network/wake");
     // Main-thread, single coalesced recovery. Retains the provider's 90 s heartbeat timeout.
     private static void queueRecovery(){
-        if(main==null)return;main.removeCallbacks(recovery);main.postDelayed(recovery,1000);
+        if(main==null||NatBatteryGuardian.optionalPaused())return;main.removeCallbacks(recovery);main.postDelayed(recovery,1000);
     }
     private static void recoverWhenDue(String reason){
-        if(app==null||visible<=0||!SafeMode.on(app,SafeMode.SEND_TO_CAR))return;
+        if(app==null||visible<=0||NatBatteryGuardian.optionalPaused()||!SafeMode.on(app,SafeMode.SEND_TO_CAR))return;
         long now=SystemClock.elapsedRealtime();
         long wait=NatV35Rules.recoveryDelay(lastNudge,now,NUDGE_GAP_MS);
         if(wait>0){main.removeCallbacks(recovery);main.postDelayed(recovery,wait+250);return;}
@@ -171,7 +171,7 @@ public final class SendToCarPush {
      */
     static synchronized boolean nudge(Context context, String reason) {
         try {
-            if (context == null || !SafeMode.on(context, SafeMode.SEND_TO_CAR)) return false;
+            if (context == null || NatBatteryGuardian.optionalPaused() || !SafeMode.on(context, SafeMode.SEND_TO_CAR)) return false;
             long now = SystemClock.elapsedRealtime();
             if (!due(lastNudge, now, NUDGE_GAP_MS)) return false;
             ReportDiagnostics.NetworkState network = ReportDiagnostics.readNetwork(context);

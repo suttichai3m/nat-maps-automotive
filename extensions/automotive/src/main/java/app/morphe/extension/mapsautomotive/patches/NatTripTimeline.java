@@ -63,8 +63,10 @@ final class NatTripTimeline {
         if(listening && manager!=null) try{manager.removeUpdates(listener);}catch(RuntimeException ignored){}
         listening=false; lastFix=-1; previousWh=-1; previousEnergyAt=-1; liveEnergy="Battery power estimate unavailable"; WATCH.removeCallbacks(WATCHDOG);
     }
+    static synchronized void pauseForPower(){stop();lastMoving=-1;setStatus("Battery Guardian paused GPS");}
     /** Existing BYD worker, approximately every 10 seconds. Only moving samples are stored. */
     static synchronized void sample(Context c,BydDriveLog.Sample s){
+        if(NatBatteryGuardian.optionalPaused()){pauseForPower();return;}
         if(!enabled(c)){stop();lastMoving=-1;setStatus("Off");return;}
         long now=SystemClock.elapsedRealtime(); lastSample=now;
         double kw=NatTripMath.averageKw(previousWh,s.energyWh,now-previousEnergyAt);
