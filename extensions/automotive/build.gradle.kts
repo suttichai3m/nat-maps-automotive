@@ -68,7 +68,7 @@ configure<ApplicationExtension> {
 
     defaultConfig {
         minSdk = 29
-        buildConfigField("String", "NAT_RELEASE", "\"V4.8.0\"")
+        buildConfigField("String", "NAT_RELEASE", "\"V5.0\"")
         buildConfigField("String", "NAT_BUILD_COMMIT", "\"$natBuildCommit\"")
         buildConfigField("String", "NAT_BUILD_DATE", "\"$natBuildDate\"")
         buildConfigField("String", "MAPS_CAR_REPORT_URL", "\"$reportUrl\"")

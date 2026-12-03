@@ -26,6 +26,8 @@ import org.json.JSONObject;
 final class NatBatteryIntelligence {
     private static final ExecutorService IO=Executors.newSingleThreadExecutor();
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
+    private static final long CAPTURE_INTERVAL_MS=2000;
+    private static final int CAPTURE_LIMIT=15;
     private NatBatteryIntelligence() {}
 
     static void show(Activity host) {
@@ -39,6 +41,8 @@ final class NatBatteryIntelligence {
         Button export=new Button(ui);export.setText("ส่งออก JSON, CSV และรายงาน");
         NatCockpitStyle.action(export,dark,false);content.addView(export);
         export.setOnClickListener(v->export(host));
+        Button capture=new Button(ui);capture.setText("บันทึกสัญญาณ 30 วินาที");
+        NatCockpitStyle.action(capture,dark,false);content.addView(capture);
         ScrollView scroll=new ScrollView(ui);scroll.addView(content);
         AlertDialog dialog=NatCockpitStyle.dialog(host).setTitle("NAT Battery Intelligence")
                 .setView(scroll).setPositiveButton("ปิด",null).create();
@@ -54,7 +58,46 @@ final class NatBatteryIntelligence {
                 if(!NatBatteryGuardian.telemetryPaused())MAIN.postDelayed(this,3000);
             }
         };
-        dialog.setOnDismissListener(ignored->MAIN.removeCallbacks(refresh));
+        AlertDialog dialogRef=dialog;
+        Runnable session=new Runnable(){
+            JSONArray frames;
+            long started;
+            @Override public void run(){
+                if(!dialogRef.isShowing())return;
+                if(frames==null){frames=new JSONArray();started=android.os.SystemClock.elapsedRealtime();}
+                boolean paused=NatBatteryGuardian.optionalPaused()||NatHistoryScreen.moving()
+                        ||dialogRef.getWindow()==null||!dialogRef.getWindow().getDecorView().hasWindowFocus();
+                long age=android.os.SystemClock.elapsedRealtime()-started;
+                if(!paused&&frames.length()<CAPTURE_LIMIT&&age<CAPTURE_INTERVAL_MS*CAPTURE_LIMIT){
+                    try{
+                        JSONObject frame=NatVehicleData.report();
+                        frame.put("engine_power",NatDrivePower.diagnostics());
+                        frames.put(frame);
+                    }catch(Exception failure){finish("capture error");return;}
+                    capture.setText("กำลังบันทึก "+frames.length()+"/"+CAPTURE_LIMIT);
+                    // Run only while this dialog is in the foreground. Read the existing cache.
+                    MAIN.postDelayed(this,CAPTURE_INTERVAL_MS);
+                    return;
+                }
+                finish(paused?"paused":"complete");
+            }
+            private void finish(String status){
+                JSONArray result=frames;frames=null;
+                capture.setText("บันทึกสัญญาณ 30 วินาที");capture.setEnabled(true);
+                if(result.length()==0)return;
+                Context app=host.getApplicationContext();
+                IO.execute(()->{
+                    try{
+                        JSONObject report=new JSONObject().put("schema","nat_signature_signal_capture_v1")
+                                .put("completion",status).put("samples",result);
+                        write(app,"NAT-signal-session-"+System.currentTimeMillis()+".json","application/json",report.toString(2));
+                        MAIN.post(()->Toast.makeText(app,"บันทึก Signal Capture ใน Downloads แล้ว",Toast.LENGTH_LONG).show());
+                    }catch(Exception failure){MAIN.post(()->Toast.makeText(app,"ส่งออก Signal Capture ไม่สำเร็จ",Toast.LENGTH_LONG).show());}
+                });
+            }
+        };
+        capture.setOnClickListener(v->{capture.setEnabled(false);session.run();});
+        dialog.setOnDismissListener(ignored->{MAIN.removeCallbacks(refresh);MAIN.removeCallbacks(session);});
         dialog.show();refresh.run();
     }
 

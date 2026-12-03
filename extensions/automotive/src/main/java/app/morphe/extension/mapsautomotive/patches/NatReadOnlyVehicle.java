@@ -44,6 +44,8 @@ final class NatReadOnlyVehicle {
  }
  private static volatile String voltageFailure="UNKNOWN";
  private static volatile String voltageDetail="SDK ยังไม่ตอบกลับ";
+ private static volatile String voltageStage="Not sampled";
+ private static volatile int bodyworkPermission=-2;
  private static volatile long lastVoltageAt=-1;
 
  static String voltageLevel(){
@@ -54,7 +56,8 @@ final class NatReadOnlyVehicle {
   return lastVoltageAt>=0&&!NatSplitMath.fresh(SystemClock.elapsedRealtime(),lastVoltageAt,15000)?"STALE":"UNKNOWN";
  }
  static String voltageDiagnostics(){
-  return "BYDAutoBodyworkDevice.getBatteryVoltageLevel · "+voltageLevel()+" · "+voltageDetail;
+  return "BYDAutoBodyworkDevice.getBatteryVoltageLevel · "+voltageLevel()+" · "+voltageDetail
+      +" · stage="+voltageStage+" · BYDAUTO_BODYWORK_GET="+bodyworkPermission;
  }
 
  private static void failure(Throwable error){
@@ -69,6 +72,7 @@ final class NatReadOnlyVehicle {
  private static String readVoltage(long now) {
   if(voltage==null){voltageFailure="UNSUPPORTED";voltageDetail="ไม่พบ method";return "—";}
   try {
+   voltageStage="read warning getter";
    Object raw=voltage.invoke(body);
    String mapped=NatVehicleSignalRules.battery12v(raw,
        constant(bc,"BODYWORK_BATTERY_VOLTAGE_LEVEL_NORMAL"),constant(bc,"BODYWORK_BATTERY_VOLTAGE_LEVEL_LOW"));
@@ -83,9 +87,10 @@ final class NatReadOnlyVehicle {
  }
  static void poll(Context c){
   long now=SystemClock.elapsedRealtime();if(last>=0&&now-last<5000)return;last=now;
+  bodyworkPermission=c.checkSelfPermission("android.permission.BYDAUTO_BODYWORK_GET");
   String g="—",f="—",r="—",v="—";
   pollGear(c);
-  if(body==null&&now-bodyTry>=30000){bodyTry=now;try{bc=Class.forName("android.hardware.bydauto.bodywork.BYDAutoBodyworkDevice");try{door=bc.getMethod("getDoorState",int.class);}catch(NoSuchMethodException e){door=null;}try{voltage=bc.getMethod("getBatteryVoltageLevel");}catch(NoSuchMethodException e){voltage=null;}try{powerLevel=bc.getMethod("getPowerLevel");}catch(NoSuchMethodException ignored){powerLevel=null;}body=bc.getMethod("getInstance",Context.class).invoke(null,c.getApplicationContext());}catch(Throwable e){body=null;failure(e);}}
+  if(body==null&&now-bodyTry>=30000){bodyTry=now;try{voltageStage="resolve Bodywork class and getter";bc=Class.forName("android.hardware.bydauto.bodywork.BYDAutoBodyworkDevice");try{door=bc.getMethod("getDoorState",int.class);}catch(NoSuchMethodException e){door=null;}try{voltage=bc.getMethod("getBatteryVoltageLevel");}catch(NoSuchMethodException e){voltage=null;}try{powerLevel=bc.getMethod("getPowerLevel");}catch(NoSuchMethodException ignored){powerLevel=null;}voltageStage="initialize Bodywork SDK";body=bc.getMethod("getInstance",Context.class).invoke(null,c.getApplicationContext());}catch(Throwable e){body=null;failure(e);}}
   if(body==null||powerLevel==null)NatVehicleData.powerLevel(null,body==null?voltageFailure:"Unsupported on this firmware");
   else try{NatVehicleData.powerLevel(powerLevel.invoke(body),"Unmapped SDK power code");}
   catch(ReflectiveOperationException|RuntimeException issue){NatVehicleData.powerLevel(null,NatVehicleData.errorName(issue));}

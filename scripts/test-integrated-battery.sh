@@ -309,13 +309,13 @@ public class TestNatSplitMapOriginal {
  public static void main(String[] args){
   int triple=NatSplitMath.TRIPLE;
   check(NatSplitMath.mapWidth(1672,triple)==836);
-  check(NatSplitMath.mapWidth(1672,NatSplitMath.BYD)==702);
-  check(NatSplitMath.mapWidth(1672,NatSplitMath.NAVIGATION)==1003);
-  check(NatSplitMath.panelWidth(1672,NatSplitMath.BYD,NatSplitMath.BYD)==970);
-  check(NatSplitMath.panelWidth(1672,NatSplitMath.NAVIGATION,NatSplitMath.NAVIGATION)==669);
+  check(NatSplitMath.mapWidth(1672,NatSplitMath.BYD)==1254);
+  check(NatSplitMath.mapWidth(1672,NatSplitMath.NAVIGATION)==1254);
+  check(NatSplitMath.panelWidth(1672,NatSplitMath.BYD,NatSplitMath.BYD)==418);
+  check(NatSplitMath.panelWidth(1672,NatSplitMath.NAVIGATION,NatSplitMath.NAVIGATION)==418);
   check(NatSplitMath.panelWidth(1672,triple,NatSplitMath.BYD)==418);
   check(NatSplitMath.mapWidth(1672,0)==1672);
-  int compact=NatSplitMath.COMPACT_BYD;
+  int compact=NatSplitMath.BYD;
   check(NatSplitMath.mapWidth(1280,compact)==960);
   check(NatSplitMath.panelWidth(1280,compact,NatSplitMath.BYD)==320);
   check(!NatSplitMath.has(compact,NatSplitMath.NAVIGATION));

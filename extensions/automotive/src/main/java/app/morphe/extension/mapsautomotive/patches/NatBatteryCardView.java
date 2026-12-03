@@ -39,6 +39,11 @@ final class NatBatteryCardView extends FrameLayout {
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec);
         int height = MeasureSpec.getSize(heightSpec);
+        if (artwork.signature) {
+            value.setPadding(0, 0, 0, Math.round(height * .10f));
+            super.onMeasure(widthSpec, heightSpec);
+            return;
+        }
         value.setPadding(Math.round(width * (artwork.bolt ? .29f : .065f)), Math.round(height * .13f),
                 Math.round(width * .16f), Math.round(height * .13f));
         super.onMeasure(widthSpec, heightSpec);
@@ -46,15 +51,27 @@ final class NatBatteryCardView extends FrameLayout {
 
     void reading(Integer percent, int color) {
         this.percent = percent;
-        String display = percent == null ? "N/A" : percent + "%";
+        String display = percent == null ? artwork.signature ? "—" : "N/A"
+                : artwork.signature && percent < 0 ? "−" + (-percent) + "%" : percent + "%";
         if (!display.contentEquals(value.getText())) value.setText(display);
-        if (value.getCurrentTextColor() != color) value.setTextColor(color);
+        int ink = artwork.signature && percent != null && percent >= 0
+                ? NatCockpitStyle.primary(ColorScheme.nightColors(getContext())) : color;
+        if (value.getCurrentTextColor() != ink) value.setTextColor(ink);
         int fill = NatChargingRescueRules.batteryFill(percent);
         if (artwork.fill != fill || artwork.color != color) {
             artwork.fill = fill;
             artwork.color = color;
             artwork.invalidate();
         }
+    }
+
+    void showSignatureReading() {
+        if (artwork.signature) return;
+        artwork.signature = true;
+        value.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        value.setTypeface(android.graphics.Typeface.create("sans-serif-light", 0));
+        requestLayout();
+        artwork.invalidate();
     }
 
     void showApprovedBolt() {
@@ -65,7 +82,8 @@ final class NatBatteryCardView extends FrameLayout {
     }
 
     void mirror(NatBatteryCardView source) {
-        if (source.artwork.bolt) showApprovedBolt();
+        if (source.artwork.signature) showSignatureReading();
+        else if (source.artwork.bolt) showApprovedBolt();
         reading(source.percent, source.artwork.color);
     }
 
@@ -85,7 +103,7 @@ final class NatBatteryCardView extends FrameLayout {
         private final int frameId;
         private final Drawable frame;
         private int fill, color;
-        private boolean drawn, bolt;
+        private boolean drawn, bolt, signature;
         private final android.graphics.Path flash = new android.graphics.Path();
         {
             flash.moveTo(28, 10); flash.lineTo(16, 27); flash.lineTo(24, 27);
@@ -114,6 +132,15 @@ final class NatBatteryCardView extends FrameLayout {
         @Override protected void onDraw(Canvas canvas) {
             int width = getWidth(), height = getHeight();
             if (width < 24 || height < 20) return;
+            if (signature) {
+                float line = Math.max(2, getResources().getDisplayMetrics().density * 3);
+                paint.setColor(NatCockpitStyle.divider(ColorScheme.nightColors(getContext())));
+                canvas.drawRect(0, height-line, width, height, paint);
+                paint.setColor(color);
+                canvas.drawRect(0, height-line, width * fill / 100f, height, paint);
+                drawn = true;
+                return;
+            }
             int checkpoint = canvas.save();
             canvas.scale(width / 120f, height / 50f);
             if (fill > 0) {

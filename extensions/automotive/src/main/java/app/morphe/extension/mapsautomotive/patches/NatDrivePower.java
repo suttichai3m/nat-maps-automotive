@@ -14,7 +14,7 @@ final class NatDrivePower {
  private static volatile Reading reading;
  private static volatile String status="waiting for dashboard";
  private static volatile double lastRaw=Double.NaN,peakPower=Double.NaN,peakRegen=Double.NaN;
- private static volatile long rawAt=-1,lastChangeAt=-1;private static volatile long samples;
+ private static volatile long rawAt=-1,rawWall=-1,lastChangeAt=-1;private static volatile long samples;
  private static volatile String returnType="unknown",permission="unknown",implementation="unknown",stage="not started";
  private static volatile long attempts;
  private Object device;private Method getter;private long nextTry;
@@ -35,7 +35,7 @@ final class NatDrivePower {
    stage="getEnginePower";Object value=BydEnergyReader.invoke(getter,device);
    long at=SystemClock.elapsedRealtime();
    double raw=value instanceof Number?((Number)value).doubleValue():Double.NaN;
-   if(Double.compare(raw,lastRaw)!=0)lastChangeAt=at;lastRaw=raw;rawAt=at;samples++;
+   if(Double.compare(raw,lastRaw)!=0)lastChangeAt=at;lastRaw=raw;rawAt=at;rawWall=System.currentTimeMillis();samples++;
    if(!NatDrivePowerRules.valid(raw)){reading=null;status="invalid SDK power";return;}
    reading=new Reading(at,raw,speed);stage="read complete";status="SDK read OK (cluster comparison pending)";
    if(NatDrivePowerRules.moving(speed)){
@@ -52,6 +52,8 @@ final class NatDrivePower {
   Reading r=fresh();long now=SystemClock.elapsedRealtime(),at=rawAt;
   return new JSONObject().put("source",SOURCE).put("sdk_return_type",returnType).put("implementation",implementation).put("stage",stage).put("permission_check",permission).put("attempts",attempts).put("status",status).put("validation",NatSignalRules.powerStatus(lastRaw,now,at,r!=null)).put("fresh",r!=null)
    .put("last_raw_kw",number(lastRaw)).put("raw_age_ms",at>=0&&now>=at?now-at:JSONObject.NULL)
+   .put("raw_value",number(lastRaw)).put("timestamp_ms",rawWall<0?JSONObject.NULL:rawWall)
+   .put("unit","kW (reference convention)").put("scaling","identity, pending Seal cluster comparison")
    .put("sample_count",samples).put("unchanged_ms",lastChangeAt>=0&&now>=lastChangeAt?now-lastChangeAt:JSONObject.NULL)
    .put("live_kw",number(r==null?Double.NaN:r.kw)).put("sample_speed_kmh",number(r==null?Double.NaN:r.speed))
    .put("peak_power_kw_process",number(peakPower)).put("peak_regen_kw_process",number(peakRegen));
