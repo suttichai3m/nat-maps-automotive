@@ -10,23 +10,23 @@ import android.widget.TextView;
 
 /** Shared NAT cockpit colors and surfaces. The Maps renderer keeps its own theme. */
 final class NatCockpitStyle {
-    static final int RADIUS = 14;
+    static final int RADIUS = 6;
     static final int TARGET = 48;
     static final int ICON = 22;
 
     private NatCockpitStyle() {}
 
-    static int background(boolean dark) { return dark ? 0xff080d13 : 0xfff4f6f8; }
-    static int surface(boolean dark) { return dark ? 0xff111820 : 0xffffffff; }
-    static int raised(boolean dark) { return dark ? 0xff19232d : 0xffedf2f6; }
-    static int primary(boolean dark) { return dark ? 0xfff4f7fa : 0xff111820; }
-    static int secondary(boolean dark) { return dark ? 0xff9caab8 : 0xff596675; }
-    static int titanium(boolean dark) { return dark ? 0xffb9c5d1 : 0xff445567; }
-    static int accent(boolean dark) { return dark ? 0xff8dcfe8 : 0xff16688b; }
-    static int green(boolean dark) { return dark ? 0xff7ddbb6 : 0xff006744; }
+    static int background(boolean dark) { return dark ? 0xff0d1010 : 0xfff8f6ef; }
+    static int surface(boolean dark) { return dark ? 0xff141818 : 0xfff0eee6; }
+    static int raised(boolean dark) { return dark ? 0xff1c2420 : 0xffe3e3d9; }
+    static int primary(boolean dark) { return dark ? 0xfff3f1eb : 0xff18201c; }
+    static int secondary(boolean dark) { return dark ? 0xffa9b3ae : 0xff495952; }
+    static int titanium(boolean dark) { return dark ? 0xffb6c0ba : 0xff46534d; }
+    static int accent(boolean dark) { return dark ? 0xffe5c29a : 0xff775125; }
+    static int green(boolean dark) { return dark ? 0xff78d2b2 : 0xff22654d; }
     static int amber(boolean dark) { return dark ? 0xffffba70 : 0xff8a4707; }
     static int red(boolean dark) { return dark ? 0xffff555f : 0xffad1c2a; }
-    static int divider(boolean dark) { return dark ? 0xff273440 : 0xffdce3e9; }
+    static int divider(boolean dark) { return dark ? 0xff33403b : 0xffc9cec4; }
     static int warningSurface(boolean dark) { return dark ? 0xff371b24 : 0xffffedf0; }
 
     static int dp(Context context, int value) {
@@ -46,9 +46,9 @@ final class NatCockpitStyle {
         view.setTextColor(active ? accent(dark) : primary(dark));
         view.setFontFeatureSettings("tnum");
         view.setMinHeight(dp(context, TARGET));
-        int border = active ? accent(dark) : 0;
+        int border = 0;
         view.setBackground(new RippleDrawable(ColorStateList.valueOf(dark ? 0x30ffffff : 0x20000000),
-                rounded(context, raised(dark), border, RADIUS), null));
+                rounded(context, active ? raised(dark) : surface(dark), border, RADIUS), null));
         view.setSelected(active);
     }
 

@@ -315,6 +315,12 @@ public class TestNatSplitMapOriginal {
   check(NatSplitMath.panelWidth(1672,NatSplitMath.NAVIGATION,NatSplitMath.NAVIGATION)==669);
   check(NatSplitMath.panelWidth(1672,triple,NatSplitMath.BYD)==418);
   check(NatSplitMath.mapWidth(1672,0)==1672);
+  int compact=NatSplitMath.COMPACT_BYD;
+  check(NatSplitMath.mapWidth(1280,compact)==960);
+  check(NatSplitMath.panelWidth(1280,compact,NatSplitMath.BYD)==320);
+  check(!NatSplitMath.has(compact,NatSplitMath.NAVIGATION));
+  check(NatSplitMath.fits(1280,720,540,200,compact));
+  check(NatSplitMath.fits(1280,720,540,200,0));
   check(NatSplitMath.mapWidth(1673,triple)+2*(1673/4)==1673);
   check(NatSplitMath.fits(1280,720,540,200,triple));
   check(!NatSplitMath.fits(1000,600,540,200,triple));

@@ -18,13 +18,14 @@ final class NatSplitMath {
  }
  static boolean moving(double speed){return Double.isFinite(speed)&&speed>1&&speed<=250;}
 
- static final int NAVIGATION=1, BYD=2, TRIPLE=NAVIGATION|BYD;
- static boolean has(int layout,int panel){return (layout&panel)!=0;}
+ static final int NAVIGATION=1, BYD=2, TRIPLE=NAVIGATION|BYD, COMPACT_BYD=4;
+ static boolean has(int layout,int panel){return ((layout==COMPACT_BYD?BYD:layout)&panel)!=0;}
  static int mapWidth(int width,int layout){
-  if(width<=0||layout<0||layout>TRIPLE)return 0;
+  if(width<=0||layout<0||layout>COMPACT_BYD)return 0;
   switch(layout){
    case NAVIGATION:return (int)((long)width*60/100);
    case BYD:return (int)((long)width*42/100);
+   case COMPACT_BYD:return width-width/4;
    case TRIPLE:return width-2*(width/4);
    default:return width;
   }
@@ -34,7 +35,7 @@ final class NatSplitMath {
   return layout==TRIPLE?width/4:width-mapWidth(width,layout);
  }
  static boolean fits(int width,int height,int minMap,int minPanel,int layout){
-  return layout>0&&layout<=TRIPLE&&width>height&&height>0&&minMap>0&&minPanel>0
+  return layout>=0&&layout<=COMPACT_BYD&&width>height&&height>0&&minMap>0&&minPanel>0
       &&mapWidth(width,layout)>=minMap
       &&(!has(layout,NAVIGATION)||panelWidth(width,layout,NAVIGATION)>=minPanel)
       &&(!has(layout,BYD)||panelWidth(width,layout,BYD)>=minPanel);
