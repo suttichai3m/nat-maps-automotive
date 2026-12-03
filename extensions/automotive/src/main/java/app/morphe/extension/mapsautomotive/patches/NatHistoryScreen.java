@@ -25,7 +25,7 @@ final class NatHistoryScreen {
         Button range=new Button(a);range.setText("ระยะทางจากพลังงานที่วัดได้");layout.addView(range);
         range.setOnClickListener(v->{if(!moving())new Thread(()->{
             String result=NatHistoryStore.get(a).measuredRange();
-            a.runOnUiThread(()->{if(!a.isDestroyed()&&!a.isFinishing()&&!moving())new AlertDialog.Builder(a).setTitle("NAT Real Range").setMessage(result).setPositiveButton("ปิด",null).show();});
+            a.runOnUiThread(()->{if(!a.isDestroyed()&&!a.isFinishing()&&!moving())NatCockpitStyle.dialog(a).setTitle("NAT Real Range").setMessage(result).setPositiveButton("ปิด",null).show();});
         }).start();});
         calendar.setOnClickListener(v->{if(!moving())new DatePickerDialog(a,(d,y,m,day)->render(a,text,LocalDate.of(y,m+1,day)),
                 now.getYear(),now.getMonthValue()-1,now.getDayOfMonth()).show();});
@@ -36,7 +36,7 @@ final class NatHistoryScreen {
         restore.setOnClickListener(v->NatCloudSync.restore(a));
         }
         ScrollView scroll=new ScrollView(a);scroll.addView(layout);
-        new AlertDialog.Builder(a).setTitle("Daily History").setView(scroll).setPositiveButton("ปิด",null).show();
+        NatCockpitStyle.dialog(a).setTitle("Daily History").setView(scroll).setPositiveButton("ปิด",null).show();
     }
     private static void render(Activity a,TextView text,LocalDate date){
         try{

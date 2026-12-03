@@ -54,7 +54,7 @@ final class NatCloudPairing {
     }
 
     private void start() {
-        dialog = new AlertDialog.Builder(activity).setTitle("Pair with Phone")
+        dialog = NatCockpitStyle.dialog(activity).setTitle("Pair with Phone")
                 .setMessage("กำลังขอรหัสจับคู่…").setNegativeButton("ยกเลิก", null).create();
         dialog.setOnDismissListener(ignored -> {
             closed = true;

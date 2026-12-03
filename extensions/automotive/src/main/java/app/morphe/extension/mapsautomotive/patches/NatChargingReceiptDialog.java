@@ -43,7 +43,7 @@ final class NatChargingReceiptDialog {
                 toast("บันทึกช่วงชาร์จก่อนเพิ่มค่าใช้จ่ายจริง");
                 return;
             }
-            new AlertDialog.Builder(activity).setTitle("เลือกช่วงชาร์จ")
+            NatCockpitStyle.dialog(activity).setTitle("เลือกช่วงชาร์จ")
                     .setItems(labels, (dialog, index) -> {
                         if (parked()) edit(sessions.optJSONObject(index));
                     }).setNegativeButton("ยกเลิก", null).show();
@@ -81,7 +81,7 @@ final class NatChargingReceiptDialog {
         EditText notes = field(fields,"หมายเหตุ",receipt.optString("notes"),false);
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(fields);
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("ค่าใช้จ่ายชาร์จจริง")
+        AlertDialog dialog = NatCockpitStyle.dialog(activity).setTitle("ค่าใช้จ่ายชาร์จจริง")
                 .setView(scroll).setNegativeButton("ยกเลิก",null).setPositiveButton("บันทึก",null).create();
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             if (!parked()) return;

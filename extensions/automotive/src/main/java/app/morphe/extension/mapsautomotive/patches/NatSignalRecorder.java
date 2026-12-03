@@ -169,11 +169,11 @@ final class NatSignalRecorder {
   LinearLayout l=new LinearLayout(a);l.setOrientation(1);ScrollView sc=new ScrollView(a);sc.addView(l);
   label(a,l,"จอดรถก่อนกดเริ่ม • บันทึก 30 นาทีสูงสุด จากนั้นปิดหน้านี้แล้วขับตามปกติ • เก็บเฉพาะข้อมูลรถ ไม่เก็บพิกัดหรือบัญชีผู้โดยสาร • ไม่ส่งข้อมูลออนไลน์");
   TextView report=label(a,l,"กำลังตรวจข้อมูล");
-  button(a,l,"Start 30 min recording",()->new AlertDialog.Builder(a).setTitle("เริ่มบันทึกและแทนที่ไฟล์ล่าสุด?").setMessage("เก็บข้อมูลในเครื่องเท่านั้น • ส่งออกไฟล์เดิมก่อนหากต้องการเก็บไว้ • ต้องจอดและมีความเร็วสด").setNegativeButton("ยกเลิก",null).setPositiveButton("เริ่ม",(d,w)->{if(!start(a))Toast.makeText(a,"เริ่มไม่ได้ • จอดรถ รอ SDK หรือรอบันทึกก่อนหน้า",Toast.LENGTH_LONG).show();else Toast.makeText(a,"เริ่มบันทึกแล้ว",Toast.LENGTH_SHORT).show();}).show());
+  button(a,l,"Start 30 min recording",()->NatCockpitStyle.dialog(a).setTitle("เริ่มบันทึกและแทนที่ไฟล์ล่าสุด?").setMessage("เก็บข้อมูลในเครื่องเท่านั้น • ส่งออกไฟล์เดิมก่อนหากต้องการเก็บไว้ • ต้องจอดและมีความเร็วสด").setNegativeButton("ยกเลิก",null).setPositiveButton("เริ่ม",(d,w)->{if(!start(a))Toast.makeText(a,"เริ่มไม่ได้ • จอดรถ รอ SDK หรือรอบันทึกก่อนหน้า",Toast.LENGTH_LONG).show();else Toast.makeText(a,"เริ่มบันทึกแล้ว",Toast.LENGTH_SHORT).show();}).show());
   button(a,l,"Stop + Save JSON",()->{finish("user stopped");Toast.makeText(a,"หยุดแล้ว • รอบันทึกไฟล์ ตรวจสถานะ saved",Toast.LENGTH_LONG).show();});
   if(Build.VERSION.SDK_INT>=29)button(a,l,"Stop + Export JSON to Downloads",()->exportDownloads(a));
   button(a,l,"Copy current diagnostics (ไม่ใช่ไฟล์บันทึกทั้งหมด)",()->{try{android.content.ClipboardManager c=a.getSystemService(android.content.ClipboardManager.class);if(c!=null)c.setPrimaryClip(android.content.ClipData.newPlainText("NAT signal",statusText(a)));}catch(Exception ex){Toast.makeText(a,"Copy unavailable",Toast.LENGTH_SHORT).show();}});
-  AlertDialog d=new AlertDialog.Builder(a).setTitle("NAT V4.0 • Vehicle Signal Monitor").setView(sc).setPositiveButton("ปิด (ไม่หยุดบันทึก)",null).create();
+  AlertDialog d=NatCockpitStyle.dialog(a).setTitle("NAT V4.0 • Vehicle Signal Monitor").setView(sc).setPositiveButton("ปิด (ไม่หยุดบันทึก)",null).create();
   Runnable tick=new Runnable(){public void run(){if(!d.isShowing()||a.isDestroyed()||a.isFinishing())return;if(SafeMode.on(a,SafeMode.BYD_BATTERY))NatV33Telemetry.request();report.setText(statusText(a));MAIN.postDelayed(this,1000);}};
   d.setOnDismissListener(x->MAIN.removeCallbacks(tick));d.show();MAIN.post(tick);
  }

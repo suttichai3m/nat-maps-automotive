@@ -232,13 +232,13 @@ final class NatTripTimeline {
                 }
                 result="Exported CSV, GPX, JSON: "+dir.getAbsolutePath();
             }catch(Exception e){result="Export failed";}
-            final String msg=result;a.runOnUiThread(()->new AlertDialog.Builder(a).setMessage(msg).setPositiveButton("OK",null).show());
+            final String msg=result;a.runOnUiThread(()->NatCockpitStyle.dialog(a).setMessage(msg).setPositiveButton("OK",null).show());
         });});
         Button erase=new Button(c);erase.setText("Delete all GPS history");body.addView(erase);
-        erase.setOnClickListener(v->new AlertDialog.Builder(a).setMessage("Delete all private GPS history? Existing exported copies are not deleted.").setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{
+        erase.setOnClickListener(v->NatCockpitStyle.dialog(a).setMessage("Delete all private GPS history? Existing exported copies are not deleted.").setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{
             toggle.setChecked(false);toggle.setEnabled(false);IO.execute(()->{try{store(c).getWritableDatabase().delete("points",null,null);a.runOnUiThread(()->{toggle.setEnabled(true);refresh.run();});}catch(RuntimeException e){a.runOnUiThread(()->{toggle.setEnabled(true);summary.setText("Delete failed");});}});
         }).show());
-        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("NAT • Driving Timeline Pro").setView(scroll).setPositiveButton("Close",null).create();dialog.setOnDismissListener(d->generation[0]++);dialog.show();
+        AlertDialog dialog=NatCockpitStyle.dialog(a).setTitle("NAT • Driving Timeline Pro").setView(scroll).setPositiveButton("Close",null).create();dialog.setOnDismissListener(d->generation[0]++);dialog.show();
         Runnable update=new Runnable(){public void run(){if(!dialog.isShowing()||a.isDestroyed())return;live.setText(enabled(c)&&SystemClock.elapsedRealtime()-lastSample<=35000?liveEnergy:"Battery power estimate unavailable");WATCH.postDelayed(this,2000);}};update.run();
         refresh.run();
     }

@@ -30,11 +30,13 @@ final class NatChargingRescue {
     private final LinearLayout cards;
     private final TextView warning;
     private final int foreground, muted;
+    private final boolean dark;
     private NatChargingRescueRules.Mode mode = NatChargingRescueRules.Mode.NORMAL_EV_DASHBOARD;
     private List<NatNearbyStations.Station> stations = Collections.emptyList();
     private boolean loading;
     private long routeSession = -1, actionGeneration;
     private Integer lastUnsafe;
+    private String inlineStation;
     private Location loadedOrigin;
     private int lastReserve = -1;
     private long requestedAt = -REFRESH_MS, loadedAt = -MAX_AGE_MS;
@@ -44,6 +46,7 @@ final class NatChargingRescue {
     NatChargingRescue(Activity activity, int foreground, int muted, boolean dark, boolean inNavigation) {
         this.activity = activity;
         this.foreground = foreground;
+        this.dark = dark;
         this.muted = muted;
         details = new ScrollView(activity);
         LinearLayout body = column();
@@ -58,16 +61,17 @@ final class NatChargingRescue {
             inline = new Button(activity);
             inline.setAllCaps(false);
             inline.setTextSize(13);
-            inline.setMaxLines(2);
+            inline.setMaxLines(3);
+            inline.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             inline.setPadding(dp(8), 0, dp(8), 0);
-            inline.setTextColor(dark ? 0xffff6868 : 0xffa51d24);
+            inline.setTextColor(NatCockpitStyle.red(dark));
             inline.setFontFeatureSettings("tnum");
             NatSplitScreen.Icon charging = new NatSplitScreen.Icon(0, inline.getCurrentTextColor());
             charging.setBounds(0, 0, dp(19), dp(19));
             inline.setCompoundDrawablesRelative(charging, null, null, null);
             inline.setCompoundDrawablePadding(dp(5));
             android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
-            background.setColor(dark ? 0xff371b24 : 0xffffeeef);
+            background.setColor(NatCockpitStyle.warningSurface(dark));
             background.setCornerRadius(dp(12));
             inline.setBackground(background);
             inline.setOnClickListener(v -> showDetails());
@@ -80,12 +84,11 @@ final class NatChargingRescue {
     }
 
     private void showDetails() {
-        if (!unsafe() || view.getVisibility()!=View.VISIBLE || sheet != null || !activity.hasWindowFocus() || NatHistoryScreen.moving()
-                || !NatSplitScreen.parkedForZoom()) {
-            android.widget.Toast.makeText(activity, "จอดรถเข้าเกียร์ P ก่อนเปิดรายการสถานี", android.widget.Toast.LENGTH_SHORT).show();
+        if (!unsafe() || view.getVisibility()!=View.VISIBLE || sheet != null || !activity.hasWindowFocus() || NatHistoryScreen.moving()) {
+            android.widget.Toast.makeText(activity, "หยุดรถเพื่อเปิดรายละเอียดสถานี", android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
-        sheet = new AlertDialog.Builder(activity).setTitle("สถานีชาร์จใกล้เส้นทาง")
+        sheet = NatCockpitStyle.dialog(activity).setTitle("สถานีชาร์จใกล้เส้นทาง")
                 .setView(details).setPositiveButton("กลับไปยังแผนที่", null).create();
         sheet.setOnDismissListener(dialog -> {
             if (details.getParent() instanceof android.view.ViewGroup)
@@ -97,7 +100,7 @@ final class NatChargingRescue {
             @Override public void run() {
                 if (sheet == null || !sheet.isShowing()) return;
                 NatV33Telemetry.request();
-                if (NatHistoryScreen.moving() || !NatSplitScreen.parkedForZoom()
+                if (NatHistoryScreen.moving()
                         || !view.isAttachedToWindow() || NatNativeGuidance.rerouting()) closeDetails();
                 else details.postDelayed(this, 500);
             }
@@ -122,6 +125,7 @@ final class NatChargingRescue {
         if (!sameRoute && session != routeSession) {
             actionGeneration++;
             routeSession = session;
+            inlineStation = null;
             refreshedAt = -1;
             rendered = "";
             cards.removeAllViews();
@@ -141,6 +145,7 @@ final class NatChargingRescue {
         if (!unsafe()) {
             closeDetails();
             lastUnsafe = null;
+            inlineStation = null;
             if (!rendered.isEmpty()) {
                 rendered = "";
                 refreshedAt = -1;
@@ -158,8 +163,7 @@ final class NatChargingRescue {
             return;
         }
         lastUnsafe = arrival;
-        if(inline!=null)set(inline, (arrival<=0?"แบตไม่พอถึงปลายทาง":"ต่ำกว่าแบตสำรอง")
-                +"  "+arrival+"%\nดูสถานีชาร์จ  ›");
+        refreshInlineWarning();
         warningAt = SystemClock.elapsedRealtime();
         set(warning, "แบตเตอรี่ไม่เพียงพอถึงปลายทาง\n" + arrival + "%  ·  สำรอง " + Math.round(reserve) + "%");
         long now = warningAt;
@@ -229,7 +233,16 @@ final class NatChargingRescue {
             status("ไม่พบสถานีที่ผ่านการคัดกรองตามแบตสำรอง");
             return;
         }
+        inlineStation=candidates.get(0).station.name;
+        refreshInlineWarning();
         render(candidates.subList(0, Math.min(4, candidates.size())), NatSplitScreen.parkedForZoom());
+    }
+
+    private void refreshInlineWarning() {
+        if(inline==null||lastUnsafe==null||mode==NatChargingRescueRules.Mode.RECALCULATING_ROUTE
+                ||mode==NatChargingRescueRules.Mode.INSUFFICIENT_DATA)return;
+        set(inline,(lastUnsafe<=0?"แบตไม่พอถึงปลายทาง":"ต่ำกว่าแบตสำรอง")+"  "+lastUnsafe+"%\n"
+                +(inlineStation==null?"ดูสถานีชาร์จ":inlineStation)+"  ›");
     }
 
     private void render(List<Candidate> candidates, boolean parked) {
@@ -257,6 +270,7 @@ final class NatChargingRescue {
     private void addAction(String text, NatNearbyStations.Station station, boolean preferStop, boolean parked) {
         Button button = new Button(activity);
         button.setText(text);
+        NatCockpitStyle.action(button,dark,false);
         button.setEnabled(parked);
         button.setOnClickListener(v -> choose(station, preferStop));
         cards.addView(button);
@@ -280,7 +294,7 @@ final class NatChargingRescue {
         String replace = "ดูเส้นทางไปสถานี", add = "ตรวจเส้นทางแบบจุดแวะ";
         String[] choices = preferStop ? new String[]{add, replace, "ยกเลิก"}
                 : new String[]{replace, add, "ยกเลิก"};
-        new AlertDialog.Builder(activity).setTitle(station.name).setItems(choices, (dialog, index) -> {
+        NatCockpitStyle.dialog(activity).setTitle(station.name).setItems(choices, (dialog, index) -> {
             if (!canAct() || index == 2 || generation != actionGeneration) return;
             if (add.equals(choices[index])) {
                 NatSendToCarRoute.createStopReview(activity, destination, url -> generation == actionGeneration && openMaps(url)).show();
@@ -314,6 +328,8 @@ final class NatChargingRescue {
     }
 
     private void status(String message,boolean retry,boolean pair) {
+        inlineStation=null;
+        refreshInlineWarning();
         boolean parked=NatCloudPairing.parked();
         String key=message+"|"+retry+"|"+pair+"|"+parked;
         if (key.equals(rendered)) return;

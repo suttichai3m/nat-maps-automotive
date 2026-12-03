@@ -97,9 +97,9 @@ final class NatSystemDiagnostics {
             sample();renderGps();MAIN.postDelayed(this,INTERVAL);
         }};
         Session(Activity a){host=a;app=a.getApplicationContext();}
-        TextView text(LinearLayout box,String s,int sp){TextView t=new TextView(host);t.setText(s);t.setTextSize(sp);t.setTextColor(fg);t.setPadding(0,dp(4),0,dp(4));box.addView(t);return t;}
+        TextView text(LinearLayout box,String s,int sp){TextView t=new TextView(host);t.setText(s);t.setTextSize(sp);t.setTextColor(fg);t.setFontFeatureSettings("tnum");t.setPadding(0,dp(4),0,dp(4));box.addView(t);return t;}
         int dp(int v){return Math.round(v*host.getResources().getDisplayMetrics().density);}
-        Button button(LinearLayout box,String name,Runnable action){Button b=new Button(host);b.setText(name);b.setTextColor(fg);b.setAllCaps(false);b.setMinHeight(dp(48));box.addView(b);b.setOnClickListener(v->{try{action.run();}catch(RuntimeException e){stop();ReportLog.w("NatDiagnostics","Control unavailable",e);}});return b;}
+        Button button(LinearLayout box,String name,Runnable action){Button b=new Button(host);b.setText(name);b.setTextColor(fg);b.setAllCaps(false);NatCockpitStyle.action(b,dark,false);box.addView(b);b.setOnClickListener(v->{try{action.run();}catch(RuntimeException e){stop();ReportLog.w("NatDiagnostics","Control unavailable",e);}});return b;}
         android.graphics.drawable.GradientDrawable background(int color,int radius){
             android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;
         }
@@ -117,8 +117,8 @@ final class NatSystemDiagnostics {
         }
         void heading(LinearLayout box,String label){TextView t=text(box,label,18);t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);}
         void show(){
-            dark=ColorScheme.nightColors(host);fg=dark?0xffedf4f7:0xff263238;muted=dark?0xffbacbd3:0xff546a74;
-            surface=dark?0xff14232b:0xffedf2ef;cardColor=dark?0xff20303a:0xffffffff;accent=dark?0xff74dba8:0xff137548;
+            dark=ColorScheme.nightColors(host);fg=NatCockpitStyle.primary(dark);muted=NatCockpitStyle.secondary(dark);
+            surface=NatCockpitStyle.surface(dark);cardColor=NatCockpitStyle.raised(dark);accent=NatCockpitStyle.accent(dark);
             LinearLayout body=new LinearLayout(host);body.setOrientation(1);body.setPadding(dp(16),dp(12),dp(16),dp(12));body.setBackgroundColor(surface);
             LinearLayout header=card(body);heading(header,"NAT SYSTEM DIAGNOSTICS");monitorStatus=text(header,"Waiting for sample",14);monitorStatus.setTextColor(accent);
             text(header,NatBuildInfo.release()+" • Maps process including NAT • Use while parked",12).setTextColor(muted);
@@ -142,7 +142,7 @@ final class NatSystemDiagnostics {
             button(actions,"Export Diagnostic TXT + JSON",this::export);
             button(actions,"Vehicle Signal Monitor • บันทึกค่าดิบ",()->{dialog.dismiss();MAIN.postDelayed(()->NatSignalRecorder.show(host),200);});
             ScrollView scroll=new ScrollView(host);scroll.setFillViewport(true);scroll.addView(body);
-            dialog=new AlertDialog.Builder(host,dark?android.R.style.Theme_DeviceDefault_Dialog_Alert:android.R.style.Theme_DeviceDefault_Light_Dialog_Alert).setTitle("NAT "+NatBuildInfo.release()+" • System Diagnostics").setView(scroll).setPositiveButton("Close",null).create();
+            dialog=NatCockpitStyle.dialog(host).setTitle("NAT "+NatBuildInfo.release()+" • System Diagnostics").setView(scroll).setPositiveButton("Close",null).create();
             dialog.setOnDismissListener(d->{closed=true;stop();if(current.get()==this)current.clear();});
             dialog.show();if(dialog.getWindow()!=null){int width=host.getWindow().getDecorView().getWidth();if(width>0)dialog.getWindow().setLayout(Math.min(width,dp(760)),android.view.ViewGroup.LayoutParams.WRAP_CONTENT);}
             start();

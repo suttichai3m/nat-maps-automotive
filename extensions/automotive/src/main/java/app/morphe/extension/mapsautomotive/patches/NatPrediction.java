@@ -42,6 +42,21 @@ final class NatPrediction {
         nextSnapshot.planned=BydForecast.plannedCharges(f);
         snapshot=nextSnapshot;
     }
+    static String chargingStopLabel(BydForecast.PlannedCharge stop,double capacityKwh) {
+        int capacityWh=(int)Math.round(capacityKwh*1000);
+        StringBuilder text=new StringBuilder(stop.number==1?"จุดชาร์จถัดไป":"จุดชาร์จ "+stop.number);
+        if(stop.distanceM>=0)text.append(" · ").append(fmt(stop.distanceM/1000.0)).append(" กม.");
+        boolean arrival=capacityWh>0&&stop.arrivalWh!=BydForecast.NO_ENERGY;
+        boolean target=capacityWh>0&&stop.targetWh>0&&stop.targetWh<=capacityWh;
+        if(arrival)text.append("\nถึง ").append(energyPercent(stop.arrivalWh,capacityWh));
+        if(target)text.append(arrival?" → ":"\nเป้า ").append(energyPercent(stop.targetWh,capacityWh));
+        if(stop.chargeSeconds>0||stop.powerW>0){
+            text.append("\n");
+            if(stop.chargeSeconds>0)text.append(Math.round(stop.chargeSeconds/60.0)).append(" นาที");
+            if(stop.powerW>0)text.append(stop.chargeSeconds>0?" · ":"").append(fmt(stop.powerW/1000.0)).append(" kW");
+        }
+        return text.toString();
+    }
     static String chargingPlan(Snapshot forecast) {
         if(forecast==null||forecast.planned.isEmpty())return "";
         StringBuilder details=new StringBuilder();
@@ -107,7 +122,7 @@ final class NatPrediction {
             String g=google.getText().toString().trim(); if(!g.isEmpty() && (!Double.isFinite(number(google))||number(google)>100)) throw new IllegalArgumentException();
             result.setText((g.isEmpty()?"":"Google: "+g+"%\n")+"NAT (ไม่ชาร์จ): "+(n<0?"พลังงานไม่พอ (ขาด "+fmt(-n)+"%)":fmt(n)+"%")+(n<r?"\nต่ำกว่าแบตสำรอง — วางแผนชาร์จ":"")+(charge.isChecked()?"\nมีจุดชาร์จ: ห้ามเทียบกับ Google โดยตรง":"")+"\nค่าประมาณ ไม่ใช่การรับประกันระยะทาง");
         } catch(RuntimeException e){result.setText("กรุณาตรวจสอบค่าที่กรอก");}});
-        ScrollView scroll=new ScrollView(a); scroll.addView(l); new AlertDialog.Builder(a).setTitle("NAT Smart EV Prediction").setView(scroll).setPositiveButton("ปิด",null).show();
+        ScrollView scroll=new ScrollView(a); scroll.addView(l); NatCockpitStyle.dialog(a).setTitle("NAT Smart EV Prediction").setView(scroll).setPositiveButton("ปิด",null).show();
     }
     private static String fmt(double v){return String.format(Locale.ROOT,"%.1f",v);}
 }

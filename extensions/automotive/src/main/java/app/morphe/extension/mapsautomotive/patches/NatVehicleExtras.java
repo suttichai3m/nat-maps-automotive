@@ -24,7 +24,7 @@ final class NatVehicleExtras {
  static String tyreDiagnostics(){return tyreDiag+"\n"+NatFieldTelemetry.status();}
  static void configure(android.app.Activity a){
   android.content.SharedPreferences p=a.getSharedPreferences(CAL,0);int n=p.getInt("pressure_mode",0);if(n<0||n>2)n=0;
-  new android.app.AlertDialog.Builder(a).setTitle("TPMS • เลือกหน่วยหลังเทียบ 4 ล้อกับ OverDrive ขณะจอดเท่านั้น").setSingleChoiceItems(new String[]{"มาตรฐาน kPa (เดิม)","ByType / 10 = PSI (ยืนยันแล้ว)","ByType = kPa (ยืนยันแล้ว)"},n,(d,w)->{p.edit().putInt("pressure_mode",w).apply();d.dismiss();}).setNegativeButton("ปิด",null).show();
+  NatCockpitStyle.dialog(a).setTitle("TPMS • เลือกหน่วยหลังเทียบ 4 ล้อกับ OverDrive ขณะจอดเท่านั้น").setSingleChoiceItems(new String[]{"มาตรฐาน kPa (เดิม)","ByType / 10 = PSI (ยืนยันแล้ว)","ByType = kPa (ยืนยันแล้ว)"},n,(d,w)->{p.edit().putInt("pressure_mode",w).apply();d.dismiss();}).setNegativeButton("ปิด",null).show();
  }
  private static int mainZone,deputyZone,normal;private static int[] zones;
  private static int optionalConstant(Class<?> t,String name){try{return constant(t,name);}catch(Throwable e){return Integer.MIN_VALUE;}}

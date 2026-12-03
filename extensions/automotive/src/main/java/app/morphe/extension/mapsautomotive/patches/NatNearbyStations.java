@@ -47,7 +47,7 @@ final class NatNearbyStations {
     }
     static void show(Activity a){
         if(NatHistoryScreen.moving())return;
-        new AlertDialog.Builder(a).setTitle("ค้นหาสถานี Mfinity ใกล้รถ • 50 กม.")
+        NatCockpitStyle.dialog(a).setTitle("ค้นหาสถานี Mfinity ใกล้รถ • 50 กม.")
             .setItems(new String[]{"ทุกประเภท","AC","DC","Cloud Sync"},(d,i)->{
                 if(NatHistoryScreen.moving())return;
                 if(i==3){NatCloudCenter.show(a);return;}
@@ -185,7 +185,7 @@ final class NatNearbyStations {
     private static void list(Activity a,List<Station> rows,String type,long ageMs){
         if(rows.isEmpty()){Toast.makeText(a,"ไม่พบสถานีในพื้นที่ที่ค้นหา",Toast.LENGTH_LONG).show();return;}
         ArrayAdapter<Station> items=new ArrayAdapter<>(a,android.R.layout.simple_list_item_1,rows);
-        new AlertDialog.Builder(a).setTitle("สถานีใกล้รถ • "+type+" • "+rows.size()+" แห่ง"+(ageMs>=1000?" · โหลดเมื่อ "+ageMs/1000+" วินาทีก่อน":"")).setAdapter(items,(d,i)->{
+        NatCockpitStyle.dialog(a).setTitle("สถานีใกล้รถ • "+type+" • "+rows.size()+" แห่ง"+(ageMs>=1000?" · โหลดเมื่อ "+ageMs/1000+" วินาทีก่อน":"")).setAdapter(items,(d,i)->{
             if(!usable(a))return;
             Station s=rows.get(i);JSONObject kw=s.data.optJSONObject("maxPowerKwByType");
             StringBuilder info=new StringBuilder(s.toString()).append("\n");
@@ -194,7 +194,7 @@ final class NatNearbyStations {
                 .append("ผู้ให้บริการ / หัวต่อ / สถานะ / เวลาเปิด / ราคา: N/A\n")
                 .append("เปิดพิกัดเพื่อดูสถานี · เพิ่มจุดแวะได้จาก Google Maps เมื่อรองรับ");
             String coord=s.lat+","+s.lon;
-            new AlertDialog.Builder(a).setTitle(s.name).setMessage(info).setNegativeButton("ปิด",null)
+            NatCockpitStyle.dialog(a).setTitle(s.name).setMessage(info).setNegativeButton("ปิด",null)
                 .setNeutralButton("บันทึกสถานีโปรด",(dlg,w)->{
                     if(usable(a))NatFavorites.saveStation(a,s.name,coord);
                 })

@@ -48,6 +48,6 @@ final class NatEvPlanner {
   bands.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(android.widget.AdapterView<?> p){}public void onItemSelected(android.widget.AdapterView<?> p,View v,int i,long id){learned.setText(NatEvLearning.info(a,i));}});
   apply.setOnClickListener(v->{double r=NatEvLearning.rate(a,bands.getSelectedItemPosition());if(Double.isFinite(r)){rate.set(r);returnRate.set(r);source.setText("ใช้ค่าเฉลี่ยจากช่วงความเร็วที่บันทึก • ไม่ใช่การพยากรณ์จราจร");calc.run();}else Toast.makeText(a,"ต้องมีข้อมูลอย่างน้อย 20 km และ 100 คู่ตัวอย่าง",Toast.LENGTH_SHORT).show();});
   label(l,"ขากลับใช้ระยะและอัตราสิ้นเปลืองที่กรอกแยก • ไม่เรียกเส้นทางย้อนกลับอัตโนมัติ • ไม่รวมการชาร์จระหว่างทางหรือการสูญเสีย • ไม่รับประกันระยะทาง");
-  calc.run();ScrollView sc=new ScrollView(a);sc.addView(l);new AlertDialog.Builder(a).setTitle("Smart EV Prediction Simulator").setView(sc).setPositiveButton("ปิด",null).show();
+  calc.run();ScrollView sc=new ScrollView(a);sc.addView(l);NatCockpitStyle.dialog(a).setTitle("Smart EV Prediction Simulator").setView(sc).setPositiveButton("ปิด",null).show();
  }
 }

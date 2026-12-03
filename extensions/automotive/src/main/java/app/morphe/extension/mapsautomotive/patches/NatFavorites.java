@@ -53,7 +53,7 @@ final class NatFavorites {
  private void move(int slot,int delta){int[] o=order();for(int j=0;j<o.length;j++)if(o[j]==slot){int k=j+delta;if(k>=0&&k<o.length){o[j]=o[k];o[k]=slot;StringBuilder b=new StringBuilder();for(int x:o){if(b.length()>0)b.append(",");b.append(x);}prefs.edit().putString("order",b.toString()).apply();render();}return;}}
  private void open(){
   ScrollView scroll=new ScrollView(a);body=new LinearLayout(a);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(10),dp(8),dp(10),dp(8));body.setBackgroundColor(dark?0xff101b29:0xfff4f8fa);scroll.addView(body);
-  dialog=new AlertDialog.Builder(a).setTitle("★ Favorite Destinations").setView(scroll).setNegativeButton("ปิด",null).create();
+  dialog=NatCockpitStyle.dialog(a).setTitle("★ Favorite Destinations").setView(scroll).setNegativeButton("ปิด",null).create();
   render();dialog.show();
   Window w=dialog.getWindow();
   if(w!=null){
@@ -84,7 +84,7 @@ final class NatFavorites {
   EditText label=new EditText(a);label.setSingleLine(true);label.setHint("ชื่อปุ่ม");label.setFilters(new InputFilter[]{new InputFilter.LengthFilter(48)});label.setText(name(i));fields.addView(label);
   EditText target=new EditText(a);target.setSingleLine(true);target.setHint("ชื่อสถานที่ ที่อยู่ หรือพิกัด");target.setFilters(new InputFilter[]{new InputFilter.LengthFilter(256)});target.setText(dest(i));fields.addView(target);
   Spinner icons=new Spinner(a);icons.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,ICONS));icons.setSelection(icon(i));fields.addView(icons);
-  AlertDialog editor=new AlertDialog.Builder(a).setTitle("ตั้งค่าสถานที่โปรด").setView(fields).setNegativeButton("ยกเลิก",null)
+  AlertDialog editor=NatCockpitStyle.dialog(a).setTitle("ตั้งค่าสถานที่โปรด").setView(fields).setNegativeButton("ยกเลิก",null)
    .setNeutralButton("ล้าง",(d,w)->{prefs.edit().putString("name_"+i,NAMES[i]).putString("dest_"+i,"").apply();render();})
    .setPositiveButton("บันทึก",null).create();
   editor.setOnShowListener(d->editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
@@ -96,7 +96,7 @@ final class NatFavorites {
  private void preview(int i){
   final String n=name(i),q=dest(i);
   if(NatFavoriteRules.destination(q)==null)return;
-  new AlertDialog.Builder(a).setTitle(n).setMessage("ปลายทาง: "+q+"\nเปิดหน้าตรวจสอบเส้นทางใน Google Maps? หากกำลังนำทาง อาจเปลี่ยนเส้นทางเดิม")
+  NatCockpitStyle.dialog(a).setTitle(n).setMessage("ปลายทาง: "+q+"\nเปิดหน้าตรวจสอบเส้นทางใน Google Maps? หากกำลังนำทาง อาจเปลี่ยนเส้นทางเดิม")
    .setNegativeButton("ยกเลิก",null).setPositiveButton("ดูเส้นทาง",(d,w)->{dialog.dismiss();openMaps(q);}).show();
  }
  private void openMaps(String q){

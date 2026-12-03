@@ -295,7 +295,7 @@ final class NatMinimalEv {
     private static double tariff(Context a){try{return Double.parseDouble(a.getSharedPreferences(PREF,0).getString("tariff",""));}catch(RuntimeException e){return Double.NaN;}}
     private static void editTariff(Activity a,State s){
         android.widget.EditText e=new android.widget.EditText(a);e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);double old=tariff(a);if(Double.isFinite(old))e.setText(String.valueOf(old));e.setHint("บาท / kWh");
-        new android.app.AlertDialog.Builder(a).setTitle("ค่าไฟอ้างอิง (กรอกเอง)").setView(e).setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{try{double value=Double.parseDouble(e.getText().toString());if(!Double.isFinite(value)||value<=0||value>100)throw new IllegalArgumentException();a.getSharedPreferences(PREF,0).edit().putString("tariff",Double.toString(value)).apply();}catch(RuntimeException ex){toast(a,"ค่าไฟไม่ถูกต้อง");}}).show();
+        NatCockpitStyle.dialog(a).setTitle("ค่าไฟอ้างอิง (กรอกเอง)").setView(e).setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{try{double value=Double.parseDouble(e.getText().toString());if(!Double.isFinite(value)||value<=0||value>100)throw new IllegalArgumentException();a.getSharedPreferences(PREF,0).edit().putString("tariff",Double.toString(value)).apply();}catch(RuntimeException ex){toast(a,"ค่าไฟไม่ถูกต้อง");}}).show();
     }
     private static TextView line(Context a,String text,int size,int color){TextView t=new TextView(a);t.setTag(OWN);t.setText(text);t.setTextSize(size);t.setTextColor(color);return t;}
     private static void showPanel(Activity a,FrameLayout host,State s,List<View> views,Rect bounds,Rect toolbarSlot,boolean dark,NatPrediction.Snapshot f){
@@ -381,7 +381,7 @@ final class NatMinimalEv {
             message+="\n\nค้นหาสถานีด้วยปุ่ม EV Charging ของ Maps หลังปิดหน้าต่าง";
         }
         if(f==null&&mode==1)message+="\n\nไม่มี forecast สดที่ตรงกับเส้นทาง";
-        new android.app.AlertDialog.Builder(a).setTitle(mode==1?"Energy Prediction":"Charging Plan")
+        NatCockpitStyle.dialog(a).setTitle(mode==1?"Energy Prediction":"Charging Plan")
                 .setMessage("ข้อมูล ณ เวลาที่เปิด • Snapshot (จอดรถก่อนใช้งาน)\n\n"+message)
                 .setPositiveButton("Close",null).show();
     }

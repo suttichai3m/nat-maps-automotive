@@ -23,6 +23,6 @@ final class NatChargingPlanner {
         calc.setOnClickListener(v->{try{double k=NatTripMath.charge(val(cap),val(soc),val(target)),p=val(power),r=val(price);if(!Double.isFinite(p)||p<=0||!Double.isFinite(r)||r<0)throw new IllegalArgumentException();result.setText(String.format(Locale.US,"%.1f kWh • %.0f min • THB %.2f\nExcludes loss, queue and charging taper",k,k/p*60,k*r));}catch(RuntimeException e){result.setText("Check input / ตรวจข้อมูล");}});
         Button search=new Button(a);search.setText("Search EV charging in Maps");l.addView(search);
         search.setOnClickListener(v->{try{Intent i=new Intent(Intent.ACTION_VIEW,Uri.parse("geo:0,0?q="+Uri.encode("EV charging station")));i.setPackage(a.getPackageName());a.startActivity(i);}catch(RuntimeException e){result.setText("Native search unavailable; use Maps search manually.");}});
-        ScrollView scroll=new ScrollView(a);scroll.addView(l);new AlertDialog.Builder(a).setTitle("NAT EV Charging Planner").setView(scroll).setPositiveButton("Close",null).show();
+        ScrollView scroll=new ScrollView(a);scroll.addView(l);NatCockpitStyle.dialog(a).setTitle("NAT EV Charging Planner").setView(scroll).setPositiveButton("Close",null).show();
     }
 }

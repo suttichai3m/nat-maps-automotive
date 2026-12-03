@@ -70,7 +70,7 @@ final class NatCloudCenter {
         });
         ScrollView scroll=new ScrollView(activity);
         scroll.addView(content);
-        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("NAT Cloud Sync").setView(scroll)
+        AlertDialog dialog=NatCockpitStyle.dialog(activity).setTitle("NAT Cloud Sync").setView(scroll)
                 .setNegativeButton("ปิด",null).show();
         content.post(new Runnable(){
             @Override public void run(){

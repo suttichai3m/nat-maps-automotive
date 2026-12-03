@@ -27,53 +27,91 @@ final class NatTariffDialog {
     }
 
     private static void open(Activity activity,Runnable saved) {
-        LinearLayout body = new LinearLayout(activity);
+        boolean dark=ColorScheme.nightColors(activity);
+        android.content.Context ui=NatCockpitStyle.dialogContext(activity);
+        android.content.SharedPreferences presets=activity.getSharedPreferences("nat_tariff_presets",0);
+        LinearLayout body = new LinearLayout(ui);
+        int inset=NatCockpitStyle.dp(activity,12);
+        body.setPadding(inset,inset,inset,inset);
+        body.setBackgroundColor(NatCockpitStyle.surface(dark));
         body.setOrientation(LinearLayout.VERTICAL);
-        TextView entry = new TextView(activity);
-        entry.setTextSize(28);
+        TextView entry = new TextView(ui);
+        entry.setTextSize(44);
+        entry.setFontFeatureSettings("tnum");
+        entry.setTextColor(NatCockpitStyle.accent(dark));
         entry.setGravity(android.view.Gravity.CENTER);
         entry.setText(String.format(Locale.US, "%.2f", NatV33Telemetry.manualTariff(activity)));
         body.addView(entry);
-        android.widget.CheckBox receiptRate=new android.widget.CheckBox(activity);
+        android.widget.CheckBox receiptRate=new android.widget.CheckBox(ui);
         receiptRate.setText("ใช้ราคาเฉลี่ยจากใบเสร็จสำหรับค่าเดินทางประมาณ");
         receiptRate.setChecked(NatV33Telemetry.useReceiptTariff(activity));
         body.addView(receiptRate);
-        TextView source = new TextView(activity);
+        TextView source = new TextView(ui);
         source.setText(sourceLabel(activity,receiptRate.isChecked()));
         body.addView(source);
         receiptRate.setOnCheckedChangeListener((button,selected)->source.setText(sourceLabel(activity,selected)));
         boolean[] replace = {true};
+        LinearLayout presetRow=new LinearLayout(ui);
+        body.addView(presetRow);
+        String[] defaults={"6.50","7.00","7.50"};
+        for(int i=0;i<defaults.length;i++){
+            String slot="preset_"+i;
+            Button preset=new Button(ui);
+            preset.setAllCaps(false);
+            preset.setText(presets.getString(slot,defaults[i]));
+            NatCockpitStyle.action(preset,dark,true);
+            LinearLayout.LayoutParams bounds=new LinearLayout.LayoutParams(0,-2,1);
+            bounds.setMargins(2,2,2,2);
+            presetRow.addView(preset,bounds);
+            preset.setOnClickListener(v->{entry.setText(preset.getText());entry.setError(null);replace[0]=true;});
+            preset.setOnLongClickListener(v->{
+                if(!parked(activity)){Toast.makeText(activity,blockedReason(),Toast.LENGTH_SHORT).show();return true;}
+                double value=NatDailyMath.tariffInput(entry.getText().toString());
+                if(!Double.isFinite(value)){entry.setError("กรอกราคาที่ต้องการบันทึกเป็นราคาโปรด");return true;}
+                String label=String.format(Locale.US,"%.2f",value);
+                presets.edit().putString(slot,label).apply();
+                preset.setText(label);
+                Toast.makeText(activity,"บันทึกราคาโปรด "+label,Toast.LENGTH_SHORT).show();
+                return true;
+            });
+        }
+        TextView presetHint=new TextView(ui);
+        presetHint.setText("กดค้างที่ปุ่มราคาโปรดเพื่อบันทึกตัวเลขด้านบน");
+        presetHint.setTextColor(NatCockpitStyle.secondary(dark));
+        body.addView(presetHint);
         for (String[] keys : new String[][]{
-                {"6.50", "7.00", "7.50"},
                 {"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {".", "0", "ลบ"},
                 {"ล้าง", "คืนค่าเริ่มต้น"}}) {
-            LinearLayout row = new LinearLayout(activity);
+            LinearLayout row = new LinearLayout(ui);
             body.addView(row);
             for (String key : keys) {
-                Button button = new Button(activity);
+                Button button = new Button(ui);
                 button.setText(key);
-                button.setTextSize(19);
+                button.setTextSize(20);
+                button.setAllCaps(false);
+                NatCockpitStyle.action(button,dark,false);
                 button.setMinHeight(Math.round(52 * activity.getResources().getDisplayMetrics().density));
-                row.addView(button, new LinearLayout.LayoutParams(0, -2, 1));
+                LinearLayout.LayoutParams keyBounds=new LinearLayout.LayoutParams(0,-2,1);
+                keyBounds.setMargins(2,2,2,2);
+                row.addView(button,keyBounds);
                 button.setOnClickListener(view -> {
                     String value = entry.getText().toString();
                     entry.setError(null);
                     if (key.equals("ล้าง")) entry.setText("");
                     else if (key.equals("คืนค่าเริ่มต้น")) entry.setText("7.00");
-                    else if (key.length() == 4 && key.charAt(1) == '.') entry.setText(key);
                     else if (key.equals("ลบ")) entry.setText(value.isEmpty() ? "" : value.substring(0, value.length() - 1));
                     else {
                         if (replace[0]) value = "";
                         String candidate = value + key;
                         if (candidate.matches("[0-9]{0,3}(\\.[0-9]{0,2})?")) entry.setText(candidate);
                     }
-                    replace[0] = key.equals("คืนค่าเริ่มต้น") || (key.length() == 4 && key.charAt(1) == '.');
+                    replace[0] = key.equals("คืนค่าเริ่มต้น");
                 });
             }
         }
-        android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(ui);
         scroll.addView(body);
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("ตั้งราคาค่าไฟ (บาท/kWh)")
+        AlertDialog dialog = NatCockpitStyle.dialog(activity).setTitle("ตั้งราคาค่าไฟ (บาท/kWh)")
                 .setView(scroll).setNegativeButton("ยกเลิก", null).setPositiveButton("บันทึก", null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             if (!parked(activity)) {

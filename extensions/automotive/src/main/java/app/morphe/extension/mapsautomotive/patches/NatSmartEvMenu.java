@@ -36,9 +36,9 @@ final class NatSmartEvMenu {
   route=NatNavigationCard.matchesForecast(root,f)?f:null;
   nativeArrival=NatNavigationCard.verifiedSoc(root);nativeKm=NatNavigationCard.verifiedKm(root);
   prefs=a.getSharedPreferences("nat_v34_smart_ev",Context.MODE_PRIVATE);
-  fg=dark?0xffedf4f7:0xff22333c;muted=dark?0xffb3c6d2:0xff4e6470;
-  surface=dark?0xff101b29:0xfff4f8fa;card=dark?0xff1c3041:0xffffffff;
-  accent=dark?0xff8bd2ff:0xff15549a;
+  fg=NatCockpitStyle.primary(dark);muted=NatCockpitStyle.secondary(dark);
+  surface=NatCockpitStyle.surface(dark);card=NatCockpitStyle.raised(dark);
+  accent=NatCockpitStyle.accent(dark);
  }
  static void show(Activity a){
   if(a==null||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus()||!NatSplitScreen.active(a)||!SafeMode.on(a,SafeMode.BYD_BATTERY))return;
@@ -53,14 +53,14 @@ final class NatSmartEvMenu {
  }
  private int dp(int n){return Math.round(n*a.getResources().getDisplayMetrics().density);}
  private GradientDrawable bg(int c,int edge,int radius){GradientDrawable d=new GradientDrawable();d.setColor(c);d.setCornerRadius(dp(radius));if(edge!=0)d.setStroke(dp(1),edge);return d;}
- private TextView text(String value,int size,int color,boolean bold){TextView t=new TextView(a);t.setText(value);t.setTextSize(size);t.setTextColor(color);t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);if(bold)t.setTypeface(Typeface.DEFAULT_BOLD);return t;}
+ private TextView text(String value,int size,int color,boolean bold){TextView t=new TextView(a);t.setText(value);t.setTextSize(size);t.setTextColor(color);t.setFontFeatureSettings("tnum");t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);if(bold)t.setTypeface(Typeface.DEFAULT_BOLD);return t;}
  private void line(String s){TextView t=text(s,13,muted,false);t.setPadding(dp(4),dp(5),dp(4),dp(5));body.addView(t);}
  private void action(String title,Runnable run){
-  Button b=new Button(a);b.setAllCaps(false);b.setText(title);b.setTextSize(15);b.setTextColor(fg);b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);b.setPadding(dp(14),dp(6),dp(12),dp(6));b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(dark?0x33ffffff:0x22000000),bg(card,0,9),null));
+  Button b=new Button(a);b.setAllCaps(false);b.setText(title);b.setTextSize(15);b.setTextColor(fg);b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);b.setPadding(dp(14),dp(6),dp(12),dp(6));b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));NatCockpitStyle.action(b,dark,false);
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(5);body.addView(b,lp);
   b.setOnClickListener(v->{try{run.run();}catch(RuntimeException e){ReportLog.w("NatSmartEV","Optional page unavailable",e);Toast.makeText(a,"ไม่สามารถเปิดเมนูนี้ได้",Toast.LENGTH_SHORT).show();}});
  }
- private void heading(String s){body.removeAllViews();TextView t=text(s,20,fg,true);t.setPadding(dp(4),dp(4),dp(4),dp(10));body.addView(t);}
+ private void heading(String s){body.removeAllViews();TextView t=text(s,24,fg,true);t.setPadding(dp(4),dp(4),dp(4),dp(10));body.addView(t);}
  private void metric(String label,String value){
   LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(10),dp(8),dp(10),dp(8));row.setBackground(bg(card,0,8));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(4);body.addView(row,lp);
@@ -69,7 +69,7 @@ final class NatSmartEvMenu {
  }
  private void open(boolean batteryHistory){
   ScrollView scroll=new ScrollView(a);scroll.setFillViewport(false);body=new LinearLayout(a);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(14),dp(12),dp(14),dp(12));body.setBackground(bg(surface,0,12));scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
-  dialog=new AlertDialog.Builder(a).setView(scroll).create();
+  dialog=NatCockpitStyle.dialog(a).setView(scroll).create();
   dialog.setOnDismissListener(d->{Runnable task=afterClose;afterClose=null;if(task!=null)runAfterFocus(task,8);});
   if(batteryHistory)battery12v(0);else home();
   dialog.show();
@@ -98,11 +98,11 @@ final class NatSmartEvMenu {
   action("Layout • จัดหน้าจอ",()->closeThen(()->NatSplitScreen.layoutMenu(a)));
   if(SendToCarLinks.hasPendingRoute())
    action("ปลายทางจากโทรศัพท์ที่รออยู่",()->closeThen(()->SendToCarLinks.showPendingRoute(a)));
-  action("สถานะแผนที่และ GPS",()->new AlertDialog.Builder(a).setTitle("NAT Map Health").setMessage(NatSplitScreen.health(a)).setPositiveButton("ปิด",null).show());
+  action("สถานะแผนที่และ GPS",()->NatCockpitStyle.dialog(a).setTitle("NAT Map Health").setMessage(NatSplitScreen.health(a)).setPositiveButton("ปิด",null).show());
   action("Electricity Price Settings",()->closeThen(()->NatTariffDialog.show(a,()->{})));
   action("Cloud Sync • สถานะการเชื่อมต่อ",()->closeThen(()->NatCloudCenter.show(a)));
   action("Software Update"+(UpdateCheck.hasNewOta()?" • อัปเดตใหม่":""),()->closeThen(()->UpdateCheck.show(a,a.getWindow().peekDecorView())));
-  action("ข้อมูลรุ่นและการวินิจฉัย",()->new AlertDialog.Builder(a).setTitle("NAT Build Info").setMessage(NatBuildInfo.summary(a)).setPositiveButton("ปิด",null).show());
+  action("ข้อมูลรุ่นและการวินิจฉัย",()->NatCockpitStyle.dialog(a).setTitle("NAT Build Info").setMessage(NatBuildInfo.summary(a)).setPositiveButton("ปิด",null).show());
   action("Monthly EV Intelligence",()->closeThen(()->NatMonthlyEv.show(a)));
   action("Smart Resume / Driving Mode",()->closeThen(()->NatSplitScreen.personalize(a)));
   action("★  Favorite Destinations • สถานที่โปรด",()->closeThen(()->NatFavorites.show(a)));
@@ -207,7 +207,7 @@ final class NatSmartEvMenu {
   line(NatV36Daily.chargeStatus(a));
   action("เริ่มบันทึกช่วงชาร์จ",()->{line(NatV36Daily.beginCharge(a));});
   action("จบบันทึกช่วงชาร์จ",()->{line(NatV36Daily.endCharge(a));});
-  action("ยกเลิกช่วงชาร์จ",()->new AlertDialog.Builder(a).setTitle("ยกเลิกช่วงที่กำลังบันทึก?").setNegativeButton("กลับ",null).setPositiveButton("ยืนยัน",(d,w)->{NatV36Daily.cancelCharge(a);chargingHistory();}).show());
+  action("ยกเลิกช่วงชาร์จ",()->NatCockpitStyle.dialog(a).setTitle("ยกเลิกช่วงที่กำลังบันทึก?").setNegativeButton("กลับ",null).setPositiveButton("ยืนยัน",(d,w)->{NatV36Daily.cancelCharge(a);chargingHistory();}).show());
   action("บันทึก / แก้ไขค่าใช้จ่ายชาร์จจริง",()->new NatChargingReceiptDialog(a,this::chargingHistory).show());
   line(NatV36Daily.receiptSummary(a));
   line(NatV36Daily.history(a));
@@ -242,12 +242,12 @@ final class NatSmartEvMenu {
   metric("สถานะเตือนความร้อน","UNKNOWN • ECU/BMS ยังไม่ยืนยัน");
   metric("สถานะข้อมูล",NatThermalWarning.dataStatus(age,t));
   metric("คำเตือน ECU/BMS",NatThermalWarning.warningStatus());
-  action("คำแนะนำเมื่อหน้าปัดเตือนความร้อน",()->new AlertDialog.Builder(a).setTitle("คำเตือน BYD").setMessage(NatThermalWarning.guidance()).setPositiveButton("ปิด",null).show());
+  action("คำแนะนำเมื่อหน้าปัดเตือนความร้อน",()->NatCockpitStyle.dialog(a).setTitle("คำเตือน BYD").setMessage(NatThermalWarning.guidance()).setPositiveButton("ปิด",null).show());
   line("ให้ยึดคำเตือนบนหน้าปัดรถและคู่มือ BYD เป็นหลัก ระบบนี้ไม่ใช่ระบบเตือนความปลอดภัยของรถ");
   line("วันนี้ • "+NatThermalMonitor.today());
   line(NatThermalMonitor.historyStatus());
   line("Cloud: "+NatCloudSync.thermalStatus(a));
-  action("SDK Diagnostics • ชื่อสัญญาณที่พบ",()->new AlertDialog.Builder(a).setTitle("Unverified SDK declarations").setMessage(NatThermalMonitor.candidates()).setPositiveButton("ปิด",null).show());
+  action("SDK Diagnostics • ชื่อสัญญาณที่พบ",()->NatCockpitStyle.dialog(a).setTitle("Unverified SDK declarations").setMessage(NatThermalMonitor.candidates()).setPositiveButton("ปิด",null).show());
   action("ส่งออกรายงาน Thermal SDK",()->{
    NatReadOnlyVehicle.Values gear=NatReadOnlyVehicle.read();
    NatV33Telemetry.Fast speed=NatV33Telemetry.fast();
@@ -286,7 +286,7 @@ final class NatSmartEvMenu {
   line(NatReadOnlyVehicle.status());
   action("ตั้งค่า TPMS / ตรวจเทียบกับ OverDrive",()->NatVehicleExtras.configure(a));
   action("Service Reminder",this::service);
-  action("TPMS Diagnostics",()->new AlertDialog.Builder(a).setTitle("TPMS • SDK status").setMessage(NatVehicleExtras.tyreDiagnostics()).setPositiveButton("ปิด",null).show());
+  action("TPMS Diagnostics",()->NatCockpitStyle.dialog(a).setTitle("TPMS • SDK status").setMessage(NatVehicleExtras.tyreDiagnostics()).setPositiveButton("ปิด",null).show());
   line("อ่านจากข้อมูลสุขภาพแบตเดิมของ BYD • ไม่ใช่การวินิจฉัยความปลอดภัยของรถ • ไม่แสดงค่าที่หมดอายุ");
   action("รีเฟรชข้อมูล",this::health);action("System Diagnostics",()->closeThen(()->NatMinimalEv.splitAction(a,4)));action("‹ กลับเมนู",this::home);
  }

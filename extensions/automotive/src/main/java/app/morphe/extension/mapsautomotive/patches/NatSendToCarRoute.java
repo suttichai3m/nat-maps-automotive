@@ -39,7 +39,7 @@ final class NatSendToCarRoute {
         fields.addView(checked);
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(fields);
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("เพิ่มเป็นจุดแวะถัดไป")
+        AlertDialog dialog = NatCockpitStyle.dialog(activity).setTitle("เพิ่มเป็นจุดแวะถัดไป")
                 .setView(scroll).setNegativeButton("กลับ", null)
                 .setPositiveButton("ดูตัวอย่างใน Maps", null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
