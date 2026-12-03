@@ -86,6 +86,7 @@ final class NatBatteryGuardian {
             new Handler(android.os.Looper.getMainLooper()).post(NatSystemDiagnostics::pauseForPower);
         }
         if (telemetryPaused()) {
+            if(verifiedOff)BydDriveLog.powerOffCheckpoint();
             NatV33Telemetry.stop();
             NatV33Telemetry.fast(null);
             NatVehicleData.pauseVehicleSources();

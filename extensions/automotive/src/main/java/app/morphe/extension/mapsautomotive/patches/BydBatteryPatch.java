@@ -536,7 +536,7 @@ public final class BydBatteryPatch {
             NatBatteryGuardian.observe(NatVehicleData.verifiedOff()&&!NatHistoryScreen.moving(),NatReadOnlyVehicle.voltageLevel());
         } catch(RuntimeException unavailable){ReportLog.i(TAG,"Guardian sample unavailable");}
         if(NatBatteryGuardian.telemetryPaused())return;
-        NatVehicleData.readAndroid(context);
+        try{NatVehicleData.readAndroid(context);}catch(RuntimeException ignored){}
         try {
             if (!reader.ready()) {
                 String status = reader.init(context);
@@ -576,8 +576,8 @@ public final class BydBatteryPatch {
                 ReportLog.i(TAG, "signals " + signalStatus);
             }
             BydEnergyReader.Sample sample = reader.read();
-            NatVehicleData.observeNative(sample,reader instanceof BydEnergyReader
-                    ?((BydEnergyReader)reader).diagnosticSoc():Double.NaN);
+            if(reader instanceof BydEnergyReader)NatVehicleData.observeNative(sample,
+                    sample==null?((BydEnergyReader)reader).diagnosticSoc():Double.NaN);
             if (sample == null) {
                 BydVehicleModel.unavailable("sdk_unavailable");
                 BydSpeedBands.unavailable();
@@ -605,6 +605,7 @@ public final class BydBatteryPatch {
                 }
             }
         } catch (Throwable error) {
+            if(reader instanceof BydEnergyReader)NatVehicleData.observeNative(null,((BydEnergyReader)reader).diagnosticSoc());
             BydVehicleModel.unavailable("sdk_error");
             BydSpeedBands.unavailable();
             if (failures++ % 30 == 0) ReportLog.w(TAG, "BYD read failed: " + BydEnergyReader.describe(error));

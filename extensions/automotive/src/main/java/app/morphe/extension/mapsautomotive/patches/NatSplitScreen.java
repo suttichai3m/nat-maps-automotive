@@ -725,6 +725,7 @@ final class NatSplitScreen {
    NatV33Telemetry.Fast fast=NatV33Telemetry.fast();
    double live=NatPrediction.liveReading().soc;
    Integer current=NatSplitMath.current(fast!=null&&Double.isFinite(fast.soc)?fast.soc:live);
+   if(current==null)current=NatVehicleData.diagnosticSoc();
    NatPrediction.Snapshot prediction=NatPrediction.freshSnapshot();
    boolean same=route!=null&&prediction!=null&&route.session>=0&&route.session==prediction.session
        &&(NatStabilityMath.matches(route.soc,route.km,prediction.google,prediction.km)
@@ -1009,6 +1010,7 @@ final class NatSplitScreen {
   boolean finalKnown=route!=null&&f!=null&&NatStabilityMath.matches(route.soc,route.km,f.google,f.km);
   boolean stopKnown=route!=null&&f!=null&&f.charges>0&&NatStabilityMath.matches(route.soc,route.km,f.next,f.nextKm);
   Integer current=NatSplitMath.current(fast!=null&&Double.isFinite(fast.soc)?fast.soc:live.soc);
+  if(current==null)current=NatVehicleData.diagnosticSoc();
   boolean resolvedFinal=route!=null&&f!=null&&route.session>=0&&route.session==f.session
       &&(finalKnown||stopKnown)&&NatSplitMath.validSoc(f.google);
   Integer arrival=NatSplitMath.arrival(resolvedFinal,resolvedFinal?f.google:null,route==null?null:route.soc);

@@ -66,6 +66,12 @@ final class NatVehicleData {
         return voltage==null?"DiLink · ยังไม่มีตัวอ่านแรงดันเป็นโวลต์ที่ยืนยันได้":voltage.fresh()?voltage.source+" · "+shortTime(voltage.wall):voltage.status();
     }
 
+    static Integer diagnosticSoc(){
+        Reading soc=get("Main Battery SOC");
+        return soc!=null&&soc.fresh()&&soc.value instanceof Number
+                ?NatSplitMath.current(((Number)soc.value).doubleValue()):null;
+    }
+
     static String voltage() {
         Reading voltage=get("12V Battery Voltage");
         return voltage==null?"N/A":voltage.display();
@@ -127,8 +133,10 @@ final class NatVehicleData {
         if("ON".equals(label)||"ACC".equals(label)||"READY".equals(label))seenPowered=true;
         record("BYD Power Mode","getPowerLevel",NATIVE,"",raw,label,
                 "OFF".equals(label)&&!seenPowered?"Initial OFF needs an observed transition":label==null?state:"Available");
-        record("ACC","getPowerLevel",NATIVE,"",raw,label==null?null:
-                ("OFF".equals(label)?"OFF":"ON"),label==null?state:"Available");
+        boolean initialOff="OFF".equals(label)&&!seenPowered;
+        record("ACC","getPowerLevel",NATIVE,"",raw,label==null||initialOff?null:
+                ("OFF".equals(label)?"OFF":"ON"),initialOff?"Initial OFF needs an observed transition":
+                label==null?state:"Available");
         record("Vehicle READY","getPowerLevel",NATIVE,"",raw,
                 "READY".equals(label)?"YES":("OFF".equals(label)&&seenPowered)||"ACC".equals(label)?"NO":null,
                 label==null?state:("ON".equals(label)||"OFF".equals(label)&&!seenPowered?"READY not established":"Available"));

@@ -130,6 +130,12 @@ final class BydDriveLog {
         }
     }
 
+    static synchronized void powerOffCheckpoint() {
+        if(recorder==null)return;
+        try{recorder.powerOffCheckpoint();}
+        catch(RuntimeException problem){warn("Power-off checkpoint unavailable",problem);}
+    }
+
     /** Every 10 s reading, on the worker thread. Never throws. */
     static synchronized void sample(Sample s) {
         if (recorder == null || s == null) return;
@@ -670,6 +676,16 @@ final class BydDriveLog {
             // Before the sample that ended it: a replay starts after the D line with this sample.
             write(Arrays.asList(closed.line(), line));
             record(closed, "drive_end;");
+        }
+
+        void powerOffCheckpoint() {
+            // A power-off boundary is equivalent to a sample gap for replay.
+            if(segmenter.open==null)return;
+            Drive closed=segmenter.close(END_GAP);
+            if(closed!=null){
+                write(Collections.singletonList(closed.line()));
+                record(closed,"drive_end;");
+            }
         }
 
         List<Drive> recent(int max) {
