@@ -46,8 +46,12 @@ final class NatSmartEvMenu {
   new NatSmartEvMenu(a,root).open(false);
  }
  static void showBattery12v(Activity a){
-  if(!NatCloudPairing.parked()||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus()
+  if(a==null||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus()
       ||!NatSplitScreen.active(a)||!SafeMode.on(a,SafeMode.BYD_BATTERY))return;
+  if(NatHistoryScreen.moving()){
+   Toast.makeText(a,"หยุดรถก่อนเปิดประวัติแบตเตอรี่ 12V",Toast.LENGTH_SHORT).show();
+   return;
+  }
   View root=a.getWindow().peekDecorView();
   if(root!=null)new NatSmartEvMenu(a,root).open(true);
  }

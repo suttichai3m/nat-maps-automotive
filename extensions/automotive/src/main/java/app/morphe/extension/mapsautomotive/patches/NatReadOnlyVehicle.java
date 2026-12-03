@@ -33,13 +33,14 @@ final class NatReadOnlyVehicle {
   GearReading previous=gearReading;
   if(previous!=null&&NatSplitMath.fresh(now,previous.at,900))return;
   // A parked settings request can retry a transient SDK bind on the existing telemetry worker.
-  boolean retry=gearRetry.getAndSet(false)&&now-gearTry>=2000
-      &&(previous==null||"—".equals(previous.position));
+  boolean missing=previous==null||"—".equals(previous.position)||!NatSplitMath.fresh(now,previous.at,1800);
+  boolean retry=missing&&now-gearTry>=2000&&gearRetry.getAndSet(false);
   if(retry)gearbox=null;
   if(gearbox==null&&(retry||now-gearTry>=30000)){gearTry=now;try{gc=Class.forName("android.hardware.bydauto.gearbox.BYDAutoGearboxDevice");gear=gc.getMethod("getGearboxAutoModeType");gearbox=gc.getMethod("getInstance",Context.class).invoke(null,c.getApplicationContext());}catch(Throwable e){gearbox=null;}}
   String position=gearbox==null?"—":match(gc,get(gear,gearbox),"GEARBOX_AUTO_MODE_",
       new String[]{"P","R","N","D","S","M"},new String[]{"P","R","N","D","S","M"});
   gearReading=new GearReading(now,position);
+  if(!"—".equals(position))gearRetry.set(false);
  }
  private static volatile String voltageFailure="UNKNOWN";
  private static volatile String voltageDetail="SDK ยังไม่ตอบกลับ";
