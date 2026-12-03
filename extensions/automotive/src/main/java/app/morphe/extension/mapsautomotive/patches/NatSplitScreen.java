@@ -894,6 +894,7 @@ final class NatSplitScreen {
  }
  private static Button signatureButton(Activity a,State s,LinearLayout group,String label,boolean fill,Runnable action){
   Button button=new Button(a);button.setText(label);button.setAllCaps(false);
+  button.setContentDescription(label);
   button.setTextSize(13);button.setTextColor(muted(s));button.setMinWidth(0);button.setMinimumWidth(0);
   button.setPadding(dp(a,6),0,dp(a,6),0);button.setBackgroundColor(Color.TRANSPARENT);
   group.addView(button,new LinearLayout.LayoutParams(fill?0:-2,-1,fill?1:0));
@@ -962,7 +963,7 @@ final class NatSplitScreen {
    NatNavigationCard.RouteRead route=NatNavigationCard.splitRead(root,forecast);
    if(s.smartButton!=null){
     String accessibility=SendToCarLinks.hasPendingRoute()?"Settings • มีปลายทางรอ":"Settings";
-    if(!accessibility.contentEquals(s.smartButton.getContentDescription()))s.smartButton.setContentDescription(accessibility);
+    if(!android.text.TextUtils.equals(accessibility,s.smartButton.getContentDescription()))s.smartButton.setContentDescription(accessibility);
    }
    if(s.headerStatus!=null){
     int c=BydBatteryPatch.natFreshOutsideC();
