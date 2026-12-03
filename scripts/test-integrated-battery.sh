@@ -309,8 +309,11 @@ public class TestNatSplitMapOriginal {
  public static void main(String[] args){
   int triple=NatSplitMath.TRIPLE;
   check(NatSplitMath.mapWidth(1672,triple)==836);
-  check(NatSplitMath.mapWidth(1672,NatSplitMath.BYD)==1254);
-  check(NatSplitMath.mapWidth(1672,NatSplitMath.NAVIGATION)==1254);
+  check(NatSplitMath.mapWidth(1672,NatSplitMath.BYD)==702);
+  check(NatSplitMath.mapWidth(1672,NatSplitMath.NAVIGATION)==1003);
+  check(NatSplitMath.panelWidth(1672,NatSplitMath.BYD,NatSplitMath.BYD)==970);
+  check(NatSplitMath.panelWidth(1672,NatSplitMath.NAVIGATION,NatSplitMath.NAVIGATION)==669);
+  check(NatSplitMath.panelWidth(1672,triple,NatSplitMath.BYD)==418);
   check(NatSplitMath.mapWidth(1672,0)==1672);
   check(NatSplitMath.mapWidth(1673,triple)+2*(1673/4)==1673);
   check(NatSplitMath.fits(1280,720,540,200,triple));

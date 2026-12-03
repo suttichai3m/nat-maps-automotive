@@ -24,7 +24,7 @@ final class NatChargingRescue {
 
     final View view;
     private final ScrollView details;
-    private final Button inline;
+    private final Button inline, stationCard;
     private AlertDialog sheet;
     private final Activity activity;
     private final LinearLayout cards;
@@ -37,6 +37,7 @@ final class NatChargingRescue {
     private long routeSession = -1, actionGeneration;
     private Integer lastUnsafe;
     private String inlineStation;
+    private boolean nativeStopVisible;
     private Location loadedOrigin;
     private int lastReserve = -1;
     private long requestedAt = -REFRESH_MS, loadedAt = -MAX_AGE_MS;
@@ -75,9 +76,23 @@ final class NatChargingRescue {
             background.setCornerRadius(dp(12));
             inline.setBackground(background);
             inline.setOnClickListener(v -> showDetails());
-            view = inline;
+            LinearLayout inlinePanel=column();
+            inlinePanel.addView(inline,new LinearLayout.LayoutParams(-1,dp(43)));
+            stationCard=new Button(activity);
+            stationCard.setAllCaps(false);
+            stationCard.setTextSize(13);
+            stationCard.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
+            stationCard.setPadding(dp(9),0,dp(9),0);
+            NatCockpitStyle.action(stationCard,dark,false);
+            stationCard.setMaxLines(2);
+            stationCard.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+            stationCard.setOnClickListener(v->showDetails());
+            stationCard.setVisibility(View.GONE);
+            inlinePanel.addView(stationCard,new LinearLayout.LayoutParams(-1,dp(49)));
+            view = inlinePanel;
         } else {
             inline = null;
+            stationCard = null;
             view = details;
         }
         view.setVisibility(View.GONE);
@@ -159,6 +174,7 @@ final class NatChargingRescue {
             set(warning, "กำลังประเมินเส้นทางใหม่" +
                     (lastUnsafe == null ? "" : "\nคำเตือนล่าสุด: " + lastUnsafe + "%"));
             if(inline!=null)set(inline,"กำลังประเมินเส้นทางใหม่  ›");
+            updateStationCard();
             status("รอข้อมูลแบตเตอรี่ของเส้นทางปัจจุบัน");
             return;
         }
@@ -233,7 +249,10 @@ final class NatChargingRescue {
             status("ไม่พบสถานีที่ผ่านการคัดกรองตามแบตสำรอง");
             return;
         }
-        inlineStation=candidates.get(0).station.name;
+        Candidate first=candidates.get(0);
+        inlineStation=first.station.name+"  ·  "+String.format(Locale.US,"%.1f กม.",first.km)
+                +(first.dc?"\nDC":first.ac?"\nAC":"")
+                +(first.power>0?String.format(Locale.US," %.0f kW",first.power):"");
         refreshInlineWarning();
         render(candidates.subList(0, Math.min(4, candidates.size())), NatSplitScreen.parkedForZoom());
     }
@@ -241,8 +260,23 @@ final class NatChargingRescue {
     private void refreshInlineWarning() {
         if(inline==null||lastUnsafe==null||mode==NatChargingRescueRules.Mode.RECALCULATING_ROUTE
                 ||mode==NatChargingRescueRules.Mode.INSUFFICIENT_DATA)return;
-        set(inline,(lastUnsafe<=0?"แบตไม่พอถึงปลายทาง":"ต่ำกว่าแบตสำรอง")+"  "+lastUnsafe+"%\n"
-                +(inlineStation==null?"ดูสถานีชาร์จ":inlineStation)+"  ›");
+        set(inline,(lastUnsafe<=0?"แนะนำให้ชาร์จ":"ต่ำกว่าแบตสำรอง")+"  ("+lastUnsafe+"%)  ›");
+        updateStationCard();
+    }
+
+    void nativeStopVisible(boolean visible) {
+        if(nativeStopVisible==visible)return;
+        nativeStopVisible=visible;
+        updateStationCard();
+    }
+
+    private void updateStationCard() {
+        if(stationCard==null)return;
+        boolean show=!nativeStopVisible&&inlineStation!=null
+                &&(mode==NatChargingRescueRules.Mode.CHARGING_RECOMMENDATION_MODE
+                   ||mode==NatChargingRescueRules.Mode.EMERGENCY_CHARGING_CANDIDATES);
+        stationCard.setVisibility(show?View.VISIBLE:View.GONE);
+        if(show)set(stationCard,inlineStation+"  ›");
     }
 
     private void render(List<Candidate> candidates, boolean parked) {

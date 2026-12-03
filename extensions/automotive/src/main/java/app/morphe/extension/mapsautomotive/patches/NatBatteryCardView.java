@@ -39,7 +39,7 @@ final class NatBatteryCardView extends FrameLayout {
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec);
         int height = MeasureSpec.getSize(heightSpec);
-        value.setPadding(Math.round(width * .065f), Math.round(height * .13f),
+        value.setPadding(Math.round(width * (artwork.bolt ? .29f : .065f)), Math.round(height * .13f),
                 Math.round(width * .16f), Math.round(height * .13f));
         super.onMeasure(widthSpec, heightSpec);
     }
@@ -57,7 +57,15 @@ final class NatBatteryCardView extends FrameLayout {
         }
     }
 
+    void showApprovedBolt() {
+        if (artwork.bolt) return;
+        artwork.bolt = true;
+        artwork.invalidate();
+        requestLayout();
+    }
+
     void mirror(NatBatteryCardView source) {
+        if (source.artwork.bolt) showApprovedBolt();
         reading(source.percent, source.artwork.color);
     }
 
@@ -77,7 +85,13 @@ final class NatBatteryCardView extends FrameLayout {
         private final int frameId;
         private final Drawable frame;
         private int fill, color;
-        private boolean drawn;
+        private boolean drawn, bolt;
+        private final android.graphics.Path flash = new android.graphics.Path();
+        {
+            flash.moveTo(28, 10); flash.lineTo(16, 27); flash.lineTo(24, 27);
+            flash.lineTo(21, 40); flash.lineTo(34, 22); flash.lineTo(26, 22);
+            flash.close();
+        }
 
         Artwork(Context context) {
             super(context);
@@ -122,6 +136,11 @@ final class NatBatteryCardView extends FrameLayout {
                 canvas.drawRoundRect(4, 4, 105, 46, 9, 9, paint);
                 paint.setStyle(Paint.Style.FILL);
                 canvas.drawRoundRect(109, 15, 118, 35, 3, 3, paint);
+            }
+            if (bolt) {
+                paint.setColor(color);
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawPath(flash, paint);
             }
             canvas.restoreToCount(checkpoint);
             drawn = true;

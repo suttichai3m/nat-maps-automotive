@@ -43,7 +43,7 @@ final class NatSmartEvMenu {
  static void show(Activity a){
   if(a==null||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus()||!NatSplitScreen.active(a)||!SafeMode.on(a,SafeMode.BYD_BATTERY))return;
   View root=a.getWindow().peekDecorView();if(root==null)return;
-  new NatSmartEvMenu(a,root).open(false);
+  new NatSmartEvMenu(a,root).open(NatSmartEvMenu::home);
  }
  static void showBattery12v(Activity a){
   if(a==null||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus()
@@ -53,7 +53,15 @@ final class NatSmartEvMenu {
    return;
   }
   View root=a.getWindow().peekDecorView();
-  if(root!=null)new NatSmartEvMenu(a,root).open(true);
+  if(root!=null)new NatSmartEvMenu(a,root).open(menu->menu.battery12v(0));
+ }
+ static void showCharging(Activity a){showPage(a,NatSmartEvMenu::charging);}
+ static void showHealth(Activity a){showPage(a,NatSmartEvMenu::health);}
+ private static void showPage(Activity a,java.util.function.Consumer<NatSmartEvMenu> page){
+  if(a==null||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus()
+      ||!NatSplitScreen.active(a)||!SafeMode.on(a,SafeMode.BYD_BATTERY))return;
+  View root=a.getWindow().peekDecorView();
+  if(root!=null)new NatSmartEvMenu(a,root).open(page);
  }
  private int dp(int n){return Math.round(n*a.getResources().getDisplayMetrics().density);}
  private GradientDrawable bg(int c,int edge,int radius){GradientDrawable d=new GradientDrawable();d.setColor(c);d.setCornerRadius(dp(radius));if(edge!=0)d.setStroke(dp(1),edge);return d;}
@@ -71,11 +79,11 @@ final class NatSmartEvMenu {
   row.addView(text(label,13,muted,false),new LinearLayout.LayoutParams(0,-2,1));
   TextView v=text(value,17,accent,true);v.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);row.addView(v,new LinearLayout.LayoutParams(0,-2,1));
  }
- private void open(boolean batteryHistory){
+ private void open(java.util.function.Consumer<NatSmartEvMenu> page){
   ScrollView scroll=new ScrollView(a);scroll.setFillViewport(false);body=new LinearLayout(a);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(14),dp(12),dp(14),dp(12));body.setBackground(bg(surface,0,12));scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
   dialog=NatCockpitStyle.dialog(a).setView(scroll).create();
   dialog.setOnDismissListener(d->{Runnable task=afterClose;afterClose=null;if(task!=null)runAfterFocus(task,8);});
-  if(batteryHistory)battery12v(0);else home();
+  page.accept(this);
   dialog.show();
   Window w=dialog.getWindow();if(w!=null){
    w.setBackgroundDrawableResource(android.R.color.transparent);w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);

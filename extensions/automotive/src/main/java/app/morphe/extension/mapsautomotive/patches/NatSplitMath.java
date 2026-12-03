@@ -22,12 +22,24 @@ final class NatSplitMath {
  static boolean has(int layout,int panel){return (layout&panel)!=0;}
  static int mapWidth(int width,int layout){
   if(width<=0||layout<0||layout>TRIPLE)return 0;
-  return width-Integer.bitCount(layout)*(width/4);
+  switch(layout){
+   case NAVIGATION:return (int)((long)width*60/100);
+   case BYD:return (int)((long)width*42/100);
+   case TRIPLE:return width-2*(width/4);
+   default:return width;
+  }
+ }
+ static int panelWidth(int width,int layout,int panel){
+  if(width<=0||!has(layout,panel))return 0;
+  return layout==TRIPLE?width/4:width-mapWidth(width,layout);
  }
  static boolean fits(int width,int height,int minMap,int minPanel,int layout){
   return layout>0&&layout<=TRIPLE&&width>height&&height>0&&minMap>0&&minPanel>0
-      &&width/4>=minPanel&&mapWidth(width,layout)>=minMap;
+      &&mapWidth(width,layout)>=minMap
+      &&(!has(layout,NAVIGATION)||panelWidth(width,layout,NAVIGATION)>=minPanel)
+      &&(!has(layout,BYD)||panelWidth(width,layout,BYD)>=minPanel);
  }
+
  static int side(int width,int height,int minMap,int minSide){if(width<=0||height<=0||width<=height||minMap<=0||minSide<=0)return 0;int s=width/4;return s>=minSide&&width-s>=minMap?s:0;}
  static boolean fresh(long now,long at,long max){return at>=0&&now>=at&&now-at<=max;}
  static double speed(double v,long now,long at,long max){return fresh(now,at,max)&&Double.isFinite(v)&&v>=0&&v<=250?v:Double.NaN;}
