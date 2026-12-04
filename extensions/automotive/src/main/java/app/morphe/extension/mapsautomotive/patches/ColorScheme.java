@@ -811,6 +811,16 @@ public final class ColorScheme {
         return () -> showChooser(context, container, shown);
     }
 
+    static void cockpitAppearance(Activity a){
+        String summary=getSettingsSummary(a);
+        showChooser(a,null,new String[]{summary,summary});
+    }
+
+    static void cockpitToggle(Activity a){
+        String summary=getSettingsSummary(a);
+        choose(a,nightColors(a)?DAY:NIGHT,null,null,new String[]{summary,summary});
+    }
+
     private static void showChooser(Context context, View container, String[] shown) {
         Activity activity = UiDensityPatch.findActivity(context);
         if (activity == null && container != null) activity = UiDensityPatch.findActivity(container.getContext());

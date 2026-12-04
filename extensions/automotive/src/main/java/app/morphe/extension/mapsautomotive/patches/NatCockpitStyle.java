@@ -16,13 +16,13 @@ final class NatCockpitStyle {
 
     private NatCockpitStyle() {}
 
-    static int background(boolean dark) { return dark ? 0xff111820 : 0xfff8f6ef; }
-    static int surface(boolean dark) { return dark ? 0xff151d25 : 0xfff0eee6; }
-    static int raised(boolean dark) { return dark ? 0xff1c2420 : 0xffe3e3d9; }
-    static int primary(boolean dark) { return dark ? 0xfff1f4f2 : 0xff18201c; }
-    static int secondary(boolean dark) { return dark ? 0xffa0aaa4 : 0xff495952; }
+    static int background(boolean dark) { return dark ? 0xff111820 : 0xffe9edf0; }
+    static int surface(boolean dark) { return dark ? 0xff202b35 : 0xfff1f4f7; }
+    static int raised(boolean dark) { return dark ? 0xff273747 : 0xffe0ebf6; }
+    static int primary(boolean dark) { return dark ? 0xffedf4fa : 0xff182633; }
+    static int secondary(boolean dark) { return dark ? 0xffb5c4d0 : 0xff465969; }
     static int titanium(boolean dark) { return dark ? 0xffb6c0ba : 0xff46534d; }
-    static int accent(boolean dark) { return dark ? 0xffa7d9bf : 0xff305c4b; }
+    static int accent(boolean dark) { return dark ? 0xff67b6ff : 0xff0967bd; }
     static int green(boolean dark) { return dark ? 0xffa7d9bf : 0xff22654d; }
     static int amber(boolean dark) { return dark ? 0xffffba70 : 0xff8a4707; }
     static int red(boolean dark) { return dark ? 0xffe99a90 : 0xffad1c2a; }

@@ -434,6 +434,16 @@ final class NatMinimalEv {
         box.addView(label);box.addView(metric);put(host,box,slot,true);
         if(current){s.current=new WeakReference<>(box);s.currentKey=key;}else{s.remaining=new WeakReference<>(box);s.remainingKey=key;}
     }
+    static boolean cockpitStations(Activity a,boolean toggle){
+        if(a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus()||!enabled(a)
+                ||!SafeMode.on(a,SafeMode.BYD_BATTERY))return false;
+        State s=STATES.get(a);
+        if(s==null){s=new State();STATES.put(a,s);}
+        boolean show=!toggle||!Boolean.TRUE.equals(NatNativeEvLayer.effective());
+        if(setLayer(a,s,show))return true;
+        toast(a,"Maps ยังไม่ยืนยันชั้นหมุด EV");
+        return false;
+    }
     static void splitAction(Activity a,int action){
         if(a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus()||!enabled(a)||!SafeMode.on(a,SafeMode.BYD_BATTERY))return;
         View root=a.getWindow().peekDecorView();if(root==null)return;
