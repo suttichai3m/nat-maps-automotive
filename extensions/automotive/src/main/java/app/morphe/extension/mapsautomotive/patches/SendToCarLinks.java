@@ -232,9 +232,7 @@ public final class SendToCarLinks {
     }
 
     private static boolean routeChangeParked() {
-        NatV33Telemetry.Fast sample = NatV33Telemetry.fast();
-        return sample != null && sample.speed == 0 && "P".equals(NatReadOnlyVehicle.freshGear())
-                && !NatHistoryScreen.moving();
+        return NatUiInteraction.stationary();
     }
 
     private static void scheduleRoutePrompt() {
@@ -263,7 +261,7 @@ public final class SendToCarLinks {
         if (routeDialog != null) return;
         if (!screen.hasWindowFocus() || !routeChangeParked()) {
             NatV33Telemetry.request();
-            android.widget.Toast.makeText(screen,"จอดรถเข้าเกียร์ P ก่อนเปิดปลายทาง",android.widget.Toast.LENGTH_SHORT).show();
+            android.widget.Toast.makeText(screen,"ยืนยันว่ารถหยุดก่อนเปิดปลายทาง",android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
         PendingRoute shown = pendingRoute;
@@ -330,7 +328,7 @@ public final class SendToCarLinks {
         }
         android.app.AlertDialog review = NatSendToCarRoute.createStopReview(screen, shown.result.url, url -> {
             if (!maySubmit(screen, shown) || FloatingMaps.guidanceText(screen) == null) {
-                Toast.makeText(screen, "ตรวจเกียร์ P และเส้นทางปัจจุบันอีกครั้ง", Toast.LENGTH_LONG).show();
+                Toast.makeText(screen, "ตรวจว่ารถหยุดและตรวจเส้นทางปัจจุบันอีกครั้ง", Toast.LENGTH_LONG).show();
                 return false;
             }
             return submitRoute(shown, new Result(url, "reviewed itinerary"));

@@ -10,7 +10,6 @@ import java.util.Locale;
 
 final class NatTariffDialog {
     static void show(Activity activity, Runnable saved) {
-        NatReadOnlyVehicle.retryGearRead();
         NatV33Telemetry.request();
         awaitParked(activity,saved,8);
     }
@@ -35,6 +34,12 @@ final class NatTariffDialog {
         body.setPadding(inset,inset,inset,inset);
         body.setBackgroundColor(NatCockpitStyle.surface(dark));
         body.setOrientation(LinearLayout.VERTICAL);
+        TextView current=new TextView(ui);
+        long updated=NatV33Telemetry.tariffUpdated(activity);
+        String when=updated>0?android.text.format.DateFormat.getDateFormat(activity).format(new java.util.Date(updated))
+            +" "+android.text.format.DateFormat.getTimeFormat(activity).format(new java.util.Date(updated)):"ค่าเริ่มต้น";
+        current.setText(String.format(Locale.US,"Current rate · ฿%.2f / kWh\nTHB · Updated %s",NatV33Telemetry.tariff(activity),when));
+        body.addView(current);
         TextView entry = new TextView(ui);
         entry.setTextSize(44);
         entry.setFontFeatureSettings("tnum");
@@ -51,6 +56,14 @@ final class NatTariffDialog {
         body.addView(source);
         receiptRate.setOnCheckedChangeListener((button,selected)->source.setText(sourceLabel(activity,selected)));
         boolean[] replace = {true};
+        LinearLayout quick=new LinearLayout(ui);body.addView(quick);
+        for(int rate=4;rate<=10;rate++){
+            final String value=String.format(Locale.US,"%.2f",(double)rate);
+            Button shortcut=new Button(ui);shortcut.setText("฿"+rate);shortcut.setMinWidth(0);shortcut.setMinimumWidth(0);
+            shortcut.setPadding(0,0,0,0);
+            quick.addView(shortcut,new LinearLayout.LayoutParams(0,-2,1));
+            shortcut.setOnClickListener(v->{entry.setText(value);entry.setError(null);receiptRate.setChecked(false);replace[0]=true;});
+        }
         LinearLayout presetRow=new LinearLayout(ui);
         body.addView(presetRow);
         String[] defaults={"6.50","7.00","7.50"};
@@ -98,7 +111,7 @@ final class NatTariffDialog {
                     String value = entry.getText().toString();
                     entry.setError(null);
                     if (key.equals("ล้าง")) entry.setText("");
-                    else if (key.equals("คืนค่าเริ่มต้น")) entry.setText("7.00");
+                    else if (key.equals("คืนค่าเริ่มต้น")) {entry.setText("7.00");receiptRate.setChecked(false);}
                     else if (key.equals("ลบ")) entry.setText(value.isEmpty() ? "" : value.substring(0, value.length() - 1));
                     else {
                         if (replace[0]) value = "";
@@ -111,11 +124,10 @@ final class NatTariffDialog {
         }
         android.widget.ScrollView scroll = new android.widget.ScrollView(ui);
         scroll.addView(body);
-        AlertDialog dialog = NatCockpitStyle.dialog(activity).setTitle("ตั้งราคาค่าไฟ (บาท/kWh)")
+        AlertDialog dialog = NatCockpitStyle.dialog(activity).setTitle("Electricity Rate Settings")
                 .setView(scroll).setNegativeButton("ยกเลิก", null).setPositiveButton("บันทึก", null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             if (!parked(activity)) {
-                NatReadOnlyVehicle.retryGearRead();
                 Toast.makeText(activity, blockedReason(), Toast.LENGTH_LONG).show();
                 NatV33Telemetry.request();
                 return;
@@ -138,10 +150,7 @@ final class NatTariffDialog {
             @Override public void run() {
                 if (!dialog.isShowing() || activity.isDestroyed()) return;
                 NatV33Telemetry.request();
-                NatV33Telemetry.Fast speed=NatV33Telemetry.fast();
-                String gear=NatReadOnlyVehicle.freshGear();
-                if(NatHistoryScreen.moving() || (speed!=null && Double.isFinite(speed.speed) && speed.speed>0)
-                        || (!"—".equals(gear) && !"P".equals(gear))) {
+                if(NatHistoryScreen.moving()) {
                     dialog.dismiss();
                     return;
                 }
@@ -151,9 +160,7 @@ final class NatTariffDialog {
         });
     }
     static boolean parked(Activity activity) {
-        // Fast gear and speed are sampled on the same worker cadence.
-        return !activity.isDestroyed()&&!activity.isFinishing()&&!NatHistoryScreen.moving()
-                &&NatSplitScreen.parkedForZoom();
+        return NatUiInteraction.canEdit(activity);
     }
 
     static String sourceLabel(Activity activity,boolean selected) {
@@ -166,8 +173,7 @@ final class NatTariffDialog {
 
     private static String blockedReason(){
         if(NatHistoryScreen.moving())return "แก้ราคาค่าไฟไม่ได้ขณะรถเคลื่อนที่";
-        if(!"P".equals(NatReadOnlyVehicle.freshGear()))return "ยังยืนยันเกียร์ P ไม่ได้ · เข้าเกียร์ P แล้วลองอีกครั้ง";
-        return "ยังยืนยันความเร็ว 0 ล่าสุดไม่ได้ · รอข้อมูลรถแล้วลองอีกครั้ง";
+        return "ยังยืนยันว่ารถหยุดไม่ได้ หรือระบบรถจำกัดการแก้ไข";
     }
 
 }

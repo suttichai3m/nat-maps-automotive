@@ -19,7 +19,9 @@ final class NatVehicleData {
     private static final String AAOS = "Android CarProperty";
     private static final Map<String, Reading> readings = new LinkedHashMap<>();
     private static final Map<String, Long> lastReads = new LinkedHashMap<>();
-    private static Object car, propertyManager;
+    private static volatile Object car;
+    private static Object propertyManager;
+    private static final Map<String,Reading> lastGoodReadings=new LinkedHashMap<>();
     private static Class<?> ids;
     private static Method getProperty;
     private static long nextBind;
@@ -56,10 +58,33 @@ final class NatVehicleData {
     private static synchronized void record(String name, String id, String source, String unit,
                                             Object raw, Object value, String state) {
         if(value!=null)lastReads.put(name,System.currentTimeMillis());
-        readings.put(name,new Reading(name,id,source,unit,state,raw,value,SystemClock.elapsedRealtime(),lastReads.getOrDefault(name,-1L)));
+        Reading next=new Reading(name,id,source,unit,state,raw,value,SystemClock.elapsedRealtime(),lastReads.getOrDefault(name,-1L));
+        readings.put(name,next);
+        if(value!=null)lastGoodReadings.put(name,next);
     }
 
     static synchronized Reading get(String name) { return readings.get(name); }
+
+    static synchronized String displayWithAge(String name){
+        Reading latest=readings.get(name);
+        if(latest!=null&&latest.fresh())return latest.display();
+        Reading previous=lastGoodReadings.get(name);
+        if(previous==null)return "N/A";
+        return previous.value+(previous.unit.isEmpty()?"":" "+previous.unit)+" · STALE "+shortTime(previous.wall);
+    }
+
+    static Boolean distractionRestricted(){
+        Object connection=car;
+        if(connection==null)return null;
+        try{
+            Class<?> type=Class.forName("android.car.Car");
+            Object manager=type.getMethod("getCarManager",String.class)
+                .invoke(connection,type.getField("CAR_UX_RESTRICTION_SERVICE").get(null));
+            if(manager==null)return null;
+            Object restrictions=manager.getClass().getMethod("getCurrentCarUxRestrictions").invoke(manager);
+            return restrictions==null?null:(Boolean)restrictions.getClass().getMethod("isRequiresDistractionOptimization").invoke(restrictions);
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError unavailable){return null;}
+    }
 
     static String voltageCaption() {
         Reading voltage=get("12V Battery Voltage");
@@ -222,7 +247,8 @@ final class NatVehicleData {
         JSONArray signals=new JSONArray();
         for(Reading r:readings.values()) signals.put(row(r));
         for(String name:new String[]{"12V Battery Voltage","12V Battery SOC","12V Charging Status","DC-DC Status",
-                "HV Battery Voltage","HV Battery Current","Individual Cell Voltages","Cell Min / Max","Cell Delta"}) {
+                "HV Battery Voltage","HV Battery Current","Individual Cell Voltages","Cell Min / Max","Cell Delta",
+                "Cabin Temperature","Tire Pressure Warning","Instant Energy Consumption","Monthly Energy Cost"}) {
             if(!readings.containsKey(name))signals.put(row(new Reading(name,"",NATIVE,
                 name.endsWith("Voltage")?"V":"","No confirmed numeric getter / scaling for this firmware",
                 null,null,-1,-1)));
@@ -240,6 +266,7 @@ final class NatVehicleData {
                 .put("status",r.status()).put("permission","Permission denied".equals(r.state)?"DENIED":r.value==null?"UNVERIFIED":"READ_ALLOWED")
                 .put("raw",safeJson(r.raw)).put("converted",safeJson(r.fresh()?r.value:null))
                 .put("display",r.display()).put("timestamp_ms",r.elapsed<0?JSONObject.NULL:r.wall)
-                .put("last_success_ms",r.lastGood<0?JSONObject.NULL:r.lastGood);
+                .put("last_success_ms",r.lastGood<0?JSONObject.NULL:r.lastGood)
+                .put("last_known",safeJson(lastGoodReadings.containsKey(r.name)?lastGoodReadings.get(r.name).value:null));
     }
 }

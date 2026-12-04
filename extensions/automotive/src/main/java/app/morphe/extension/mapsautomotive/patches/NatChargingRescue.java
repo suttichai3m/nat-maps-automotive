@@ -44,6 +44,11 @@ final class NatChargingRescue {
     private String error, rendered = "";
     private long refreshedAt = -1, warningAt = -1;
 
+    boolean hasNearbyCandidate(long now) {
+        return inlineStation!=null&&NatSplitMath.fresh(now,loadedAt,MAX_AGE_MS)
+                && mode==NatChargingRescueRules.Mode.CHARGING_RECOMMENDATION_MODE;
+    }
+
     NatChargingRescue(Activity activity, int foreground, int muted, boolean dark, boolean inNavigation) {
         this.activity = activity;
         this.foreground = foreground;

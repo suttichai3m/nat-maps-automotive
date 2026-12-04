@@ -42,6 +42,7 @@ final class NatV33Telemetry {
  static Today today(){Today t=today;return t!=null&&t.day.equals(day(System.currentTimeMillis()))?t:null;}
  static double manualTariff(Context c){double v=prefs(c).getFloat("tariff",7f);return NatDailyMath.validRate(v)?v:7;}
  static boolean useReceiptTariff(Context c){return prefs(c).getBoolean("receipt_tariff",false);}
+ static long tariffUpdated(Context c){return prefs(c).getLong("tariff_revision",0);}
 
  static double tariff(Context c){
   if(useReceiptTariff(c)){

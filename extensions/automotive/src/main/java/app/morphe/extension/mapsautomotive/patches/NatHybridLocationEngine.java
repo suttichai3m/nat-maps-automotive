@@ -135,6 +135,11 @@ final class NatHybridLocationEngine implements LocationListener {
         return listening ? "RECOVERING" : "NO_LOCATION";
     }
 
+    String accuracy(long now) {
+        Location location=best(live,now,LIVE_MS);
+        return location==null?"N/A":"±"+Math.round(location.getAccuracy())+" m";
+    }
+
     String diagnostic(long now) {
         Location location = best(live,now,LIVE_MS);
         if (location == null) location = best(cached,now,CACHED_MS);

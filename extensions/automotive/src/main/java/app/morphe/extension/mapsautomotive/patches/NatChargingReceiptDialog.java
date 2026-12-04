@@ -143,7 +143,7 @@ final class NatChargingReceiptDialog {
     private boolean parked() {
         if (NatCloudPairing.parked()) return true;
         NatV33Telemetry.request();
-        toast("เข้าเกียร์ P และหยุดรถก่อนกรอกค่าใช้จ่าย");
+        toast("ยืนยันว่ารถหยุดก่อนกรอกค่าใช้จ่าย");
         return false;
     }
 

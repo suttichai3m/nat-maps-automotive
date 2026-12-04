@@ -21,15 +21,12 @@ final class NatCloudPairing {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     static boolean parked() {
-        NatV33Telemetry.Fast sample = NatV33Telemetry.fast();
-        NatReadOnlyVehicle.Values vehicle = NatReadOnlyVehicle.read();
-        return !NatHistoryScreen.moving() && sample != null && sample.speed == 0
-                && vehicle != null && "P".equals(vehicle.gear);
+        return NatUiInteraction.stationary();
     }
 
     static void show(Activity activity, Runnable complete) {
         if (!parked()) {
-            Toast.makeText(activity,"เข้าเกียร์ P และจอดรถก่อนจับคู่",Toast.LENGTH_LONG).show();
+            Toast.makeText(activity,"ยืนยันว่ารถหยุดก่อนจับคู่",Toast.LENGTH_LONG).show();
             return;
         }
         new NatCloudPairing(activity, complete).start();

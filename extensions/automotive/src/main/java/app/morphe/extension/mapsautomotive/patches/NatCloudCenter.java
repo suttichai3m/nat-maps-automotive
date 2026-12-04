@@ -58,7 +58,7 @@ final class NatCloudCenter {
         addButton(activity,content,"Pair with Phone",()->NatCloudPairing.show(activity,refresh));
         addButton(activity,content,"Disconnect",()->{
             if(!NatCloudPairing.parked()){
-                details.setText("เข้าเกียร์ P และจอดรถก่อนยกเลิกการเชื่อมต่อ");
+                details.setText("ยืนยันว่ารถหยุดก่อนยกเลิกการเชื่อมต่อ");
                 return;
             }
             NatCloudSync.disconnect(activity,refresh);

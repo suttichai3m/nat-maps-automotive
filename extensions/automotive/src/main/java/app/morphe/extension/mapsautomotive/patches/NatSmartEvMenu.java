@@ -261,10 +261,8 @@ final class NatSmartEvMenu {
   line("Cloud: "+NatCloudSync.thermalStatus(a));
   action("SDK Diagnostics • ชื่อสัญญาณที่พบ",()->NatCockpitStyle.dialog(a).setTitle("Unverified SDK declarations").setMessage(NatThermalMonitor.candidates()).setPositiveButton("ปิด",null).show());
   action("ส่งออกรายงาน Thermal SDK",()->{
-   NatReadOnlyVehicle.Values gear=NatReadOnlyVehicle.read();
-   NatV33Telemetry.Fast speed=NatV33Telemetry.fast();
-   if(gear==null||!"P".equals(gear.gear)||speed==null||speed.speed!=0){
-    line("ต้องมีสัญญาณเกียร์ P และความเร็ว 0 ล่าสุด");return;
+   if(!NatUiInteraction.canEdit(a)){
+    line("ต้องยืนยันว่ารถหยุดก่อนส่งออก");return;
    }
    android.content.Intent share=new android.content.Intent(android.content.Intent.ACTION_SEND)
        .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT,NatThermalMonitor.diagnostics(a));
