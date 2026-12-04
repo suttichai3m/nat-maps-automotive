@@ -91,7 +91,11 @@ final class NatSplitScreen {
   NatChargingRescue rescue;
   LinearLayout normalMetrics,modules;
   int mapHeight;
-  TextView notice,thenTitle,footerNotice;
+  TextView notice,thenTitle,footerNotice,navDiagnostic;
+  int maneuverInput,maneuverRendered,viewCandidates,notificationCandidates;
+  long checkedCandidatesAt=-1;
+  ScrollView navTimeline;
+  NatNavigationDisplay navDisplay;
   boolean hadFix,hadVehicle,gpsWasLost;
   final NatNoticeBoard notices=new NatNoticeBoard();
   final java.util.Map<String,TextView> largeDisplayMetrics=new java.util.LinkedHashMap<>();
@@ -138,6 +142,8 @@ final class NatSplitScreen {
   if(s.detailsDialog!=null)s.detailsDialog.dismiss();
   remove(s.header);s.header=null;s.headerStatus=s.headerSoc=s.fullArrival=s.footerVoltage=null;s.bydDetails=null;s.wheelValues=null;s.navCurrent=s.navDestination=s.navZoomGauge=s.navZoomSource=null;
   if(s.rescue!=null){s.rescue.closeDetails();remove(s.rescue.view);}s.rescue=null;s.normalMetrics=s.modules=null;s.notice=s.thenTitle=s.footerNotice=null;s.largeDisplayMetrics.clear();
+  s.navTimeline=null;s.navDiagnostic=null;s.maneuverInput=s.maneuverRendered=s.viewCandidates=s.notificationCandidates=0;
+  s.checkedCandidatesAt=-1;
   remove(s.panel);remove(s.navigation);remove(s.footer);s.panel=s.navigation=s.footer=s.detailsBody=null;s.nextTurn=s.navDetail=s.navRoute=s.navDistance=s.navDuration=s.navPlan=s.maneuverIcon=s.stepsEmpty=null;s.stepIcon=s.stepText=s.stepDistance=null;s.stepRows=null;s.arrowKeys=null;s.navReadAt=s.navChangedAt=s.routeChangedAt=-1;s.lastRoute=null;s.hero=null;s.heroFrame=null;s.zoomCard=null;s.zoomBattery=null;s.zoomTitle=s.zoomValue=s.zoomHint=s.zoomSource=s.zoomLabel=null;s.todayDuration=s.todayRate=s.todayPerKm=null;s.smartButton=null;s.driverSummary=null;
   s.range=s.sdkRange=s.learnedRate=s.odo=s.acDriver=s.acPassenger=s.todayKm=s.todayEnergy=s.tariff=s.todayCost=s.dayNote=s.outside=s.battTemp=s.motorTemp=s.thermalStatus=s.soh=s.battery12v=s.tyreFront=s.tyreRear=null;
   s.soc=s.arrival=s.arrivalLabel=s.speed=s.power=s.remaining=s.rate=s.distance=s.eta=s.gps=s.byd=s.heading=null;
@@ -250,7 +256,7 @@ final class NatSplitScreen {
  private static int accent(boolean dark){return NatCockpitStyle.accent(dark);}
  private static int blue(State s){return accent(s.dark);}
  private static int divider(State s){return NatCockpitStyle.divider(s.dark);}
- private static final int PANEL_PADDING=8, CARD_RADIUS=NatCockpitStyle.RADIUS, MAIN_ARROW=58, TURN_ARROW=24;
+ private static final int PANEL_PADDING=8, CARD_RADIUS=NatCockpitStyle.RADIUS, TURN_ARROW=24;
  private static GradientDrawable bg(Context c,int color,int edge,int radius){
   return NatCockpitStyle.rounded(c,color,edge,radius);
  }
@@ -268,8 +274,8 @@ final class NatSplitScreen {
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMargins(dp(a,2),dp(a,2),dp(a,2),dp(a,2));row.addView(cell,lp);
   TextView label=text(a,name,battery?13:12,muted(s),false);label.setSingleLine(true);
   label.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);add(cell,label,dp(a,20));
-  NatBatteryCardView gauge=battery?new NatBatteryCardView(a,arrival?110:28):null;
-  if(gauge!=null&&arrival){gauge.showSignatureReading();label.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);}
+  NatBatteryCardView gauge=battery?new NatBatteryCardView(a,110):null;
+  if(gauge!=null){gauge.showSignatureReading();label.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);}
   TextView value=gauge==null?text(a,"—",21,accent,true):gauge.value;
   if(gauge==null){
    value.setSingleLine(true);
@@ -318,9 +324,6 @@ final class NatSplitScreen {
   }
  }
  private static void closeZoom(State s){s.zoomSource=s.zoomLabel=null;if(s.heroFrame!=null){ViewGroup.LayoutParams lp=s.heroFrame.getLayoutParams();if(lp!=null){lp.height=s.heroNormalHeight;s.heroFrame.setLayoutParams(lp);}}if(s.zoomCard!=null){s.zoomCard.animate().cancel();s.zoomCard.setAlpha(1f);s.zoomCard.setVisibility(View.GONE);}if(s.hero!=null)s.hero.setVisibility(View.VISIBLE);}
- static boolean parkedForZoom(){
-  return NatUiInteraction.stationary();
- }
  private static void refreshZoom(State s){
   if(s.zoomSource==null||s.zoomLabel==null||s.zoomCard==null)return;
   set(s.zoomTitle,s.zoomLabel.getText().toString());
@@ -346,6 +349,7 @@ final class NatSplitScreen {
   return b;
  }
  private static void build(Activity a,State s,int navWidth,int bydWidth,int mapH,int headerH,int footerH){
+  s.navDisplay=NatNavigationDisplay.read(a);
   s.dark=ColorScheme.nightColors(a);
   s.rescue=new NatChargingRescue(a,fg(s),muted(s),s.dark,NatSplitMath.has(s.layout,NatSplitMath.BYD));s.rescue.view.setTag(OWN);
   if(NatSplitMath.has(s.layout,NatSplitMath.BYD))buildByd(a,s,bydWidth,mapH,headerH);
@@ -413,7 +417,7 @@ final class NatSplitScreen {
   View tariffCell=(View)s.tariff.getParent();
   tariffCell.setTooltipText("แตะเพื่อเลือกแก้ไขหรือขยายราคา");
   tariffCell.setOnClickListener(v->{
-   if(NatHistoryScreen.moving()){
+   if(!NatUiInteraction.canEdit(a)){
     Toast.makeText(a,"จอดรถเพื่อแก้ราคาค่าไฟ",Toast.LENGTH_SHORT).show();
     zoom(a,s,(TextView)((LinearLayout)tariffCell).getChildAt(0),s.tariff);
     return;
@@ -488,17 +492,26 @@ final class NatSplitScreen {
   if(s.rescue!=null)remove(s.rescue.view);
   s.modules.removeAllViews();
   List<String> order=model.visible();
+  if(order.contains("soc")||order.contains("arrival")){
+   LinearLayout batteries=row(a);
+   add(s.modules,batteries,Math.max(dp(a,116),s.mapHeight*34/100));
+   for(String id:new String[]{"soc","arrival"})if(order.contains(id)){
+    TextView value=s.largeDisplayMetrics.get(id);
+    ((View)metricCell(value)).setVisibility(View.VISIBLE);
+    promoteMetric(batteries,value);
+   }
+   order.remove("soc");order.remove("arrival");
+  }
   for(int i=0;i<order.size();i++){
    String id=order.get(i);
    TextView value=s.largeDisplayMetrics.get(id);
    if(value==null)continue;
    LinearLayout line=row(a);
-   int height="arrival".equals(id)?Math.max(dp(a,116),s.mapHeight*34/100):
-       "power".equals(id)?dp(a,model.large?110:87):dp(a,model.large?82:53);
+   int height="power".equals(id)?dp(a,model.large?110:87):dp(a,model.large?82:53);
    add(s.modules,line,height);
    ((View)metricCell(value)).setVisibility(View.VISIBLE);
    promoteMetric(line,value);
-   if(!"arrival".equals(id)&&!"power".equals(id)&&i+1<order.size()&&!"power".equals(order.get(i+1))){
+   if(!"power".equals(id)&&i+1<order.size()&&!"power".equals(order.get(i+1))){
     TextView next=s.largeDisplayMetrics.get(order.get(++i));promoteMetric(line,next);
    }
   }
@@ -649,6 +662,7 @@ final class NatSplitScreen {
   add(panel,header,dp(a,48));
  }
  private static void buildNavigation(Activity a,State s,int width,int mapH,int headerH){
+  s.mapHeight=mapH;
   LinearLayout panel=vertical(a);s.navigation=panel;panel.setTag(OWN);panel.setBackgroundColor(surface(s));
   panel.setPadding(dp(a,21),dp(a,13),dp(a,21),dp(a,12));
   panel.setBackground(bg(a,surface(s),divider(s),0));
@@ -658,16 +672,16 @@ final class NatSplitScreen {
   int navSurface=surface(s),navAccent=fg(s),divider=divider(s);
   primary.setBackground(bg(a,navSurface,0,CARD_RADIUS));
   s.maneuverIcon=text(a,"",48,navAccent,true);
-  primary.addView(s.maneuverIcon,new LinearLayout.LayoutParams(dp(a,MAIN_ARROW+12),dp(a,82)));
+  primary.addView(s.maneuverIcon,new LinearLayout.LayoutParams(dp(a,84),dp(a,82)));
   LinearLayout cue=vertical(a);cue.setGravity(Gravity.CENTER_VERTICAL);
   primary.addView(cue,new LinearLayout.LayoutParams(-1,-2));
   s.nextTurn=text(a,"รอเส้นทาง",42,fg(s),true);s.nextTurn.setSingleLine(true);
   s.nextTurn.setAutoSizeTextTypeUniformWithConfiguration(16,65,1,android.util.TypedValue.COMPLEX_UNIT_SP);
   s.navDetail=text(a,"",16,fg(s),false);s.navDetail.setMaxLines(2);s.navDetail.setTextColor(muted(s));s.navDetail.setEllipsize(android.text.TextUtils.TruncateAt.END);
   s.nextTurn.setGravity(Gravity.START);s.navDetail.setGravity(Gravity.START);add(cue,s.nextTurn,dp(a,58));add(cue,s.navDetail,-2);add(panel,primary,-2);
-  ScrollView timelineScroll=new ScrollView(a);timelineScroll.setVerticalScrollBarEnabled(false);
+  ScrollView timelineScroll=new ScrollView(a);s.navTimeline=timelineScroll;timelineScroll.setVerticalScrollBarEnabled(false);
   LinearLayout timeline=vertical(a);timelineScroll.addView(timeline);
-  s.thenTitle=text(a,"THEN",11,s.dark?0xffdfc79f:0xff775527,true);
+  s.thenTitle=text(a,"THEN · จากจุดก่อนหน้า",11,s.dark?0xffdfc79f:0xff775527,true);
   s.thenTitle.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);add(panel,s.thenTitle,dp(a,17));
   add(panel,timelineScroll,dp(a,48));
   s.stepsEmpty=text(a,"Next maneuver not available",12,muted(s),false);s.stepsEmpty.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);add(timeline,s.stepsEmpty,dp(a,42));
@@ -716,8 +730,12 @@ final class NatSplitScreen {
   Icon charger=new Icon(0,blue(s));
   charger.setBounds(0,0,dp(a,20),dp(a,20));s.navPlan.setCompoundDrawablesRelative(charger,null,null,null);
   s.navPlan.setCompoundDrawablePadding(dp(a,5));
-  // Charging plan controls live with vehicle data. The Charging menu remains the fallback.
-  if(s.modules!=null)add(s.modules,s.navPlan,dp(a,64));
+  add(panel,s.navPlan,dp(a,52));
+  s.navDiagnostic=text(a,"",11,muted(s),false);
+  s.navDiagnostic.setSingleLine(true);
+  s.navDiagnostic.setVisibility(View.GONE);
+  add(panel,s.navDiagnostic,dp(a,20));
+  s.navDiagnostic.setOnClickListener(v->showNavigationInspector(a,s));
   s.navPlan.setOnClickListener(v->{
    if(NatHistoryScreen.moving()){
     Toast.makeText(a,"หยุดรถก่อนเปิดรายละเอียดแผนชาร์จ",Toast.LENGTH_SHORT).show();return;
@@ -746,30 +764,47 @@ final class NatSplitScreen {
   long now=SystemClock.elapsedRealtime();
   if(NatNativeGuidance.rerouting()||s.navReadAt<0||now-s.navReadAt>=1000){
    s.navReadAt=now;
-   String[] guidance=FloatingMaps.guidanceText(a);
    String oldTitle=s.nextTurn.getText().toString(),oldDetail=s.navDetail.getText().toString();
+   NatNavigationDisplay style=s.navDisplay;
    boolean rerouting=NatNativeGuidance.rerouting();
-   NatNativeGuidance.Snapshot nativeSteps=rerouting?null:NatNativeGuidance.fresh();
-   NatUpcomingTurns.Current visible=rerouting?null:NatUpcomingTurns.current(a.getWindow().peekDecorView());
-   if(rerouting)guidance=null;
+   NatNativeGuidance.Snapshot nativeSteps=rerouting||s.gpsWasLost?null:NatNativeGuidance.fresh();
    NatNativeGuidance.Maneuver current=nativeSteps==null?null:nativeSteps.current;
-   boolean matchingVisible=visible!=null&&(current==null||visible.distance.equals(current.distance())
-       &&visible.road.equals(current.road));
-   updateArrow(a,s,0,s.maneuverIcon,current,matchingVisible?visible.maneuver:null,MAIN_ARROW);
-
-   set(s.nextTurn,current!=null?current.distance():visible!=null?visible.distance:guidance==null?"รอเส้นทาง":guidance[0]);
-   set(s.navDetail,current!=null?mergeCue(current):visible!=null?visible.road:guidance==null?"":guidance[1]);
-   int count=nativeSteps==null?0:Math.min(1,nativeSteps.upcoming.size());
+   s.maneuverInput=nativeSteps==null?0:1+nativeSteps.upcoming.size();
+   updateArrow(a,s,0,s.maneuverIcon,current,style.pixelsDp());
+   set(s.nextTurn,current!=null?current.distance():rerouting?"กำลังคำนวณเส้นทาง":"รอข้อมูลนำทาง");
+   set(s.navDetail,current==null?"":mergeCue(current,style));
+   int count=NatManeuverType.count(style.upcoming,style.count,nativeSteps==null?0:nativeSteps.upcoming.size());
+   s.maneuverRendered=current==null?0:1+count;
+   s.thenTitle.setVisibility(style.upcoming?View.VISIBLE:View.GONE);
+   s.navTimeline.setVisibility(style.upcoming?View.VISIBLE:View.GONE);
+   int timelineDp=count==0?42:49*count;
+   int mapDp=(int)(s.mapHeight/a.getResources().getDisplayMetrics().density);
+   int roomDp=Math.max(42,mapDp-(s.navDestination==null?285:370));
+   ViewGroup.LayoutParams timelineParams=s.navTimeline.getLayoutParams();
+   int timelinePx=dp(a,Math.min(timelineDp,roomDp));
+   if(timelineParams.height!=timelinePx){timelineParams.height=timelinePx;s.navTimeline.setLayoutParams(timelineParams);}
    s.stepsEmpty.setVisibility(count==0?View.VISIBLE:View.GONE);
-   set(s.stepsEmpty,"Next maneuver not available");
    for(int i=0;i<4;i++){
     s.stepRows[i].setVisibility(i<count?View.VISIBLE:View.GONE);
-    if(i>=count){updateArrow(a,s,i+1,s.stepIcon[i],null,null,TURN_ARROW);continue;}
+    if(i>=count)continue;
     NatNativeGuidance.Maneuver turn=nativeSteps.upcoming.get(i);
-    updateArrow(a,s,i+1,s.stepIcon[i],turn,null,TURN_ARROW);
-    set(s.stepText[i],mergeCue(turn));set(s.stepDistance[i],turn.distance());
+    updateArrow(a,s,i+1,s.stepIcon[i],turn,TURN_ARROW);
+    set(s.stepText[i],mergeCue(turn,style));
+    set(s.stepDistance[i],turn.distance());
+    s.stepDistance[i].setContentDescription(turn.distance()+" จากจุดเลี้ยวก่อนหน้า");
    }
-   if(guidance==null&&nativeSteps==null&&visible==null)s.navChangedAt=-1;
+   s.navDiagnostic.setVisibility(style.diagnostic?View.VISIBLE:View.GONE);
+   if(style.diagnostic){
+    if(s.checkedCandidatesAt<0||now-s.checkedCandidatesAt>=5000){
+     s.checkedCandidatesAt=now;
+     View root=a.getWindow().peekDecorView();
+     NatUpcomingTurns.Current observed=NatUpcomingTurns.current(root);
+     s.viewCandidates=observed==null?0:1+NatUpcomingTurns.read(root,new String[]{observed.distance,observed.road}).size();
+     s.notificationCandidates=FloatingMaps.guidanceText(a)==null?0:1;
+    }
+    set(s.navDiagnostic,"NAV · "+s.maneuverRendered+"/"+s.maneuverInput+" · แตะเพื่อดูข้อมูล");
+   }
+   if(nativeSteps==null)s.navChangedAt=-1;
    else if(!oldTitle.contentEquals(s.nextTurn.getText())||!oldDetail.contentEquals(s.navDetail.getText()))s.navChangedAt=now;
   }
   if(NatNativeGuidance.rerouting())route=null;
@@ -794,90 +829,59 @@ final class NatSplitScreen {
   NatPrediction.Snapshot forecast=NatPrediction.freshSnapshot();
   boolean planned=currentPlan(route,forecast);
   if(s.rescue!=null)s.rescue.nativeStopVisible(planned);
-  s.navPlan.setVisibility(planned?View.VISIBLE:View.GONE);
+  s.navPlan.setVisibility(planned&&s.navDisplay.charging?View.VISIBLE:View.GONE);
   if(planned){
    BydForecast.PlannedCharge first=forecast.planned.get(0);
    set(s.navPlan,NatPrediction.chargingStopLabel(first,forecast.capacity)
          +(forecast.planned.size()>1?"  ·  "+forecast.planned.size()+" จุด":""));
   }
  }
+ private static void showNavigationInspector(Activity a,State s){
+  if(!NatUiInteraction.canEdit(a)){
+   Toast.makeText(a,"เปิด Diagnostics เมื่อระบบรถอนุญาต",Toast.LENGTH_SHORT).show();return;
+  }
+  long now=SystemClock.elapsedRealtime();
+  String diagnostic=NatNativeGuidance.diagnostics(now)+"\nGPS Status: "+s.location.status(now)
+      +"\nView Scanner Count: "+(s.checkedCandidatesAt<0?"N/A":s.viewCandidates)
+      +"\nNotification Maneuver Count: "+(s.checkedCandidatesAt<0?"N/A":s.notificationCandidates)
+      +"\nRenderer Input Count: "+s.maneuverInput+"\nRendered Maneuver Count: "+s.maneuverRendered
+      +"\nRendering Status: "+(s.navigation==null?"PANEL OFF":s.maneuverInput>=5?"COMPLETE"
+          :s.maneuverInput==0?"WAITING FOR VERIFIED ROUTE":"NATIVE_DATA_LIMITED");
+  NatCockpitStyle.dialog(a).setTitle("Navigation Data Inspector").setMessage(diagnostic)
+      .setNegativeButton("ปิด",null).setPositiveButton("ส่งออกรายงาน",(dialog,which)->{
+       if(!NatUiInteraction.canEdit(a))return;
+       android.content.Intent send=new android.content.Intent(android.content.Intent.ACTION_SEND)
+           .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT,diagnostic);
+       try{a.startActivity(android.content.Intent.createChooser(send,"รายงานการนำทาง"));}
+       catch(android.content.ActivityNotFoundException noDestination){
+        Toast.makeText(a,"ไม่พบแอปสำหรับส่งออกรายงาน",Toast.LENGTH_SHORT).show();
+       }
+      }).show();
+ }
  private static boolean currentPlan(NatNavigationCard.RouteRead route,NatPrediction.Snapshot forecast){
   return route!=null&&!route.held&&forecast!=null&&route.session>=0&&route.session==forecast.session
        &&!forecast.planned.isEmpty()&&!NatNativeGuidance.rerouting();
  }
- private static String mergeCue(NatNativeGuidance.Maneuver turn){
+ private static String mergeCue(NatNativeGuidance.Maneuver turn,NatNavigationDisplay style){
   String label=turn.label();
-  return label.isEmpty()?turn.road:turn.road.isEmpty()||label.equalsIgnoreCase(turn.road.trim())?label:label+"\n"+turn.road;
+  if(label.isEmpty())label="รอข้อมูลจุดเลี้ยว";
+  if(style.street&&!turn.road.isEmpty()&&!label.equalsIgnoreCase(turn.road.trim()))label+="\n"+turn.road;
+  if(style.lanes&&turn.laneInformation!=null)label+="\n"+turn.laneInformation;
+  return label;
  }
  private static void updateArrow(Activity a,State s,int index,TextView target,
-                                  NatNativeGuidance.Maneuver turn,Drawable nativeVisible,int size){
-  String key=turn==null?"":turn.icon+"|"+turn.kind+"|"+turn.side;
-  // The visible Maps drawable has no stable model key; keep its native updates.
-  if(nativeVisible==null&&key.equals(s.arrowKeys[index]))return;
-  s.arrowKeys[index]=nativeVisible==null?key:null;
-  Drawable icon=turn==null?null:routeIcon(a,turn,size);
-  if(icon!=null)icon.mutate().setTint(fg(s));
-  if(icon==null)icon=nativeVisible;
-  if(icon==null&&turn!=null)icon=GuidanceArrow.forTurn(turn,s.dark);
-  if(icon!=null)icon.setBounds(0,0,dp(a,size),dp(a,size));
+                                  NatNativeGuidance.Maneuver turn,int size){
+  boolean bold=index==0&&s.navDisplay.bold;
+  String key=(turn==null?"unknown":turn.type+"|"+turn.side)+"|"+size+"|"+bold;
+  if(key.equals(s.arrowKeys[index]))return;
+  boolean animate=s.arrowKeys[index]!=null&&index==0&&android.animation.ValueAnimator.areAnimatorsEnabled();
+  s.arrowKeys[index]=key;
+  Drawable icon=new NatNavigationArrow(turn,s.dark,bold);
+  icon.setBounds(0,0,dp(a,size),dp(a,size));
+  target.animate().cancel();
   target.setCompoundDrawablesRelative(icon,null,null,null);
- }
- private static Drawable routeIcon(Activity a,NatNativeGuidance.Maneuver turn,int size){
-  if(turn.icon==null||!turn.icon.matches("maneuver_[a-z0-9_]{1,70}"))return null;
-  int id=a.getResources().getIdentifier(turn.icon,"drawable",a.getPackageName());
-  if(id==0)return null;
-  Drawable drawable=a.getDrawable(id);
-  if(drawable!=null){int px=dp(a,size);drawable.setBounds(0,0,px,px);}
-  return drawable;
- }
- /** Fallback only for directions explicitly identified by the native model. */
- private static final class GuidanceArrow extends Drawable {
-  private final Path path;
-  private final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
-  private final boolean left;
-  private GuidanceArrow(Path path,boolean left,boolean dark){
-   this.path=path;this.left=left;
-   ink.setColor(accent(dark));
-   ink.setStyle(Paint.Style.STROKE);ink.setStrokeWidth(2.3f);
-   ink.setStrokeJoin(Paint.Join.ROUND);ink.setStrokeCap(Paint.Cap.ROUND);
-  }
-  static Drawable forTurn(NatNativeGuidance.Maneuver turn,boolean dark){
-   String direction=turn.arrow();
-   Path symbol=new Path();
-   switch(direction){
-    case "↑":
-     symbol.moveTo(12,20);symbol.lineTo(12,4);
-     symbol.moveTo(7,9);symbol.lineTo(12,4);symbol.lineTo(17,9);
-     break;
-    case "↰": case "↱":
-     symbol.moveTo(8,20);symbol.lineTo(8,11);symbol.quadTo(8,7,12,7);symbol.lineTo(20,7);
-     symbol.moveTo(15,2);symbol.lineTo(20,7);symbol.lineTo(15,12);
-     break;
-    case "↖": case "↗":
-     symbol.moveTo(7,20);symbol.lineTo(18,6);
-     symbol.moveTo(12,6);symbol.lineTo(18,6);symbol.lineTo(18,12);
-     break;
-    case "↶": case "↷":
-     symbol.moveTo(6,20);symbol.lineTo(6,9);symbol.cubicTo(6,1,18,1,18,9);symbol.lineTo(18,18);
-     symbol.moveTo(14,14);symbol.lineTo(18,18);symbol.lineTo(22,14);
-     break;
-    case "⚑":
-     symbol.moveTo(6,21);symbol.lineTo(6,4);symbol.quadTo(11,1,15,4);symbol.quadTo(17,5,20,4);
-     symbol.lineTo(20,13);symbol.quadTo(17,14,15,13);symbol.quadTo(10,10,6,13);
-     break;
-    default: return null;
-   }
-   return new GuidanceArrow(symbol,"↰".equals(direction)||"↖".equals(direction)||"↶".equals(direction),dark);
-  }
-  @Override public void draw(Canvas canvas){
-   Rect bounds=getBounds();int saved=canvas.save();
-   canvas.translate(bounds.left,bounds.top);canvas.scale(bounds.width()/24f,bounds.height()/24f);
-   if(left){canvas.translate(24,0);canvas.scale(-1,1);}
-   canvas.drawPath(path,ink);canvas.restoreToCount(saved);
-  }
-  @Override public void setAlpha(int alpha){ink.setAlpha(alpha);invalidateSelf();}
-  @Override public void setColorFilter(ColorFilter filter){ink.setColorFilter(filter);invalidateSelf();}
-  @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+  target.setAlpha(animate?.78f:1f);
+  if(animate)target.animate().alpha(1f).setDuration(160).start();
  }
  private static String routeDistance(double km){
   return km<1 ? String.format(Locale.US,"%.0f ม.",km*1000) : fmt(km,"กม.");
@@ -958,12 +962,17 @@ final class NatSplitScreen {
  }
  private static void settings(Activity a,State s){
   String[] labels={"Layout","Smart EV","Favorites","OverDrive","Snow AI","Driver Intelligence","Vehicle Health",
-      "Cloud Sync","Diagnostics","Daily History","OTA Update","EV Charging Layer","Clean","Customize Vehicle Dashboard","ค่าไฟต่อ kWh"};
+      "Cloud Sync","Diagnostics","Daily History","OTA Update","EV Charging Layer","Clean","Customize Vehicle Dashboard","ค่าไฟต่อ kWh","Navigation Display","Navigation Data Inspector"};
   Runnable[] actions={()->layoutMenu(a),()->NatSmartEvMenu.show(a),()->NatFavorites.show(a),
       ()->NatV36Shortcuts.control(a),()->NatV36Shortcuts.snow(a),()->NatDriverWork.show(a),()->NatSmartEvMenu.showHealth(a),
       ()->NatCloudCenter.show(a),()->NatMinimalEv.splitAction(a,4),()->NatHistoryScreen.show(a),
       ()->UpdateCheck.show(a,a.getWindow().peekDecorView()),()->NatMinimalEv.splitAction(a,0),()->NatMinimalEv.splitAction(a,3),
-      ()->dashboardSettings(a,s),()->NatTariffDialog.show(a,()->updateDaily(a,s))};
+      ()->dashboardSettings(a,s),()->NatTariffDialog.show(a,()->updateDaily(a,s)),
+      ()->NatNavigationDisplay.show(a,NatSplitMath.has(s.layout,NatSplitMath.NAVIGATION),visible->{
+       s.navDisplay=NatNavigationDisplay.read(a);s.navReadAt=-1;
+       if(visible!=NatSplitMath.has(s.layout,NatSplitMath.NAVIGATION))choose(a,s.layout^NatSplitMath.NAVIGATION);
+      }),
+      ()->showNavigationInspector(a,s)};
   AlertDialog dialog=NatCockpitStyle.dialog(a).setTitle("Settings").setItems(labels,(picker,i)->{
    picker.dismiss();View target=a.getWindow().getDecorView();target.post(()->afterSettings(a,actions[i],8));
   }).setNegativeButton("ปิด",null).create();
@@ -1036,6 +1045,7 @@ final class NatSplitScreen {
          ?NatSplitMath.arrival(exact,exact?forecast.google:null,route.soc):null;
     set(s.fullArrival,"ถึง "+NatSplitMath.percent(arrival));s.fullArrival.setTextColor(batteryColor(s,arrival));
    }
+   updateNotices(a,s,route,forecast);
    if(s.navigation!=null)refreshNavigation(a,s,route);
    if(s.panel!=null)update(a,s,route,forecast);
    else if(s.rescue!=null){
@@ -1049,7 +1059,6 @@ final class NatSplitScreen {
     s.rescue.update(recalc?null:arrival,reserve,fast==null?null:NatSplitMath.current(fast.soc),
         finalKnown?forecast:null,recalc,route==null?-1:route.session,recommend);
    }
-   updateNotices(a,s,route,forecast);
    s.uiAt=SystemClock.elapsedRealtime();
   }
  }
@@ -1059,8 +1068,12 @@ final class NatSplitScreen {
   boolean fix="GNSS_FIX".equals(gps)||"FUSED_FIX".equals(gps);
   if(fix)s.hadFix=true;
   s.notices.observe("gpsLost",s.hadFix&&!fix,"GPS signal lost",2,now,12000);
-  if(fix&&s.gpsWasLost)s.notices.fire("gpsRecovered","GPS signal recovered",1,now,8000);
-  s.gpsWasLost=s.hadFix&&!fix;
+  boolean gpsLost=s.hadFix&&!fix;
+  if(s.gpsWasLost!=gpsLost){
+   NatNativeGuidance.invalidateManeuvers();s.navReadAt=-1;
+   if(fix)s.notices.fire("gpsRecovered","GPS signal recovered",1,now,8000);
+  }
+  s.gpsWasLost=gpsLost;
   boolean reroute=NatNativeGuidance.rerouting();
   s.notices.observe("reroute",reroute,"Route recalculating",3,now,12000);
   NatV33Telemetry.Fast fast=NatV33Telemetry.fast();
@@ -1079,7 +1092,8 @@ final class NatSplitScreen {
   NatNoticeBoard.Notice top=s.notices.top(now);
   TextView target=s.notice!=null?s.notice:s.footerNotice;
   if(target!=null){
-   target.setVisibility(top==null?View.GONE:View.VISIBLE);
+   boolean show=s.navDisplay==null||s.navDisplay.notices;
+   target.setVisibility(!show||top==null?View.GONE:View.VISIBLE);
    if(top!=null){set(target,top.message);target.setTextColor(top.priority>=4?NatCockpitStyle.red(s.dark):top.priority>=2?NatCockpitStyle.amber(s.dark):green(s));}
   }
  }

@@ -51,7 +51,7 @@ final class NatDashboardModel {
         order.addAll(Arrays.asList("arrival","power","sdkRange","speed","tariff","todayCost"));
         for(Item item:ITEMS)if(!order.contains(item.id))order.add(item.id);
         String[][] items={
-            {"arrival","power","sdkRange","speed","tariff","todayCost"},
+            {"arrival","soc","power","sdkRange","speed","tariff","todayCost"},
             {"arrival","power","range","soc","battTemp","remaining","tripCost","tariff"},
             {"arrival","battTemp","soh","oemWarning","battery12v","fl","fr","rl","rr","tyreWarning","byd"},
             {"arrival","speed","todayKm","todayEnergy","todayCost","tariff","todayPerKm","monthlyCost","tripCost"}

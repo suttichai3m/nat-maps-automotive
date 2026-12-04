@@ -2,6 +2,7 @@ package app.morphe.extension.mapsautomotive.patches;
 
 import android.os.SystemClock;
 import java.lang.reflect.Field;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -23,31 +24,45 @@ public final class NatNativeGuidance {
         return reroutingAt >= 0 && age >= 0 && age <= 4000;
     }
     private static volatile Bindings bindings;
+    private static WeakReference<Object> routeIdentity = new WeakReference<>(null);
+    private static long routeVersion;
+    private static long hookCalls;
+    private static int routeEntries,chainCount,rejected,duplicates;
+    private static String bindingStatus="WAITING",reason="No native update";
+    private static long nativeAt=-1;
     private NatNativeGuidance() {}
 
     static final class Maneuver {
-        final int meters;
+        final int meters,distanceMeters;
         final String kind, side, road, icon;
-        Maneuver(int meters,String kind,String side,String road,String icon) {
-            this.meters=meters; this.kind=kind; this.side=side; this.road=road; this.icon=icon;
+        final long routeId,routeVersion,timestamp;
+        final String legId=null,roundaboutExit=null;
+        final int sequenceIndex;
+        final String maneuverId,exitNumber,laneInformation,dataSource,instruction,direction,streetName;
+        final Integer distanceFromCurrentLocation,distanceFromPreviousManeuver;
+        final String confidence="VERIFIED_NATIVE",validationStatus="VALIDATED";
+        final DistanceReference distanceReference;
+        final NatManeuverType type;
+        Maneuver(int meters,String kind,String side,String road,String icon,long version,
+                 int sequenceIndex,DistanceReference reference,long at,String source) {
+            this.meters=this.distanceMeters=meters; this.kind=kind; this.side=side; this.road=road; this.icon=icon;
+            // Session-scoped route generation. Maps does not expose a stable public route ID here.
+            this.routeId=this.routeVersion=version;
+            this.maneuverId=version+":"+sequenceIndex;this.sequenceIndex=sequenceIndex;
+            this.distanceReference=reference;this.timestamp=at;
+            this.distanceFromCurrentLocation=reference==DistanceReference.FROM_CURRENT_LOCATION?meters:null;
+            this.distanceFromPreviousManeuver=reference==DistanceReference.FROM_PREVIOUS_MANEUVER?meters:null;
+            this.dataSource=source;
+            this.direction=side.isEmpty()?"UNKNOWN":side;
+            this.streetName=road.isEmpty()?null:road;
+            this.instruction=null;
+            this.exitNumber=null;this.laneInformation=null;
+            this.type=NatManeuverType.from(kind,icon,side);
         }
         String distance() {
             if(meters<0) return "—";
             return meters<1000
                     ? meters+" ม." : String.format(Locale.ROOT,"%.1f กม.",meters/1000.0);
-        }
-        String arrow() {
-            boolean left="SIDE_LEFT".equals(side), right="SIDE_RIGHT".equals(side);
-            switch(kind) {
-                case "STRAIGHT": return "↑";
-                case "TURN": case "COUNTED_TURN": return left?"↰":right?"↱":"";
-                case "FORK": case "MERGE": case "ON_RAMP": case "OFF_RAMP":
-                    return left?"↖":right?"↗":"";
-                case "UTURN": return left?"↶":right?"↷":"";
-                case "DESTINATION": return "⚑";
-                // The type alone does not specify the circulation or exit angle.
-                default: return "";
-            }
         }
         String label() {
             boolean left="SIDE_LEFT".equals(side),right="SIDE_RIGHT".equals(side);
@@ -67,51 +82,111 @@ public final class NatNativeGuidance {
             }
         }
     }
+    enum DistanceReference { FROM_CURRENT_LOCATION, FROM_PREVIOUS_MANEUVER, UNKNOWN }
 
     static final class Snapshot {
         final long at;
         final Maneuver current;
         final List<Maneuver> upcoming;
         Snapshot(Maneuver current,List<Maneuver> upcoming) {
-            this.at=SystemClock.elapsedRealtime();this.current=current;
-            this.upcoming=Collections.unmodifiableList(upcoming);
+            this.at=current.timestamp;this.current=current;
+            this.upcoming=Collections.unmodifiableList(new ArrayList<>(upcoming));
         }
     }
 
     /** Called after the native UI model is built, before the native views are bound. */
-    public static void capture(Object model) {
-        if(model==null||!"jdb".equals(model.getClass().getName())) { invalidate();return; }
+    public static synchronized void capture(Object model) {
+        hookCalls++;
+        routeEntries=chainCount=rejected=duplicates=0;
+        nativeAt=SystemClock.elapsedRealtime();
+        if(model==null||!"jdb".equals(model.getClass().getName())) {
+            bindingStatus="INCOMPATIBLE";invalidate();reason="Unexpected CarNavUiState class";return;
+        }
         try {
             Bindings b=bindings;
             if(b==null) bindings=b=new Bindings(model.getClass());
+            bindingStatus=b.routeSteps==null?"CHAIN ONLY":"ROUTE ARRAY + CHAIN";
             Object progress=b.progress.get(model);
             boolean rerouting = b.rerouting.getBoolean(model);
             long now = SystemClock.elapsedRealtime();
             reroutingAt = rerouting ? now : -1;
             idleAt = progress == null && !rerouting ? now : -1;
-            if(progress==null||rerouting||!b.onRoute.getBoolean(progress)
-                    ||b.arrived.getBoolean(progress)){latest=null;return;}
+            if(progress==null||rerouting||!b.onRoute.getBoolean(progress)||b.arrived.getBoolean(progress)){
+                invalidateManeuvers();reason=rerouting?"REROUTING":"No on-route native progress";return;
+            }
             Object step=b.current.get(progress);
             Object route=b.route.get(progress);
-            if(step==null||route==null){latest=null;return;}
-            Maneuver current=b.read(step,b.meters.getInt(progress));
-            if(current==null){latest=null;return;}
-            List<Maneuver> future=new ArrayList<>(4);
-            int number=b.number.getInt(step);
-            for(int i=0;i<4;i++){
-                Object next=b.next.get(step);
-                if(next==null||b.previous.get(next)!=step) break;
-                int nextNumber=b.number.getInt(next);
-                if(nextNumber<=number) break;
-                Maneuver turn=b.read(next,b.segmentMeters.getInt(next));
-                if(turn==null) break;
-                future.add(turn);
-                step=next;number=nextNumber;
+            if(step==null||route==null){invalidateManeuvers();reason="Route or current maneuver absent";return;}
+            if(routeIdentity.get()!=route) {
+                routeIdentity=new WeakReference<>(route);
+                routeVersion++;
             }
+            Maneuver current=b.read(step,b.meters.getInt(progress),routeVersion,DistanceReference.FROM_CURRENT_LOCATION,now,"CarNavUiState progress");
+            if(current==null){invalidateManeuvers();rejected++;reason="Invalid primary distance or type";return;}
+            reason="";
+            Object[] steps=b.routeSteps==null?null:(Object[])b.routeSteps.get(route);
+            routeEntries=steps==null?0:steps.length;
+            List<Maneuver> future=upcoming(b,steps,step,now);
+            if(future.size()<4&&reason.isEmpty())reason="Fewer than four verified upcoming maneuvers";
             latest=new Snapshot(current,future);
         } catch(ReflectiveOperationException|RuntimeException incompatible) {
-            invalidate();
+            bindingStatus="READ ERROR";
+            invalidate();reason=incompatible.getClass().getSimpleName() + ": " + safeDetail(incompatible);
         }
+    }
+
+    private static List<Maneuver> upcoming(Bindings b,Object[] steps,Object current,long now)
+            throws ReflectiveOperationException {
+        List<Maneuver> future=new ArrayList<>(4);
+        int number=b.number.getInt(current);
+        int arrayPosition=-1;
+        if(steps!=null) {
+            // Require identity membership. An index match alone can join an old route to a new route.
+            if(number>=0&&number<steps.length&&steps[number]==current)arrayPosition=number;
+            else for(int i=0;i<steps.length;i++) if(steps[i]==current){arrayPosition=i;break;}
+            if(arrayPosition<0){rejected++;reason="Current step not in the active route array";return future;}
+        }
+        Object step=current;
+        for(int i=0;i<4;i++){
+            boolean fromArray=arrayPosition>=0;
+            int position=arrayPosition+i+1;
+            Object next=fromArray?(position<steps.length?steps[position]:null):b.next.get(step);
+            if(next==null)break;
+            if(!fromArray && b.previous.get(next)!=step){rejected++;reason="Unlinked next maneuver";break;}
+            if(!fromArray)chainCount++;
+            int nextNumber=b.number.getInt(next);
+            if(nextNumber==number){duplicates++;reason="Duplicate native sequence index";break;}
+            if(nextNumber<number){rejected++;reason="Non-monotonic native sequence";break;}
+            Maneuver nextTurn=b.read(next,b.segmentMeters.getInt(next),routeVersion,
+                    DistanceReference.FROM_PREVIOUS_MANEUVER,now,fromArray?"Native active route array":"CarNavUiState linked step");
+            if(nextTurn==null){rejected++;reason="Invalid upcoming distance or type";break;}
+            future.add(nextTurn);
+            step=next;number=nextNumber;
+        }
+        return future;
+    }
+
+    private static String safeDetail(Exception e) {
+        return e instanceof NoSuchFieldException ? e.getMessage() : "Native read unavailable";
+    }
+
+    static synchronized String diagnostics(long now) {
+        Snapshot s=fresh();
+        int validated=s==null?0:1+s.upcoming.size();
+        long age=nativeAt<0?-1:now-nativeAt;
+        return "Native Hook Call Count: "+hookCalls+"\nNative Binding Status: "+bindingStatus
+                +"\nNative Maneuver Count: "+routeEntries+"\nNative Chain Length read: "+chainCount
+                +"\nValidated Maneuver Count: "+validated+"\nFiltered Maneuver Count: "+(rejected+duplicates)
+                +"\nRejected Maneuver Count: "+rejected+"\nDuplicate Maneuver Count: "+duplicates
+                +"\nMerged Maneuver Count: 0"
+                +"\nCurrent Route ID / Version: "+(s==null?"N/A":s.current.routeId+" / "+s.current.routeVersion)
+                +"\nCurrent Maneuver Index: "+(s==null?"N/A":s.current.sequenceIndex)
+                +"\nUpcoming Maneuver Count: "+(s==null?0:s.upcoming.size())
+                +"\nData Source: "+(s==null?"N/A":s.upcoming.isEmpty()?s.current.dataSource:s.upcoming.get(0).dataSource)
+                +"\nLast Native Update (elapsed ms): "+nativeAt+"\nSnapshot Age (ms): "+(s==null?"N/A":Math.max(0,now-s.at))
+                +"\nLast Hook Age (ms): "+age+"\nReroute Status: "+rerouting()+"\nData Rejection Reason: "
+                +(s==null&&age>4000?"Snapshot expired":reason.isEmpty()?"—":reason)
+                +"\nMissing Field Information: leg ID, exit number, roundabout exit, lane data";
     }
 
     static Snapshot fresh() {
@@ -121,15 +196,17 @@ public final class NatNativeGuidance {
         return age>=0&&age<=4000?value:null;
     }
 
-    static void invalidate() { latest=null; idleAt=-1; reroutingAt=-1; }
+    static synchronized void invalidateManeuvers() { latest=null;routeIdentity.clear();reason="Waiting for a fresh Native Maps route"; }
+    static synchronized void invalidate() { invalidateManeuvers();idleAt=-1;reroutingAt=-1; }
 
     private static final class Bindings {
-        final Field progress,rerouting,route,current,onRoute,arrived,meters,next,previous,number,segmentMeters,kind,side,text,icon;
+        final Field progress,rerouting,route,routeSteps,current,onRoute,arrived,meters,next,previous,number,segmentMeters,kind,side,text,icon;
         Bindings(Class<?> model) throws ReflectiveOperationException {
             progress=field(model,"d","wjl");
             rerouting=field(model,"l","boolean");
             Class<?> p=progress.getType();
             route=field(p,"b","nbm");current=field(p,"c","nby");meters=field(p,"h","int");
+            routeSteps=optionalField(route.getType(),"k","[Lnby;");
             onRoute=field(p,"p","boolean");arrived=field(p,"r","boolean");
             Class<?> step=current.getType();
             next=field(step,"J","nby");previous=field(step,"K","nby");
@@ -138,18 +215,22 @@ public final class NatNativeGuidance {
             text=field(step,"n","android.text.Spanned");
             icon=field(step,"C","java.lang.String");
         }
+        private static Field optionalField(Class<?> cls,String name,String expected) {
+            try { return field(cls,name,expected); } catch(NoSuchFieldException missing) { return null; }
+        }
         private static Field field(Class<?> cls,String name,String expected) throws NoSuchFieldException {
             Field value=cls.getField(name);
             if(!expected.equals(value.getType().getName()))throw new NoSuchFieldException(name);
             return value;
         }
-        Maneuver read(Object step,int meters) throws ReflectiveOperationException {
+        Maneuver read(Object step,int meters,long version,DistanceReference reference,long at,String source) throws ReflectiveOperationException {
             Object mode=kind.get(step), turn=side.get(step);
             if(!(mode instanceof Enum)||meters<0||meters>2_000_000)return null;
             String road=NatNavigationSummary.normalize((CharSequence)text.get(step));
             if(road.length()>160)road=road.substring(0,160);
             String image=(String)icon.get(step);
-            return new Maneuver(meters,((Enum<?>)mode).name(),turn instanceof Enum?((Enum<?>)turn).name():"",road,image);
+            return new Maneuver(meters,((Enum<?>)mode).name(),turn instanceof Enum?((Enum<?>)turn).name():"",road,image,
+                    version,number.getInt(step),reference,at,source);
         }
     }
 }

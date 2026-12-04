@@ -259,7 +259,7 @@ final class NatChargingRescue {
                 +(first.dc?"\nDC":first.ac?"\nAC":"")
                 +(first.power>0?String.format(Locale.US," %.0f kW",first.power):"");
         refreshInlineWarning();
-        render(candidates.subList(0, Math.min(4, candidates.size())), NatSplitScreen.parkedForZoom());
+        render(candidates.subList(0, Math.min(4, candidates.size())), NatUiInteraction.canEdit(activity));
     }
 
     private void refreshInlineWarning() {
@@ -318,7 +318,7 @@ final class NatChargingRescue {
     private boolean canAct() {
         return view.isAttachedToWindow() && (mode == NatChargingRescueRules.Mode.CHARGING_RECOMMENDATION_MODE
                 || mode == NatChargingRescueRules.Mode.EMERGENCY_CHARGING_CANDIDATES) && !activity.isFinishing()
-                && !activity.isDestroyed() && NatSplitScreen.parkedForZoom()
+                && !activity.isDestroyed() && NatUiInteraction.canEdit(activity)
                 && !NatNativeGuidance.rerouting()
                 && NatSplitMath.fresh(SystemClock.elapsedRealtime(), warningAt, 5 * 60_000);
     }

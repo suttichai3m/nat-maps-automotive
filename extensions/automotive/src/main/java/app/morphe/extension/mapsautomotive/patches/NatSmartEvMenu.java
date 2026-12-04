@@ -154,9 +154,9 @@ final class NatSmartEvMenu {
   suggest.setText("แนะนำสถานีเมื่อแบตปลายทางต่ำกว่าระดับสำรอง");
   suggest.setTextColor(fg);
   suggest.setChecked(prefs.getBoolean("recommend_below_reserve",true));
-  suggest.setEnabled(NatSplitScreen.parkedForZoom());
+  suggest.setEnabled(NatUiInteraction.canEdit(a));
   suggest.setOnCheckedChangeListener((button, checked)->{
-   if(NatSplitScreen.parkedForZoom())prefs.edit().putBoolean("recommend_below_reserve",checked).apply();
+   if(NatUiInteraction.canEdit(a))prefs.edit().putBoolean("recommend_below_reserve",checked).apply();
    else suggest.setEnabled(false);
   });
   body.addView(suggest);
