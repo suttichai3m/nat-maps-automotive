@@ -163,26 +163,29 @@ final class NatNavigationCard {
     static boolean recentlyVerified(View root){Long t=VERIFIED.get(root);long now=android.os.SystemClock.elapsedRealtime();return root.hasWindowFocus()&&t!=null&&now>=t&&now-t<=2000;}
     private static final WeakHashMap<View,RouteRead> SPLIT_READS=new WeakHashMap<>();
     static final class RouteRead {
-        final int soc; final double km; final String eta, duration; final long at,session; final boolean held;
+        final int soc; final double km; final String eta, duration; final long at,session,routeVersion; final boolean held;
         final java.lang.ref.WeakReference<View> panel;
-        RouteRead(int soc,double km,String eta,String duration,long at,long session,View panel,boolean held){
+        RouteRead(int soc,double km,String eta,String duration,long at,long session,long version,View panel,boolean held){
             this.soc=soc;this.km=km;this.eta=eta;this.duration=duration;this.at=at;this.session=session;this.panel=new java.lang.ref.WeakReference<>(panel);this.held=held;
+            routeVersion=version;
         }
     }
     static void invalidateSplitRead(View root){SPLIT_READS.remove(root);}
     static RouteRead splitRead(View root,NatPrediction.Snapshot f){
         if(root==null||!root.isShown()||!root.hasWindowFocus()||!SafeMode.on(root.getContext(),SafeMode.BYD_BATTERY)){SPLIT_READS.remove(root);return null;}
-        long now=android.os.SystemClock.elapsedRealtime();
+        long now=android.os.SystemClock.elapsedRealtime(),version=NatNativeGuidance.routeVersion();
         List<Match> list=matches(root);
         if(list.size()==1&&list.get(0).panel!=null){
             Match m=list.get(0);double km=matchKm(m);String eta=panelEta(m.panel);
-            boolean linked=f!=null&&(NatStabilityMath.matches(m.soc,km,f.google,f.km)||(f.charges>0&&NatStabilityMath.matches(m.soc,km,f.next,f.nextKm)));
-            RouteRead read=new RouteRead(m.soc,km,eta,panelDuration(m.panel),now,linked?f.session:-1,m.panel,false);
+            boolean linked=f!=null&&f.routeVersion==version
+                    &&(NatStabilityMath.matches(m.soc,km,f.google,f.km)||(f.charges>0&&NatStabilityMath.matches(m.soc,km,f.next,f.nextKm)));
+            RouteRead read=new RouteRead(m.soc,km,eta,panelDuration(m.panel),now,linked?f.session:-1,version,m.panel,false);
             SPLIT_READS.put(root,read);return read;
         }
         // Never hold across ambiguous summaries, focus loss, missing panel, or a changed forecast session.
         RouteRead last=SPLIT_READS.get(root);View panel=last==null?null:last.panel.get();
-        if(list.size()!=0||last==null||panel==null||panel.getRootView()!=root||!panel.isShown()||!panel.getGlobalVisibleRect(new Rect())||f==null){SPLIT_READS.remove(root);return null;}
+        if(list.size()!=0||last==null||panel==null||panel.getRootView()!=root||!panel.isShown()||!panel.getGlobalVisibleRect(new Rect())||f==null
+                ||last.routeVersion!=f.routeVersion||last.routeVersion!=NatNativeGuidance.routeVersion()){SPLIT_READS.remove(root);return null;}
         ArrayList<TextView> parts=new ArrayList<>();collect(panel,parts,0);
         double km=Double.NaN;int count=0;boolean contradictory=false;
         for(TextView v:parts){
@@ -194,7 +197,7 @@ final class NatNavigationCard {
         String eta=panelEta(panel);
         boolean forecastAgrees=NatStabilityMath.matches(last.soc,last.km,f.google,f.km)||(f.charges>0&&NatStabilityMath.matches(last.soc,last.km,f.next,f.nextKm));
         if(contradictory||count!=1||!forecastAgrees||!NatSplitMath.holdArrival(now,last.at,last.session,f.session,last.km,km,last.eta,eta)){SPLIT_READS.remove(root);return null;}
-        return new RouteRead(last.soc,km,eta,panelDuration(panel),last.at,last.session,panel,true);
+        return new RouteRead(last.soc,km,eta,panelDuration(panel),last.at,last.session,last.routeVersion,panel,true);
     }
     static boolean hasVisibleCard(View root){Card c=CARDS.get(root);return c!=null&&!c.getBounds().isEmpty()&&c.hidden!=null;}
     static Integer verifiedSoc(View root){double[] m=ROUTES.get(root);return m!=null&&recentlyVerified(root)?(int)m[0]:null;}

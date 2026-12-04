@@ -2,8 +2,6 @@ package app.morphe.extension.mapsautomotive.patches;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.text.InputType;
-import android.text.method.TextKeyListener;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.ArrayAdapter;
@@ -107,6 +105,12 @@ final class NatChargingReceiptDialog {
             }
         });
         fields.addView(keypad);
+        Button energyKeypad=new Button(activity);
+        energyKeypad.setText("แป้นตัวเลขสำหรับ kWh");
+        energyKeypad.setOnClickListener(v->{
+            if(canEdit())NatReceiptKeypad.show(activity,billed,this::canEdit,"พลังงานตามใบเสร็จ (kWh)",3,1000);
+        });
+        fields.addView(energyKeypad);
         android.text.TextWatcher watcher = new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
             @Override public void onTextChanged(CharSequence s,int start,int before,int count) { refreshRate.run(); }
@@ -164,7 +168,9 @@ final class NatChargingReceiptDialog {
         fields.post(new Runnable() {
             @Override public void run() {
                 if (!dialog.isShowing() || activity.isDestroyed()) return;
-                NatV33Telemetry.request();
+                if(!NatUiInteraction.canEdit(activity)){
+                    toast(NatUiInteraction.reason());dialog.dismiss();return;
+                }
                 fields.postDelayed(this,750);
             }
         });
@@ -187,8 +193,7 @@ final class NatChargingReceiptDialog {
         entry.setSingleLine(true);
         if (number) {
             // Keep the numeric IME without installing a DigitsKeyListener that can mute pasted separators.
-            entry.setKeyListener(TextKeyListener.getInstance());
-            entry.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            NatReceiptKeypad.numericInput(entry);
         }
         entry.setText(value);
         parent.addView(entry);
@@ -197,8 +202,7 @@ final class NatChargingReceiptDialog {
 
     private boolean canEdit() {
         if (NatUiInteraction.canEdit(activity)) return true;
-        NatV33Telemetry.request();
-        toast("ยืนยันว่ารถหยุดก่อนกรอกค่าใช้จ่าย");
+        toast(NatUiInteraction.reason());
         return false;
     }
 

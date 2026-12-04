@@ -25,7 +25,8 @@ public final class NatNativeGuidance {
     }
     private static volatile Bindings bindings;
     private static WeakReference<Object> routeIdentity = new WeakReference<>(null);
-    private static long routeVersion;
+    private static volatile long routeVersion;
+    static long routeVersion(){return routeVersion;}
     private static long hookCalls;
     private static int routeEntries,chainCount,rejected,duplicates;
     private static String bindingStatus="WAITING",reason="No native update";
@@ -196,8 +197,12 @@ public final class NatNativeGuidance {
         return age>=0&&age<=4000?value:null;
     }
 
-    static synchronized void invalidateManeuvers() { latest=null;routeIdentity.clear();reason="Waiting for a fresh Native Maps route"; }
-    static synchronized void invalidate() { invalidateManeuvers();idleAt=-1;reroutingAt=-1; }
+    static synchronized void invalidateManeuvers() {
+        if(latest!=null||routeIdentity.get()!=null)routeVersion++;
+        latest=null;routeIdentity.clear();reason="Waiting for a fresh Native Maps route";
+    }
+    static synchronized void invalidateForGps(){routeVersion++;invalidateManeuvers();}
+    static synchronized void invalidate() { routeVersion++;invalidateManeuvers();idleAt=-1;reroutingAt=-1; }
 
     private static final class Bindings {
         final Field progress,rerouting,route,routeSteps,current,onRoute,arrived,meters,next,previous,number,segmentMeters,kind,side,text,icon;

@@ -22,6 +22,7 @@ final class NatVehicleData {
     private static volatile Object car;
     private static Object propertyManager;
     private static final Map<String,Reading> lastGoodReadings=new LinkedHashMap<>();
+    private static final NatSocHold currentSoc=new NatSocHold();
     private static Class<?> ids;
     private static Method getProperty;
     private static long nextBind;
@@ -61,6 +62,10 @@ final class NatVehicleData {
         Reading next=new Reading(name,id,source,unit,state,raw,value,SystemClock.elapsedRealtime(),lastReads.getOrDefault(name,-1L));
         readings.put(name,next);
         if(value!=null)lastGoodReadings.put(name,next);
+        if("Main Battery SOC".equals(name)){
+            currentSoc.observe(value instanceof Number?((Number)value).doubleValue():Double.NaN,
+                    next.elapsed,next.wall,source,NatSocHold.SDK_SOC_FRESH_MS);
+        }
     }
 
     static synchronized Reading get(String name) { return readings.get(name); }
@@ -92,9 +97,21 @@ final class NatVehicleData {
     }
 
     static Integer diagnosticSoc(){
-        Reading soc=get("Main Battery SOC");
-        return soc!=null&&soc.fresh()&&soc.value instanceof Number
-                ?NatSplitMath.current(((Number)soc.value).doubleValue()):null;
+        NatSocHold.Value soc=currentSoc();
+        return soc!=null&&soc.live?soc.percent:null;
+    }
+
+    static synchronized NatSocHold.Value currentSoc(){
+        long now=SystemClock.elapsedRealtime();
+        boolean paused=NatBatteryGuardian.telemetryPaused()||!BydBatteryPatch.isActive();
+        NatV33Telemetry.Fast fast=paused?null:NatV33Telemetry.fast();
+        if(fast!=null)currentSoc.observe(fast.soc,fast.at,System.currentTimeMillis()-Math.max(0,now-fast.at),
+                "Vehicle SDK",NatSocHold.FAST_SOC_FRESH_MS);
+        return currentSoc.read(now,paused);
+    }
+
+    static String currentSocLabel(NatSocHold.Value soc){
+        return soc==null?"NO SIGNAL":(soc.live?"LIVE":"STALE")+" "+shortTime(soc.sampleWall);
     }
 
     static String voltage() {

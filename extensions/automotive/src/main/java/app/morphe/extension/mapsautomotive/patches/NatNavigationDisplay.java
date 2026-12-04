@@ -54,7 +54,10 @@ final class NatNavigationDisplay {
         AlertDialog dialog=NatCockpitStyle.dialog(a).setTitle("Navigation Display").setView(scroll)
                 .setNegativeButton("ยกเลิก",null).setPositiveButton("บันทึก",null).create();
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            if (!NatUiInteraction.canEdit(a)) { dialog.dismiss(); return; }
+            if (!NatUiInteraction.canEdit(a)) {
+                android.widget.Toast.makeText(a,NatUiInteraction.reason(),android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
             prefs(a).edit().putBoolean("bold",style.getSelectedItemPosition()==1)
                     .putInt("size",size.getSelectedItemPosition()).putInt("count",limit.getSelectedItemPosition()+1)
                     .putBoolean("upcoming",upcoming.isChecked()).putBoolean("street",street.isChecked())

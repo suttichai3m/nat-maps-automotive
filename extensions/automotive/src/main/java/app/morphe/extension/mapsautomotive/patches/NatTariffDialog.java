@@ -10,16 +10,14 @@ import java.util.Locale;
 
 final class NatTariffDialog {
     static void show(Activity activity, Runnable saved) {
-        NatV33Telemetry.request();
-        awaitParked(activity,saved,8);
+        awaitFocus(activity,saved,8);
     }
 
-    private static void awaitParked(Activity activity,Runnable saved,int tries) {
+    private static void awaitFocus(Activity activity,Runnable saved,int tries) {
         if(activity.isDestroyed()||activity.isFinishing())return;
         if(activity.hasWindowFocus()&&parked(activity)){open(activity,saved);return;}
-        if(tries>0&&!NatHistoryScreen.moving()){
-            NatV33Telemetry.request();
-            activity.getWindow().getDecorView().postDelayed(()->awaitParked(activity,saved,tries-1),250);
+        if(tries>0&&!activity.hasWindowFocus()){
+            activity.getWindow().getDecorView().postDelayed(()->awaitFocus(activity,saved,tries-1),250);
             return;
         }
         Toast.makeText(activity,blockedReason(),Toast.LENGTH_LONG).show();
@@ -40,7 +38,8 @@ final class NatTariffDialog {
             +" "+android.text.format.DateFormat.getTimeFormat(activity).format(new java.util.Date(updated)):"ค่าเริ่มต้น";
         current.setText(String.format(Locale.US,"Current rate · ฿%.2f / kWh\nTHB · Updated %s",NatV33Telemetry.tariff(activity),when));
         body.addView(current);
-        TextView entry = new TextView(ui);
+        android.widget.EditText entry = new android.widget.EditText(ui);
+        NatReceiptKeypad.numericInput(entry);
         entry.setTextSize(44);
         entry.setFontFeatureSettings("tnum");
         entry.setTextColor(NatCockpitStyle.accent(dark));
@@ -129,7 +128,6 @@ final class NatTariffDialog {
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             if (!parked(activity)) {
                 Toast.makeText(activity, blockedReason(), Toast.LENGTH_LONG).show();
-                NatV33Telemetry.request();
                 return;
             }
             double rate=NatDailyMath.tariffInput(entry.getText().toString());
@@ -149,12 +147,10 @@ final class NatTariffDialog {
         entry.post(new Runnable() {
             @Override public void run() {
                 if (!dialog.isShowing() || activity.isDestroyed()) return;
-                NatV33Telemetry.request();
-                if(NatHistoryScreen.moving()) {
-                    dialog.dismiss();
-                    return;
+                if(!parked(activity)){
+                    Toast.makeText(activity,blockedReason(),Toast.LENGTH_LONG).show();
+                    dialog.dismiss();return;
                 }
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(parked(activity));
                 entry.postDelayed(this, 500);
             }
         });
@@ -172,8 +168,7 @@ final class NatTariffDialog {
     }
 
     private static String blockedReason(){
-        if(NatHistoryScreen.moving())return "แก้ราคาค่าไฟไม่ได้ขณะรถเคลื่อนที่";
-        return "ยังยืนยันว่ารถหยุดไม่ได้ หรือระบบรถจำกัดการแก้ไข";
+        return NatUiInteraction.reason();
     }
 
 }

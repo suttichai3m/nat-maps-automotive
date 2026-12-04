@@ -101,7 +101,7 @@ final class NatSplitScreen {
   final java.util.Map<String,TextView> largeDisplayMetrics=new java.util.LinkedHashMap<>();
   int layout;
   long bearingAt=-1,started,lastEvidence=-1,retryAt;
-  long forecastAt=-1,forecastSession=-1;double forecastEnergy=Double.NaN,forecastKm=Double.NaN;int forecastSoc;WeakReference<View> forecastPanel;
+  long forecastAt=-1,forecastSession=-1,forecastVersion=-1;double forecastEnergy=Double.NaN,forecastKm=Double.NaN;int forecastSoc;WeakReference<View> forecastPanel;
   int heroNormalHeight,heroZoomHeight;
   double bearing=Double.NaN,turn=Double.NaN;
   final NatHybridLocationEngine location=new NatHybridLocationEngine(fix->{
@@ -742,7 +742,7 @@ final class NatSplitScreen {
    }
    NatPrediction.Snapshot forecast=NatPrediction.freshSnapshot();
    NatNavigationCard.RouteRead route=NatNavigationCard.splitRead(a.getWindow().peekDecorView(),forecast);
-   if(!currentPlan(route,forecast))return;
+   if(s.gpsWasLost||!currentPlan(route,forecast))return;
    String plan=NatPrediction.chargingPlan(forecast);
    if(route.duration!=null)plan+="\nเวลาเดินทาง (Maps): "+route.duration;
    NatCockpitStyle.dialog(a).setTitle("Charging Plan · Maps")
@@ -816,18 +816,14 @@ final class NatSplitScreen {
   else if(!route.held&&!summary.equals(s.lastRoute)){s.lastRoute=summary;s.routeChangedAt=now;}
   set(s.navRoute,eta);
   if(s.navDestination!=null){
-   NatPrediction.Snapshot prediction=NatPrediction.freshSnapshot();
-   boolean same=route!=null&&prediction!=null&&route.session>=0&&route.session==prediction.session
-       &&(NatStabilityMath.matches(route.soc,route.km,prediction.google,prediction.km)
-         ||prediction.charges>0&&NatStabilityMath.matches(route.soc,route.km,prediction.next,prediction.nextKm));
-   Integer arrival=route==null||route.held||NatNativeGuidance.rerouting()?null:
-       NatSplitMath.arrival(same,same?prediction.google:null,route.soc);
+   Integer arrival=finalArrival(s,route,NatPrediction.freshSnapshot());
    s.navDestination.reading(arrival,batteryColor(s,arrival));
+   if(arrival==null&&recalculating(s,route))set(s.navDestination.value,"กำลังคำนวณ");
    if(s.navZoomGauge!=null)s.navZoomGauge.mirror(s.navZoomSource);
   }
   set(s.navDuration,distance+" · "+duration+(route!=null&&route.held?" · ข้อมูลล่าสุด":""));
   NatPrediction.Snapshot forecast=NatPrediction.freshSnapshot();
-  boolean planned=currentPlan(route,forecast);
+  boolean planned=!s.gpsWasLost&&currentPlan(route,forecast);
   if(s.rescue!=null)s.rescue.nativeStopVisible(planned);
   s.navPlan.setVisibility(planned&&s.navDisplay.charging?View.VISIBLE:View.GONE);
   if(planned){
@@ -859,8 +855,18 @@ final class NatSplitScreen {
       }).show();
  }
  private static boolean currentPlan(NatNavigationCard.RouteRead route,NatPrediction.Snapshot forecast){
-  return route!=null&&!route.held&&forecast!=null&&route.session>=0&&route.session==forecast.session
-       &&!forecast.planned.isEmpty()&&!NatNativeGuidance.rerouting();
+  return route!=null&&forecast!=null&&!forecast.planned.isEmpty()&&route.session>=0
+       &&route.session==forecast.session&&route.routeVersion==forecast.routeVersion
+       &&route.routeVersion==NatNativeGuidance.routeVersion()&&!NatNativeGuidance.rerouting();
+ }
+ private static boolean recalculating(State s,NatNavigationCard.RouteRead route){
+  return NatNativeGuidance.rerouting()||s.gpsWasLost||route!=null
+       &&(route.held||route.session<0||route.routeVersion!=NatNativeGuidance.routeVersion());
+ }
+ private static Integer finalArrival(State s,NatNavigationCard.RouteRead route,NatPrediction.Snapshot forecast){
+  if(route==null||forecast==null)return null;
+  return NatRouteBattery.finalSoc(route.session,forecast.session,route.routeVersion,forecast.routeVersion,
+      NatNativeGuidance.routeVersion(),recalculating(s,route),forecast.google);
  }
  private static String mergeCue(NatNativeGuidance.Maneuver turn,NatNavigationDisplay style){
   String label=turn.label();
@@ -1031,33 +1037,28 @@ final class NatSplitScreen {
     set(s.headerStatus,(c==BydOutsideTemperature.UNAVAILABLE?"":c+"°C    ")+clock);
    }
    if(s.footerVoltage!=null)set(s.footerVoltage,"12V "+("N/A".equals(NatVehicleData.voltage())?"— V":NatVehicleData.voltage()));
+   updateNotices(a,s,route,forecast);
+   NatSocHold.Value current=NatVehicleData.currentSoc();
    if(s.headerSoc!=null){
-    NatV33Telemetry.Fast fast=NatV33Telemetry.fast();
-    Integer soc=NatSplitMath.current(fast!=null&&Double.isFinite(fast.soc)?fast.soc:NatPrediction.liveReading().soc);
-    if(soc==null)soc=NatVehicleData.diagnosticSoc();
-    set(s.headerSoc,NatSplitMath.percent(soc));s.headerSoc.setTextColor(batteryColor(s,soc));
+    Integer soc=current==null?null:current.percent;
+    set(s.headerSoc,NatSplitMath.percent(soc)+(current!=null&&!current.live?"\nSTALE":""));
+    s.headerSoc.setTextColor(current!=null&&!current.live?muted(s):batteryColor(s,soc));
+    s.headerSoc.setContentDescription("แบตเตอรี่ปัจจุบัน "+NatSplitMath.percent(soc)+" "+NatVehicleData.currentSocLabel(current));
    }
    if(s.fullArrival!=null){
-    boolean exact=route!=null&&forecast!=null&&route.session>=0&&route.session==forecast.session
-         &&(NatStabilityMath.matches(route.soc,route.km,forecast.google,forecast.km)
-             ||forecast.charges>0&&NatStabilityMath.matches(route.soc,route.km,forecast.next,forecast.nextKm));
-    Integer arrival=route!=null&&!route.held&&!NatNativeGuidance.rerouting()
-         ?NatSplitMath.arrival(exact,exact?forecast.google:null,route.soc):null;
-    set(s.fullArrival,"ถึง "+NatSplitMath.percent(arrival));s.fullArrival.setTextColor(batteryColor(s,arrival));
+    Integer arrival=finalArrival(s,route,forecast);
+    set(s.fullArrival,arrival==null&&recalculating(s,route)?"กำลังคำนวณ":"ถึง "+NatSplitMath.percent(arrival));
+    s.fullArrival.setTextColor(batteryColor(s,arrival));
    }
-   updateNotices(a,s,route,forecast);
    if(s.navigation!=null)refreshNavigation(a,s,route);
    if(s.panel!=null)update(a,s,route,forecast);
    else if(s.rescue!=null){
     double reserve=reserve(a);
-    boolean finalKnown=route!=null&&forecast!=null&&route.session==forecast.session&&
-        NatStabilityMath.matches(route.soc,route.km,forecast.google,forecast.km);
-    Integer arrival=route==null?null:route.soc;
-    NatV33Telemetry.Fast fast=NatV33Telemetry.fast();
-    boolean recalc=NatNativeGuidance.rerouting()||(route!=null&&route.held);
+    Integer arrival=finalArrival(s,route,forecast);
+    boolean recalc=recalculating(s,route);
     boolean recommend=a.getSharedPreferences("nat_v34_smart_ev",0).getBoolean("recommend_below_reserve",true);
-    s.rescue.update(recalc?null:arrival,reserve,fast==null?null:NatSplitMath.current(fast.soc),
-        finalKnown?forecast:null,recalc,route==null?-1:route.session,recommend);
+    s.rescue.update(arrival,reserve,current!=null&&current.live?current.percent:null,
+        arrival==null?null:forecast,recalc,route==null?-1:route.session,recommend);
    }
    s.uiAt=SystemClock.elapsedRealtime();
   }
@@ -1070,7 +1071,7 @@ final class NatSplitScreen {
   s.notices.observe("gpsLost",s.hadFix&&!fix,"GPS signal lost",2,now,12000);
   boolean gpsLost=s.hadFix&&!fix;
   if(s.gpsWasLost!=gpsLost){
-   NatNativeGuidance.invalidateManeuvers();s.navReadAt=-1;
+   NatNativeGuidance.invalidateForGps();s.navReadAt=-1;
    if(fix)s.notices.fire("gpsRecovered","GPS signal recovered",1,now,8000);
   }
   s.gpsWasLost=gpsLost;
@@ -1086,9 +1087,8 @@ final class NatSplitScreen {
   s.notices.observe("charger",s.rescue!=null&&s.rescue.hasNearbyCandidate(now),"EV charging option nearby",1,now,9000);
   boolean live=route!=null&&!route.held&&!reroute;
   s.notices.observe("approach",live&&Double.isFinite(route.km)&&route.km>0&&route.km<=.3,"Destination approaching",1,now,9000);
-  boolean finalRoute=live&&forecast!=null&&route.session>=0&&route.session==forecast.session&&
-      NatStabilityMath.matches(route.soc,route.km,forecast.google,forecast.km);
-  s.notices.observe("arrival",finalRoute&&forecast.google<reserve(a),"Low estimated arrival battery",3,now,18000);
+  Integer finalSoc=finalArrival(s,route,forecast);
+  s.notices.observe("arrival",finalSoc!=null&&finalSoc<reserve(a),"Low estimated arrival battery",3,now,18000);
   NatNoticeBoard.Notice top=s.notices.top(now);
   TextView target=s.notice!=null?s.notice:s.footerNotice;
   if(target!=null){
@@ -1119,13 +1119,26 @@ final class NatSplitScreen {
   }
  }
  static void refreshFast(Activity a){
-  State s=states.get(a);if(s==null||s.panel==null||!active(a)||!a.hasWindowFocus()||!BydBatteryPatch.isActive())return;
-  NatV33Telemetry.request();NatV33Telemetry.Fast f=NatV33Telemetry.fast();
+  State s=states.get(a);if(s==null||s.panel==null||!active(a)||!a.hasWindowFocus())return;
+  if(BydBatteryPatch.isActive())NatV33Telemetry.request();
+  NatV33Telemetry.Fast f=BydBatteryPatch.isActive()?NatV33Telemetry.fast():null;
+  updateCurrentBattery(s,NatVehicleData.currentSoc());
   updatePower(s);
-  if(f==null){refreshZoom(s);return;}
-  Integer soc=NatSplitMath.current(f.soc);if(soc!=null)batteryStatus(s,s.soc,soc,false);
-  if(Double.isFinite(f.speed))setPrimary(s.speed,fmt(f.speed,"km/h"));
+  setPrimary(s.speed,fmt(freshSpeed(f,SystemClock.elapsedRealtime()),"km/h"));
   refreshZoom(s);
+ }
+ private static void updateCurrentBattery(State s,NatSocHold.Value current){
+  Integer percent=current==null?null:current.percent;
+  String status=NatVehicleData.currentSocLabel(current);
+  metricLabel(s.soc,"แบตปัจจุบัน · "+status);
+  ((NatBatteryCardView)s.soc.getParent()).reading(percent,current!=null&&!current.live?muted(s):batteryColor(s,percent));
+  s.soc.setContentDescription("แบตเตอรี่ปัจจุบัน "+NatSplitMath.percent(percent)+" "+status);
+ }
+ private static double freshSpeed(NatV33Telemetry.Fast fast,long now){
+  if(!BydBatteryPatch.isActive())return Double.NaN;
+  if(fast!=null&&Double.isFinite(fast.speed))return fast.speed;
+  Motion motion=sample;
+  return motion==null?Double.NaN:NatSplitMath.speed(motion.speed,now,motion.at,1800);
  }
  private static android.view.ViewParent metricCell(TextView value){
   return value.getParent() instanceof NatBatteryCardView ? value.getParent().getParent() : value.getParent();
@@ -1157,35 +1170,21 @@ final class NatSplitScreen {
   s.power.setTextColor(direct==null?muted(s):kw<0?green(s):fg(s));
  }
  private static void update(Activity a,State s,NatNavigationCard.RouteRead route,NatPrediction.Snapshot f){
-  long now=SystemClock.elapsedRealtime();Motion m=sample;
+  long now=SystemClock.elapsedRealtime();
   NatV33Telemetry.request();NatV33Telemetry.Fast fast=NatV33Telemetry.fast();
-  double speed=fast!=null&&Double.isFinite(fast.speed)?fast.speed:m==null||!BydBatteryPatch.isActive()?Double.NaN:NatSplitMath.speed(m.speed,now,m.at,15000);
+  double speed=freshSpeed(fast,now);
   double turn=NatSplitMath.fresh(now,s.bearingAt,3000)&&Double.isFinite(speed)&&speed>=5?s.turn:Double.NaN;
-  NatLiveEnergy.Reading live=NatPrediction.liveReading();
-  boolean finalKnown=route!=null&&f!=null&&NatStabilityMath.matches(route.soc,route.km,f.google,f.km);
-  boolean stopKnown=route!=null&&f!=null&&f.charges>0&&NatStabilityMath.matches(route.soc,route.km,f.next,f.nextKm);
-  Integer current=NatSplitMath.current(fast!=null&&Double.isFinite(fast.soc)?fast.soc:live.soc);
-  if(current==null)current=NatVehicleData.diagnosticSoc();
-  boolean resolvedFinal=route!=null&&f!=null&&route.session>=0&&route.session==f.session
-      &&(finalKnown||stopKnown)&&NatSplitMath.validSoc(f.google);
-  Integer arrival=NatSplitMath.arrival(resolvedFinal,resolvedFinal?f.google:null,route==null?null:route.soc);
-
-  String arrivalTitle=stopKnown&&!resolvedFinal?"แบตเมื่อถึงจุดชาร์จ":resolvedFinal?"แบตเมื่อถึงปลายทาง":"แบตเมื่อถึง (Maps)";
-  if(route!=null&&route.held)arrivalTitle+=" • ข้อมูลล่าสุด";
-  set(s.arrivalLabel,route!=null&&route.held?"EST. ARRIVAL SOC · ล่าสุด":stopKnown&&!resolvedFinal?"ถึงจุดชาร์จ":"ESTIMATED ARRIVAL SOC");
+  NatSocHold.Value current=NatVehicleData.currentSoc();
+  Integer arrival=finalArrival(s,route,f);
+  boolean recalc=recalculating(s,route);
+  set(s.arrivalLabel,recalc?"ปลายทาง · กำลังคำนวณ":"ESTIMATED ARRIVAL SOC");
   double reserve=reserve(a);
-
-  metricLabel(s.soc,current!=null&&current<reserve?"แบตปัจจุบัน • เหลือน้อย":"แบตเตอรี่ปัจจุบัน");
-  batteryStatus(s,s.soc,current,false);
-  batteryStatus(s,s.arrival,arrival,NatNativeGuidance.rerouting()||route!=null&&route.held);
-  Integer destinationSoc=stopKnown&&!resolvedFinal?null:arrival;
-  boolean fresh=route!=null&&!route.held&&!NatNativeGuidance.rerouting();
+  updateCurrentBattery(s,current);
+  batteryStatus(s,s.arrival,arrival,recalc);
   if(s.rescue!=null){
-   boolean recalc=NatNativeGuidance.rerouting()||(route!=null&&route.held);
    boolean recommend=a.getSharedPreferences("nat_v34_smart_ev",0).getBoolean("recommend_below_reserve",true);
-   s.rescue.update(fresh?destinationSoc:null,reserve,fast==null?null:NatSplitMath.current(fast.soc),
-       resolvedFinal?f:null,recalc,route==null?-1:route.session,recommend);
-
+   s.rescue.update(arrival,reserve,current!=null&&current.live?current.percent:null,
+       arrival==null?null:f,recalc,route==null?-1:route.session,recommend);
   }
   setPrimary(s.speed,fmt(speed,"km/h"));
   String motion=!Double.isFinite(speed)?"ข้อมูลความเร็ว —":speed<=1?"จอดนิ่ง  •  PARKED":!Double.isFinite(turn)?"เคลื่อนที่  •  ทิศทาง —":turn<-3?"แนวโน้มเลี้ยวซ้าย":turn>3?"แนวโน้มเลี้ยวขวา":"แนวโน้มขับตรง";
@@ -1228,20 +1227,20 @@ final class NatSplitScreen {
    }
   }catch(Exception ignored){}
   set(s.battTemp,temp);set(s.motorTemp,"N/A");set(s.thermalStatus,thermal.split(" • ",2)[0]);set(s.soh,health);updateDaily(a,s);
-  boolean finalMatch=route!=null&&!route.held&&f!=null&&route.session==f.session&&NatStabilityMath.matches(route.soc,route.km,f.google,f.km);
+  boolean finalMatch=arrival!=null&&NatStabilityMath.matches(route.soc,route.km,f.google,f.km);
   double energy=finalMatch&&Double.isFinite(f.remainingKwh)&&f.remainingKwh>=0?f.remainingKwh:Double.NaN;
   boolean estimated=false;
-  if(!Double.isFinite(energy)&&route!=null&&!route.held&&f!=null&&f.charges==0){
+  if(!Double.isFinite(energy)&&arrival!=null&&f.charges==0){
    // Same destination evidence, fresh no-charge snapshot and live SOC only; never estimate from a next charging stop.
-   double freshSoc=fast!=null&&Double.isFinite(fast.soc)?fast.soc:live.soc;
+   double freshSoc=current!=null&&current.live?current.percent:Double.NaN;
    energy=NatReadableRules.estimate(f.soc,f.google,f.km,f.capacity,route.soc,route.km,freshSoc);
    estimated=Double.isFinite(energy);
   }
   boolean held=false;
   double energyKm=route==null?Double.NaN:route.km;
   if(finalMatch&&Double.isFinite(energy)&&!estimated&&route.panel.get()!=null){
-   s.forecastAt=now;s.forecastSession=f.session;s.forecastPanel=new WeakReference<>(route.panel.get());s.forecastEnergy=energy;s.forecastKm=route.km;s.forecastSoc=route.soc;
-  }else if(!Double.isFinite(energy)&&route!=null&&f!=null&&route.session==f.session&&s.forecastPanel!=null&&s.forecastPanel.get()!=null&&s.forecastPanel.get()==route.panel.get()&&NatFieldRules.hold(now,s.forecastAt,f.session,s.forecastSession,route.soc,s.forecastSoc,route.km,s.forecastKm)){
+   s.forecastAt=now;s.forecastSession=f.session;s.forecastVersion=f.routeVersion;s.forecastPanel=new WeakReference<>(route.panel.get());s.forecastEnergy=energy;s.forecastKm=route.km;s.forecastSoc=route.soc;
+  }else if(!Double.isFinite(energy)&&route!=null&&f!=null&&route.session==f.session&&route.routeVersion==f.routeVersion&&f.routeVersion==NatNativeGuidance.routeVersion()&&s.forecastVersion==route.routeVersion&&s.forecastPanel!=null&&s.forecastPanel.get()!=null&&s.forecastPanel.get()==route.panel.get()&&NatFieldRules.hold(now,s.forecastAt,f.session,s.forecastSession,route.soc,s.forecastSoc,route.km,s.forecastKm)){
    energy=s.forecastEnergy;energyKm=s.forecastKm;held=true;
   }else if(route==null||f==null||f.session!=s.forecastSession||s.forecastPanel==null||s.forecastPanel.get()!=route.panel.get()){s.forecastAt=-1;s.forecastPanel=null;}
   set(s.remaining,fmt(energy,"kWh"));set(s.rate,fmt(NatDailyMath.forecastRate(energy,energyKm),"kWh/100km"));

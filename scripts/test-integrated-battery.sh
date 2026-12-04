@@ -347,5 +347,6 @@ JAVA
 javac --release 17 -encoding UTF-8 -d "$D" "$P/NatSplitMath.java" "$D/TestNatSplitMapOriginal.java"
 javac --release 17 -encoding UTF-8 -d "$D" "$P/NatDashboardModel.java" "$P/NatNoticeBoard.java" scripts/NatSignatureIntelligenceTest.java
 bash scripts/test-native-guidance-v52.sh
+bash scripts/test-signature-hotfix.sh
 java -cp "$D" app.morphe.extension.mapsautomotive.patches.NatSignatureIntelligenceTest
 java -cp "$D" app.morphe.extension.mapsautomotive.patches.TestNatSplitMapOriginal

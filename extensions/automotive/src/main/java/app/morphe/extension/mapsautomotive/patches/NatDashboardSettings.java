@@ -25,23 +25,47 @@ final class NatDashboardSettings {
         m.large=p.getBoolean("large",false);m.header=p.getBoolean("header",true);return m;
     }
     static boolean header(Context c){return prefs(c).getBoolean("header",true);}
-    private static void save(Context c,NatDashboardModel m){
-        SharedPreferences p=prefs(c);
-        SharedPreferences.Editor edit=p.edit().putString("order",m.packedOrder()).putString("enabled",m.packedEnabled())
-            .putInt("preset",m.preset).putBoolean("large",m.large).putBoolean("header",m.header);
-        if(m.preset<5)edit.putString("preset_order_"+m.preset,m.packedOrder()).putString("preset_items_"+m.preset,m.packedEnabled());
-        edit.apply();
+    private static SharedPreferences.Editor fields(SharedPreferences.Editor editor,String key,NatDashboardModel m){
+        return editor.putString(key+"order",m.packedOrder()).putString(key+"enabled",m.packedEnabled())
+            .putInt(key+"preset",m.preset).putBoolean(key+"large",m.large).putBoolean(key+"header",m.header);
     }
+    private static boolean save(Context c,NatDashboardModel m){
+        SharedPreferences p=prefs(c);
+        NatDashboardModel previous=load(c);
+        String oldOrder=p.getString("preset_order_"+m.preset,null),oldItems=p.getString("preset_items_"+m.preset,null);
+        SharedPreferences.Editor edit=fields(p.edit(),"",m);
+        if(m.preset<5)edit.putString("preset_order_"+m.preset,m.packedOrder()).putString("preset_items_"+m.preset,m.packedEnabled());
+        boolean written=edit.commit();
+        NatDashboardModel check=load(c);
+        boolean same=check.packedOrder().equals(m.packedOrder())&&check.packedEnabled().equals(m.packedEnabled())
+                &&check.preset==m.preset&&check.large==m.large&&check.header==m.header
+                &&(m.preset>=5||m.packedOrder().equals(p.getString("preset_order_"+m.preset,null))
+                           &&m.packedEnabled().equals(p.getString("preset_items_"+m.preset,null)));
+        if(written&&same){p.edit().remove("draft_enabled").apply();return true;}
+        SharedPreferences.Editor rollback=fields(p.edit(),"",previous);
+        if(m.preset<5)rollback.putString("preset_order_"+m.preset,oldOrder).putString("preset_items_"+m.preset,oldItems);
+        rollback.apply();return false;
+    }
+    private static void event(String name){ReportLog.i("NAT Dashboard",name);}
+    private static void draft(Context c,NatDashboardModel m){fields(prefs(c).edit(),"draft_",m).apply();}
     static void show(Activity a,Runnable applied){
         if(!NatUiInteraction.canEdit(a)){
-            Toast.makeText(a,"การแก้ไข Dashboard ใช้ได้เมื่อยืนยันว่ารถหยุด",Toast.LENGTH_SHORT).show();return;
+            Toast.makeText(a,NatUiInteraction.reason(),Toast.LENGTH_LONG).show();return;
         }
         NatDashboardModel m=load(a);
+        SharedPreferences preferences=prefs(a);
+        if(preferences.contains("draft_enabled")){
+            m.restore(preferences.getString("draft_order",""),preferences.getString("draft_enabled",""));
+            m.preset=preferences.getInt("draft_preset",5);m.large=preferences.getBoolean("draft_large",false);
+            m.header=preferences.getBoolean("draft_header",true);
+            event("SETTINGS_RESTORED");
+        }
         LinearLayout content=new LinearLayout(a);content.setOrientation(LinearLayout.VERTICAL);
         int pad=NatCockpitStyle.dp(a,12);content.setPadding(pad,0,pad,0);
         ScrollView scroll=new ScrollView(a);scroll.addView(content);
         AlertDialog dialog=NatCockpitStyle.dialog(a).setTitle("Customize Vehicle Dashboard").setView(scroll)
-            .setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();
+            .setNegativeButton("Cancel",(d,w)->preferences.edit().remove("draft_enabled").apply()).setPositiveButton("Save",null).create();
+        dialog.setOnCancelListener(d->preferences.edit().remove("draft_enabled").apply());
         Runnable[] redraw=new Runnable[1];
         redraw[0]=()->{
             int position=scroll.getScrollY();
@@ -57,23 +81,23 @@ final class NatDashboardSettings {
                     SharedPreferences p=prefs(a);m.apply(m.preset);
                     if(p.contains("preset_items_"+m.preset))m.restore(p.getString("preset_order_"+m.preset,""),p.getString("preset_items_"+m.preset,""));
                 }
-                redraw[0].run();
+                draft(a,m);redraw[0].run();
             });
             LinearLayout tools=new LinearLayout(a);content.addView(tools);
-            button(tools,"Show All",()->{m.apply(4);redraw[0].run();});
-            button(tools,"Hide All",()->{m.enabled.clear();m.preset=5;redraw[0].run();});
-            button(tools,"Reset",()->{m.apply(0);m.large=false;m.header=true;redraw[0].run();});
-            checkbox(content,"Large display",m.large,b->m.large=b);
-            checkbox(content,"Show Current Battery in top bar",m.header,b->m.header=b);
+            button(tools,"Show All",()->{m.apply(4);draft(a,m);redraw[0].run();});
+            button(tools,"Hide All",()->{m.enabled.clear();m.preset=5;draft(a,m);redraw[0].run();});
+            button(tools,"Reset",()->{m.apply(0);m.large=false;m.header=true;draft(a,m);redraw[0].run();});
+            checkbox(content,"Large display",m.large,b->{m.large=b;draft(a,m);});
+            checkbox(content,"Show Current Battery in top bar",m.header,b->{m.header=b;draft(a,m);});
             for(int i=0;i<NatDashboardModel.GROUPS.length;i++){
                 final int group=i;
                 boolean all=true;for(NatDashboardModel.Item item:NatDashboardModel.ITEMS)if(item.group==group&&!m.enabled.contains(item.id))all=false;
-                checkbox(content,"Group · "+NatDashboardModel.GROUPS[i],all,b->{m.group(group,b);redraw[0].run();});
+                checkbox(content,"Group · "+NatDashboardModel.GROUPS[i],all,b->{m.group(group,b);draft(a,m);redraw[0].run();});
             }
             for(String id:m.order){
                 NatDashboardModel.Item item=NatDashboardModel.item(id);
                 LinearLayout line=new LinearLayout(a);content.addView(line);
-                CheckBox box=checkbox(line,item.label,m.enabled.contains(id),b->m.visible(id,b));
+                CheckBox box=checkbox(line,item.label,m.enabled.contains(id),b->{m.visible(id,b);draft(a,m);});
                 box.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
                 Button handle=button(line,"↕",()->{});
                 handle.setEnabled(!"arrival".equals(id));handle.setContentDescription("Drag "+item.label);
@@ -81,7 +105,7 @@ final class NatDashboardSettings {
                 line.setOnDragListener((v,event)->{
                     if(!(event.getLocalState() instanceof String))return false;
                     if(event.getAction()==DragEvent.ACTION_DROP){
-                        m.move((String)event.getLocalState(),id);redraw[0].run();
+                        m.move((String)event.getLocalState(),id);draft(a,m);redraw[0].run();
                     }
                     return true;
                 });
@@ -92,15 +116,24 @@ final class NatDashboardSettings {
         Runnable guard=new Runnable(){
             @Override public void run(){
                 if(!dialog.isShowing())return;
-                if(!NatUiInteraction.canEdit(a)){dialog.dismiss();return;}
+                if(!NatUiInteraction.canEdit(a)){
+                    draft(a,m);event("SETTINGS_DRAFT_RETAINED");
+                    Toast.makeText(a,NatUiInteraction.reason()+" · เก็บค่าร่างไว้แล้ว",Toast.LENGTH_LONG).show();
+                    dialog.dismiss();return;
+                }
                 scroll.postDelayed(this,1000);
             }
         };
         scroll.postDelayed(guard,1000);
         dialog.setOnDismissListener(d->scroll.removeCallbacks(guard));
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!NatUiInteraction.canEdit(a)){dialog.dismiss();return;}
-            save(a,m);dialog.dismiss();applied.run();
+            event("SETTINGS_SAVE_REQUEST");
+            if(!NatUiInteraction.canEdit(a)||!save(a,m)){
+                draft(a,m);event("SETTINGS_SAVE_FAILED");event("SETTINGS_DRAFT_RETAINED");
+                Toast.makeText(a,(NatUiInteraction.canEdit(a)?"ตรวจสอบการเขียน Settings ไม่สำเร็จ":NatUiInteraction.reason())
+                    +" · เก็บค่าร่างไว้แล้ว",Toast.LENGTH_LONG).show();return;
+            }
+            event("SETTINGS_SAVE_SUCCESS");dialog.dismiss();applied.run();event("SETTINGS_APPLIED");
         });
     }
     private static Button button(LinearLayout box,String label,Runnable action){
