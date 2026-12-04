@@ -84,7 +84,9 @@ final class NatV33Telemetry {
   NatCloudSync.offerLive(c,s);
   NatCloudSync.schedule(c);
   try {
-   NatHistoryStore.get(c).observe(s,tariff(c));
+   NatHistoryStore history=NatHistoryStore.get(c);
+   history.observe(s,tariff(c));
+   history.sampleDashboard(android.os.SystemClock.elapsedRealtime());
   } catch (RuntimeException failure) {
    ReportLog.i("NatHistory","History checkpoint unavailable: "+failure.getClass().getSimpleName());
   }

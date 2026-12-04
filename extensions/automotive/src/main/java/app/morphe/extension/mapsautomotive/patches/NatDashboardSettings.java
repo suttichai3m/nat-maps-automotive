@@ -89,6 +89,15 @@ final class NatDashboardSettings {
             scroll.post(()->scroll.scrollTo(0,position));
         };
         redraw[0].run();dialog.show();
+        Runnable guard=new Runnable(){
+            @Override public void run(){
+                if(!dialog.isShowing())return;
+                if(!NatUiInteraction.canEdit(a)){dialog.dismiss();return;}
+                scroll.postDelayed(this,1000);
+            }
+        };
+        scroll.postDelayed(guard,1000);
+        dialog.setOnDismissListener(d->scroll.removeCallbacks(guard));
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(!NatUiInteraction.canEdit(a)){dialog.dismiss();return;}
             save(a,m);dialog.dismiss();applied.run();

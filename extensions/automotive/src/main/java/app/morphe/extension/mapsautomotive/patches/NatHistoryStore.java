@@ -16,6 +16,25 @@ final class NatHistoryStore extends SQLiteOpenHelper {
     private BydEnergyReader.Sample previous;
     private long lastMovement = -1;
     private String session;
+    private volatile double dashboardTrip=Double.NaN,dashboardMonth=Double.NaN;
+    private long dashboardReadAt=-1;
+
+    double tripDistance(){return dashboardTrip;}
+    double monthlyDrivingCost(){return dashboardMonth;}
+    synchronized void sampleDashboard(long elapsed){
+        if(dashboardReadAt>=0&&elapsed-dashboardReadAt<15000)return;
+        dashboardReadAt=elapsed;
+        String start=java.time.LocalDate.now(BANGKOK).withDayOfMonth(1).toString();
+        String end=java.time.LocalDate.parse(start).plusMonths(1).toString();
+        SQLiteDatabase db=getReadableDatabase();
+        dashboardTrip=number(db,"SELECT km FROM trips WHERE id=?",new String[]{session==null?"":session});
+        dashboardMonth=number(db,"SELECT SUM(cost) FROM days WHERE day>=? AND day<? AND energy_pairs>0",new String[]{start,end});
+    }
+    private static double number(SQLiteDatabase db,String query,String[] args){
+        try(Cursor values=db.rawQuery(query,args)){
+            return values.moveToFirst()&&!values.isNull(0)?values.getDouble(0):Double.NaN;
+        }
+    }
 
     static synchronized NatHistoryStore get(Context context) {
         if (instance == null) instance = new NatHistoryStore(context.getApplicationContext());

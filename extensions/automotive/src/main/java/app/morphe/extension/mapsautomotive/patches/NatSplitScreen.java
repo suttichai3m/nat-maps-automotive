@@ -498,8 +498,8 @@ final class NatSplitScreen {
    add(s.modules,line,height);
    ((View)metricCell(value)).setVisibility(View.VISIBLE);
    promoteMetric(line,value);
-   if("sdkRange".equals(id)&&i+1<order.size()&&"speed".equals(order.get(i+1))){
-    TextView speed=s.largeDisplayMetrics.get(order.get(++i));promoteMetric(line,speed);
+   if(!"arrival".equals(id)&&!"power".equals(id)&&i+1<order.size()&&!"power".equals(order.get(i+1))){
+    TextView next=s.largeDisplayMetrics.get(order.get(++i));promoteMetric(line,next);
    }
   }
   if(s.rescue!=null&&s.rescue.view.getParent()==null)s.modules.addView(s.rescue.view,new LinearLayout.LayoutParams(-1,-2));
@@ -1248,7 +1248,10 @@ final class NatSplitScreen {
   module(s,"hvCurrent",NatVehicleData.displayWithAge("HV Battery Current"));
   module(s,"accuracy",s.location.accuracy(now));
   module(s,"vehicleUpdated",fast==null?"N/A":age(now,fast.at));
-  module(s,"tripDistance","N/A");
+  NatHistoryStore history=NatHistoryStore.get(a);
+  module(s,"tripDistance",tele==null?"N/A":fmt(history.tripDistance(),"km"));
+  double month=history.monthlyDrivingCost();
+  module(s,"monthlyCost",Double.isFinite(month)?String.format(Locale.US,"฿%.2f",month):"N/A");
   module(s,"tripCost",finalMatch&&!held&&Double.isFinite(energy)
        ?String.format(Locale.US,"฿%.2f",NatDailyMath.cost(energy,NatV33Telemetry.tariff(a))):"N/A");
   if(extra!=null){
