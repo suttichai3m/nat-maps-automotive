@@ -139,7 +139,9 @@ final class NatCockpitUi {
                 .setPositiveButton("บันทึก",(d,w)->{if(allowed(a)&&prefs(a).edit().putInt("transparency",bar.getProgress()).commit())refresh.run();}).show();
     }
     static void energy(Activity a,Runnable applied){
-        if(!allowed(a))return;
+        NatUiInteraction.whenEditable(a,()->openEnergy(a,applied));
+    }
+    private static void openEnergy(Activity a,Runnable applied){
         LinearLayout box=column(a);
         EditText[] fields=new EditText[3];String[] labels={"Home","Public AC","Public DC"};
         for(int i=0;i<fields.length;i++){
@@ -160,6 +162,7 @@ final class NatCockpitUi {
             }
             if(edit.commit()){dialog.dismiss();applied.run();}
         });
+        NatUiInteraction.protectEditor(a,dialog,box);
     }
     static boolean allowed(Activity a){
         if(NatUiInteraction.canEdit(a))return true;
