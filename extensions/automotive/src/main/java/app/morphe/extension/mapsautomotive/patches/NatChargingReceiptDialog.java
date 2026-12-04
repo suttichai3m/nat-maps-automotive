@@ -29,7 +29,7 @@ final class NatChargingReceiptDialog {
     }
 
     void show() {
-        if (!canEdit()) return;
+        if(activity.isFinishing()||activity.isDestroyed())return;
         try {
             JSONArray sessions = store.charging(false);
             String[] labels = new String[sessions.length()];
@@ -47,9 +47,22 @@ final class NatChargingReceiptDialog {
             NatCockpitStyle.dialog(activity).setTitle("เลือกช่วงชาร์จ")
                     .setItems(labels, (dialog, index) -> {
                         JSONObject session = sessions.optJSONObject(index);
-                        if (session != null && canEdit()) edit(session);
+                        if(session!=null)NatUiInteraction.whenEditable(activity,()->edit(session));
                     }).setNegativeButton("ยกเลิก", null).show();
         } catch (Exception error) { toast("อ่านประวัติการชาร์จไม่ได้"); }
+    }
+
+    static void showHistory(Activity a){
+        if(a.isFinishing()||a.isDestroyed())return;
+        TextView text=new TextView(a);
+        int inset=NatCockpitStyle.dp(a,16);
+        text.setPadding(inset,0,inset,inset);
+        text.setText(NatV36Daily.receiptSummary(a)+"\n\n"+NatV36Daily.history(a));
+        ScrollView scroll=new ScrollView(a);scroll.addView(text);
+        NatCockpitStyle.dialog(a).setTitle("Charging History").setView(scroll)
+                .setNeutralButton("แก้ไขค่าใช้จ่าย",(d,w)->a.getWindow().getDecorView().post(
+                    ()->new NatChargingReceiptDialog(a,()->showHistory(a)).show()))
+                .setPositiveButton("ปิด",null).show();
     }
 
     private void edit(JSONObject session) {
@@ -165,15 +178,7 @@ final class NatChargingReceiptDialog {
                     | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         }
         dialog.show();
-        fields.post(new Runnable() {
-            @Override public void run() {
-                if (!dialog.isShowing() || activity.isDestroyed()) return;
-                if(!NatUiInteraction.canEdit(activity)){
-                    toast(NatUiInteraction.reason());dialog.dismiss();return;
-                }
-                fields.postDelayed(this,750);
-            }
-        });
+        NatUiInteraction.protectEditor(activity,dialog,fields);
     }
 
     private Spinner spinner(LinearLayout parent,String[] values) {

@@ -48,10 +48,6 @@ final class NatSmartEvMenu {
  static void showBattery12v(Activity a){
   if(a==null||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus()
       ||!NatSplitScreen.active(a)||!SafeMode.on(a,SafeMode.BYD_BATTERY))return;
-  if(NatHistoryScreen.moving()){
-   Toast.makeText(a,"หยุดรถก่อนเปิดประวัติแบตเตอรี่ 12V",Toast.LENGTH_SHORT).show();
-   return;
-  }
   View root=a.getWindow().peekDecorView();
   if(root!=null)new NatSmartEvMenu(a,root).open(menu->menu.battery12v(0));
  }

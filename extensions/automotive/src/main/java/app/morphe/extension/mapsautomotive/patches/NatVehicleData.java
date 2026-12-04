@@ -78,19 +78,6 @@ final class NatVehicleData {
         return previous.value+(previous.unit.isEmpty()?"":" "+previous.unit)+" · STALE "+shortTime(previous.wall);
     }
 
-    static Boolean distractionRestricted(){
-        Object connection=car;
-        if(connection==null)return null;
-        try{
-            Class<?> type=Class.forName("android.car.Car");
-            Object manager=type.getMethod("getCarManager",String.class)
-                .invoke(connection,type.getField("CAR_UX_RESTRICTION_SERVICE").get(null));
-            if(manager==null)return null;
-            Object restrictions=manager.getClass().getMethod("getCurrentCarUxRestrictions").invoke(manager);
-            return restrictions==null?null:(Boolean)restrictions.getClass().getMethod("isRequiresDistractionOptimization").invoke(restrictions);
-        }catch(ReflectiveOperationException|RuntimeException|LinkageError unavailable){return null;}
-    }
-
     static String voltageCaption() {
         Reading voltage=get("12V Battery Voltage");
         return voltage==null?"DiLink · ยังไม่มีตัวอ่านแรงดันเป็นโวลต์ที่ยืนยันได้":voltage.fresh()?voltage.source+" · "+shortTime(voltage.wall):voltage.status();

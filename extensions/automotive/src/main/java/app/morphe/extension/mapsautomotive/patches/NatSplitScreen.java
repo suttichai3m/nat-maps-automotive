@@ -62,9 +62,17 @@ final class NatSplitScreen {
   return old.contains("layout_v50")?NatCockpitLayout.legacy(old.getInt("layout_v50",2)):NatCockpitLayout.parse("MD");
  }
  static void layoutMenu(Activity a){
-  if(a==null||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus()||!NatCockpitUi.allowed(a))return;
+  if(a==null||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus())return;
   State s=state(a);
-  NatCockpitUi.layoutEditor(a,s.resumeChecked?s.cockpit:savedLayout(a),layout->chooseCockpit(a,layout));
+  NatCockpitLayout current=s.resumeChecked?s.cockpit:savedLayout(a);
+  String[] choices={"Full Map · 100%","Map | BYD · 75:25","BYD | Map · 25:75",
+      "Map | Nav | BYD · 50:25:25","Nav | Map | BYD · 25:50:25","Nav | BYD | Map · 25:25:50","จัดแผงเพิ่มเติม"};
+  String[] orders={"M","MD","DM","MND","NMD","NDM"};
+  NatCockpitStyle.dialog(a).setTitle("Screen Layout").setItems(choices,(dialog,index)->{
+   if(index<orders.length)chooseCockpit(a,NatCockpitLayout.parse(orders[index]));
+   else a.getWindow().getDecorView().post(()->NatUiInteraction.whenEditable(a,
+       ()->NatCockpitUi.layoutEditor(a,current,layout->chooseCockpit(a,layout))));
+  }).setNegativeButton("ปิด",null).show();
  }
  private static void choose(Activity a,int layout){chooseCockpit(a,NatCockpitLayout.legacy(layout));}
  private static void chooseCockpit(Activity a,NatCockpitLayout layout){
@@ -447,26 +455,7 @@ final class NatSplitScreen {
   LinearLayout daily=row(a);daily.setTag("nat_custom_daily");add(body,daily,metricsH);s.todayKm=metric(a,s,daily,"todayKm","ระยะจาก ODO ที่บันทึก",fg(s),false,false);s.todayEnergy=metric(a,s,daily,"todayEnergy","พลังงานสุทธิช่วงที่วัด",fg(s),false,false);
   LinearLayout costs=row(a);costs.setTag("nat_custom_cost");add(body,costs,metricsH);s.tariff=metric(a,s,costs,"tariff","ค่าไฟ / kWh",blue(s),false,false);s.todayCost=metric(a,s,costs,"todayCost","ค่าไฟช่วงที่วัด (ประมาณ)",green(s),false,false);
   View tariffCell=(View)s.tariff.getParent();
-  tariffCell.setTooltipText("แตะเพื่อเลือกแก้ไขหรือขยายราคา");
-  tariffCell.setOnClickListener(v->{
-   if(!NatUiInteraction.canEdit(a)){
-    Toast.makeText(a,"จอดรถเพื่อแก้ราคาค่าไฟ",Toast.LENGTH_SHORT).show();
-    zoom(a,s,(TextView)((LinearLayout)tariffCell).getChildAt(0),s.tariff);
-    return;
-   }
-   NatCockpitStyle.dialog(a).setTitle("ค่าไฟ / kWh")
-       .setItems(new String[]{"แก้ไขราคาค่าไฟ","แสดงตัวเลขใหญ่"},(dialog,choice)->{
-        dialog.dismiss();
-        if(choice==0)editTariff(a,s);
-        else tariffCell.post(()->{
-         if(s.tariff!=null&&tariffCell.isAttachedToWindow()){
-          TextView label=(TextView)((LinearLayout)tariffCell).getChildAt(0);
-          customPrefs(a).edit().putString("large_display_id","tariff").remove("large_display_metric").apply();
-          showLargeDisplay(s,label,s.tariff);
-         }
-        });
-       }).setNegativeButton("ยกเลิก",null).show();
-  });
+  tariffCell.setTooltipText("แตะเพื่อขยาย · กดค้างเพื่อแก้ไขอัตรา");
   tariffCell.setOnLongClickListener(v->{editTariff(a,s);return true;});
   LinearLayout todayMore=row(a);todayMore.setTag("nat_custom_daily");add(body,todayMore,metricsH);s.todayDuration=metric(a,s,todayMore,"todayDuration","เวลาขับที่บันทึก",fg(s),false,false);s.todayRate=metric(a,s,todayMore,"todayRate","สิ้นเปลืองช่วงที่วัด",fg(s),false,false);
   LinearLayout perKm=row(a);perKm.setTag("nat_custom_cost");add(body,perKm,metricsH);s.todayPerKm=metric(a,s,perKm,"todayPerKm","ค่าไฟช่วงที่วัด / km",green(s),false,false);
@@ -497,8 +486,7 @@ final class NatSplitScreen {
   for(NatDashboardModel.Item item:NatDashboardModel.ITEMS){
    if(!s.largeDisplayMetrics.containsKey(item.id))metric(a,s,detached,item.id,item.label,fg(s),false,false);
   }
-  tariffCell.setOnClickListener(v->editTariff(a,s));
-  ((View)metricCell(s.todayCost)).setOnClickListener(v->editTariff(a,s));
+  ((View)metricCell(s.todayCost)).setOnLongClickListener(v->{editTariff(a,s);return true;});
   rebuildModules(a,s);
   Button customize=new Button(a);
   customize.setText("Customize Vehicle Dashboard");customize.setAllCaps(false);
@@ -627,7 +615,7 @@ final class NatSplitScreen {
   cell.setOnClickListener(v->NatSmartEvMenu.showHealth(a));
  }
  private static void showBydDetails(Activity a,State s){
-  if(s.bydDetails==null||s.detailsDialog!=null||NatHistoryScreen.moving())return;
+  if(s.bydDetails==null||s.detailsDialog!=null)return;
   ScrollView content=s.bydDetails;
   s.detailsDialog=NatCockpitStyle.dialog(a).setTitle("Custom Dashboard").setView(content)
       .setPositiveButton("ปิด",null).setNeutralButton("เลือกข้อมูล",(dialog,which)->
@@ -653,7 +641,7 @@ final class NatSplitScreen {
   dimensions.setMargins(dp(a,8),dp(a,3),dp(a,8),dp(a,3));
   row.addView(battery,dimensions);battery.setContentDescription(description);
   battery.setOnClickListener(v->{
-   if(NatHistoryScreen.moving()||s.detailsDialog!=null)return;
+   if(s.detailsDialog!=null)return;
    NatBatteryCardView large=new NatBatteryCardView(a,72);large.mirror(battery);
    s.navZoomGauge=large;s.navZoomSource=battery;
    LinearLayout frame=vertical(a);frame.setPadding(dp(a,16),dp(a,8),dp(a,16),dp(a,8));
@@ -775,9 +763,6 @@ final class NatSplitScreen {
   add(panel,s.navDiagnostic,dp(a,20));
   s.navDiagnostic.setOnClickListener(v->showNavigationInspector(a,s));
   s.navPlan.setOnClickListener(v->{
-   if(NatHistoryScreen.moving()){
-    Toast.makeText(a,"หยุดรถก่อนเปิดรายละเอียดแผนชาร์จ",Toast.LENGTH_SHORT).show();return;
-   }
    NatPrediction.Snapshot forecast=NatPrediction.freshSnapshot();
    NatNavigationCard.RouteRead route=NatNavigationCard.splitRead(a.getWindow().peekDecorView(),forecast);
    if(s.gpsWasLost||!currentPlan(route,forecast))return;
@@ -956,12 +941,13 @@ final class NatSplitScreen {
    s.fullArrival=text(a,"—",23,green(s),true);
    s.fullArrival.setAutoSizeTextTypeUniformWithConfiguration(11,23,1,android.util.TypedValue.COMPLEX_UNIT_SP);
    header.addView(s.fullArrival,new LinearLayout.LayoutParams(dp(a,94),-1));
+   s.fullArrival.setOnClickListener(v->showHeaderBattery(a,"แบตเตอรี่เมื่อถึง",s.fullArrival));
   }
   signatureButton(a,s,header,"⚙",false,()->settings(a,s)).setContentDescription("Settings");
   s.host.addView(header,new FrameLayout.LayoutParams(-1,height,Gravity.TOP));
  }
  private static void showHeaderBattery(Activity a,String label,TextView value){
-  if(NatHistoryScreen.moving()||value==null)return;
+  if(value==null)return;
   TextView reading=text(a,value.getText().toString(),56,value.getCurrentTextColor(),true);
   reading.setPadding(dp(a,16),dp(a,10),dp(a,16),dp(a,10));
   bottomDialog(NatCockpitStyle.dialog(a).setTitle(label).setView(reading).setPositiveButton("ปิด",null).create(),a);
@@ -1003,7 +989,7 @@ final class NatSplitScreen {
  private static void settings(Activity a,State s){
   String[] labels={"Screen Layout","Appearance","Transparency","Customize Dashboard","Customize Bottom Dock",
       "Navigation Settings","Navigation Data Inspector","EV Charging Settings","Energy Cost Settings",
-      "BYD SDK Status","System Diagnostics","Cloud & History","Daily History","Backup and Restore","About Application",
+      "BYD SDK Status","System Diagnostics","Cloud & History","Daily History","Backup and Restore","About Application","Charging History",
       "Software Update","Favorites","Snow AI","Overdrive","Driver Intelligence","Clean","Smart EV","Stations"};
   Runnable[] actions={()->layoutMenu(a),()->ColorScheme.cockpitAppearance(a),()->NatCockpitUi.transparencyEditor(a,()->refreshChrome(a,s)),
       ()->dashboardSettings(a,s),()->NatCockpitUi.dockEditor(a,()->refreshChrome(a,s)),
@@ -1015,6 +1001,7 @@ final class NatSplitScreen {
       ()->NatCloudCenter.show(a),()->NatHistoryScreen.show(a),()->NatCloudCenter.show(a),
       ()->NatCockpitStyle.dialog(a).setTitle("NAT Maps "+NatBuildInfo.release())
          .setMessage("Unified Smart Cockpit • BYD Seal").setPositiveButton("ปิด",null).show(),
+      ()->NatChargingReceiptDialog.showHistory(a),
       ()->UpdateCheck.show(a,a.getWindow().peekDecorView()),()->NatFavorites.show(a),()->NatV36Shortcuts.snow(a),
       ()->NatV36Shortcuts.control(a),()->NatDriverWork.show(a),()->NatMinimalEv.splitAction(a,3),
       ()->NatSmartEvMenu.show(a),()->NatMinimalEv.cockpitStations(a,true)};

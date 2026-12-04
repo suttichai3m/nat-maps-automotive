@@ -104,10 +104,7 @@ final class NatChargingRescue {
     }
 
     private void showDetails() {
-        if (!unsafe() || view.getVisibility()!=View.VISIBLE || sheet != null || !activity.hasWindowFocus() || NatHistoryScreen.moving()) {
-            android.widget.Toast.makeText(activity, "หยุดรถเพื่อเปิดรายละเอียดสถานี", android.widget.Toast.LENGTH_SHORT).show();
-            return;
-        }
+        if (!unsafe() || view.getVisibility()!=View.VISIBLE || sheet != null || !activity.hasWindowFocus()) return;
         sheet = NatCockpitStyle.dialog(activity).setTitle("สถานีชาร์จใกล้เส้นทาง")
                 .setView(details).setPositiveButton("กลับไปยังแผนที่", null).create();
         sheet.setOnDismissListener(dialog -> {
@@ -119,9 +116,7 @@ final class NatChargingRescue {
         details.postDelayed(new Runnable() {
             @Override public void run() {
                 if (sheet == null || !sheet.isShowing()) return;
-                NatV33Telemetry.request();
-                if (NatHistoryScreen.moving()
-                        || !view.isAttachedToWindow() || NatNativeGuidance.rerouting()) closeDetails();
+                if (!view.isAttachedToWindow() || NatNativeGuidance.rerouting()) closeDetails();
                 else details.postDelayed(this, 500);
             }
         },500);

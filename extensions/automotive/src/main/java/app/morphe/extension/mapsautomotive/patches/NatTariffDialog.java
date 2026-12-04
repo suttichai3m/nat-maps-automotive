@@ -15,12 +15,12 @@ final class NatTariffDialog {
 
     private static void awaitFocus(Activity activity,Runnable saved,int tries) {
         if(activity.isDestroyed()||activity.isFinishing())return;
-        if(activity.hasWindowFocus()&&parked(activity)){open(activity,saved);return;}
+        if(activity.hasWindowFocus()){NatUiInteraction.whenEditable(activity,()->open(activity,saved));return;}
         if(tries>0&&!activity.hasWindowFocus()){
             activity.getWindow().getDecorView().postDelayed(()->awaitFocus(activity,saved,tries-1),250);
             return;
         }
-        Toast.makeText(activity,blockedReason(),Toast.LENGTH_LONG).show();
+        Toast.makeText(activity,"หน้าต่างยังไม่พร้อมเปิดตัวแก้ไขค่าไฟ",Toast.LENGTH_LONG).show();
     }
 
     private static void open(Activity activity,Runnable saved) {
@@ -77,7 +77,7 @@ final class NatTariffDialog {
             presetRow.addView(preset,bounds);
             preset.setOnClickListener(v->{entry.setText(preset.getText());entry.setError(null);replace[0]=true;});
             preset.setOnLongClickListener(v->{
-                if(!parked(activity)){Toast.makeText(activity,blockedReason(),Toast.LENGTH_SHORT).show();return true;}
+                if(!NatUiInteraction.canEdit(activity)){Toast.makeText(activity,blockedReason(),Toast.LENGTH_SHORT).show();return true;}
                 double value=NatDailyMath.tariffInput(entry.getText().toString());
                 if(!Double.isFinite(value)){entry.setError("กรอกราคาที่ต้องการบันทึกเป็นราคาโปรด");return true;}
                 String label=String.format(Locale.US,"%.2f",value);
@@ -126,7 +126,7 @@ final class NatTariffDialog {
         AlertDialog dialog = NatCockpitStyle.dialog(activity).setTitle("Electricity Rate Settings")
                 .setView(scroll).setNegativeButton("ยกเลิก", null).setPositiveButton("บันทึก", null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            if (!parked(activity)) {
+            if (!NatUiInteraction.canEdit(activity)) {
                 Toast.makeText(activity, blockedReason(), Toast.LENGTH_LONG).show();
                 return;
             }
@@ -144,21 +144,8 @@ final class NatTariffDialog {
             dialog.dismiss();
         }));
         dialog.show();
-        entry.post(new Runnable() {
-            @Override public void run() {
-                if (!dialog.isShowing() || activity.isDestroyed()) return;
-                if(!parked(activity)){
-                    Toast.makeText(activity,blockedReason(),Toast.LENGTH_LONG).show();
-                    dialog.dismiss();return;
-                }
-                entry.postDelayed(this, 500);
-            }
-        });
+        NatUiInteraction.protectEditor(activity,dialog,body);
     }
-    static boolean parked(Activity activity) {
-        return NatUiInteraction.canEdit(activity);
-    }
-
     static String sourceLabel(Activity activity,boolean selected) {
         if(!selected)return "แหล่งราคา: กำหนดเอง";
         double average=NatHistoryStore.get(activity).receiptRate();

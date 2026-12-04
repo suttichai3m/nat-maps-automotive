@@ -349,5 +349,6 @@ javac --release 17 -encoding UTF-8 -d "$D" "$P/NatDashboardModel.java" "$P/NatNo
 bash scripts/test-native-guidance-v52.sh
 bash scripts/test-signature-hotfix.sh
 bash scripts/test-unified-cockpit.sh
+bash scripts/test-parking-policy.sh
 java -cp "$D" app.morphe.extension.mapsautomotive.patches.NatSignatureIntelligenceTest
 java -cp "$D" app.morphe.extension.mapsautomotive.patches.TestNatSplitMapOriginal

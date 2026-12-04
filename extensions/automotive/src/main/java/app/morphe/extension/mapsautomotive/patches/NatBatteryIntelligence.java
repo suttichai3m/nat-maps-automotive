@@ -102,7 +102,7 @@ final class NatBatteryIntelligence {
     }
 
     static void showVoltage(Activity host) {
-        if(NatHistoryScreen.moving())return;
+        if(host.isFinishing()||host.isDestroyed())return;
         NatCockpitStyle.dialog(host).setTitle("12V Battery Voltage")
                 .setMessage(NatVehicleData.voltage()+"\n"+NatVehicleData.voltageCaption()
                         +"\nOEM warning: "+NatReadOnlyVehicle.voltageLevel())

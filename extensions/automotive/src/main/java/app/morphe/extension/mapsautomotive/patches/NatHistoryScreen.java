@@ -15,7 +15,7 @@ final class NatHistoryScreen {
         return (fast!=null&&NatDailyMath.moving(fast.speed)) || (sample!=null&&NatDailyMath.moving(sample.speed));
     }
     static void show(Activity a){
-        if(moving()){Toast.makeText(a,"เปิดประวัติเมื่อรถหยุด",Toast.LENGTH_SHORT).show();return;}
+        if(a.isFinishing()||a.isDestroyed())return;
         LocalDate now=LocalDate.now(NatHistoryStore.BANGKOK);
         LinearLayout layout=new LinearLayout(a);layout.setOrientation(LinearLayout.VERTICAL);
         int pad=Math.round(14*a.getResources().getDisplayMetrics().density);layout.setPadding(pad,pad,pad,pad);
@@ -23,12 +23,12 @@ final class NatHistoryScreen {
         Button calendar=new Button(a);calendar.setText("เลือกวันที่");layout.addView(calendar);
         render(a,text,now);
         Button range=new Button(a);range.setText("ระยะทางจากพลังงานที่วัดได้");layout.addView(range);
-        range.setOnClickListener(v->{if(!moving())new Thread(()->{
+        range.setOnClickListener(v->new Thread(()->{
             String result=NatHistoryStore.get(a).measuredRange();
-            a.runOnUiThread(()->{if(!a.isDestroyed()&&!a.isFinishing()&&!moving())NatCockpitStyle.dialog(a).setTitle("NAT Real Range").setMessage(result).setPositiveButton("ปิด",null).show();});
-        }).start();});
-        calendar.setOnClickListener(v->{if(!moving())new DatePickerDialog(a,(d,y,m,day)->render(a,text,LocalDate.of(y,m+1,day)),
-                now.getYear(),now.getMonthValue()-1,now.getDayOfMonth()).show();});
+            a.runOnUiThread(()->{if(!a.isDestroyed()&&!a.isFinishing())NatCockpitStyle.dialog(a).setTitle("NAT Real Range").setMessage(result).setPositiveButton("ปิด",null).show();});
+        }).start());
+        calendar.setOnClickListener(v->NatUiInteraction.whenEditable(a,()->new DatePickerDialog(a,(d,y,m,day)->render(a,text,LocalDate.of(y,m+1,day)),
+                now.getYear(),now.getMonthValue()-1,now.getDayOfMonth()).show()));
         if (!(a instanceof ReportActivity)) {
         Button sync=new Button(a);sync.setText("ตั้งค่าการซิงก์");layout.addView(sync);
         sync.setOnClickListener(v->NatCloudCenter.show(a));
