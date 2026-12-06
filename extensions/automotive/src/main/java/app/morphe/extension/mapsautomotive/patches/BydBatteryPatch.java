@@ -237,6 +237,7 @@ public final class BydBatteryPatch {
     // Worker thread only, restored before the worker starts.
     private static final BydSocFraction socFraction = new BydSocFraction();
     private static String lastLoggedSelection;
+    static long arrivalForecastSession(){return guided.activeSession();}
     // Maps' energy forecasts during guidance (BydForecast) and the guided drives they make; the drive records (BydDriveLog);
     // the optional signals (BydSignalProbe, DiLink 3 only). None of these changes what Maps receives.
     private static final String KEY_GUIDED = "guided_drives";

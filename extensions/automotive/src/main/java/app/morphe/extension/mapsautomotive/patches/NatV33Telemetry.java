@@ -54,9 +54,22 @@ final class NatV33Telemetry {
  static synchronized boolean saveTariff(Context c,double value,boolean receipt) {
   if(!NatDailyMath.validRate(value))return false;
   SharedPreferences p=prefs(c);
-  long revision=Math.max(System.currentTimeMillis(),p.getLong("tariff_revision",0)+1);
-  return p.edit().putFloat("tariff",(float)value).putBoolean("receipt_tariff",receipt)
+  float rate=(float)value;
+  float oldRate=p.getFloat("tariff",7f);
+  boolean hadRate=p.contains("tariff"),hadReceipt=p.contains("receipt_tariff"),hadRevision=p.contains("tariff_revision");
+  boolean oldReceipt=p.getBoolean("receipt_tariff",false);
+  long oldRevision=p.getLong("tariff_revision",0);
+  long revision=Math.max(System.currentTimeMillis(),oldRevision+1);
+  boolean saved=p.edit().putFloat("tariff",rate).putBoolean("receipt_tariff",receipt)
       .putLong("tariff_revision",revision).commit();
+  if(saved&&p.getFloat("tariff",Float.NaN)==rate&&p.getBoolean("receipt_tariff",!receipt)==receipt
+      &&p.getLong("tariff_revision",-1)==revision)return true;
+  SharedPreferences.Editor rollback=p.edit();
+  if(hadRate)rollback.putFloat("tariff",oldRate);else rollback.remove("tariff");
+  if(hadReceipt)rollback.putBoolean("receipt_tariff",oldReceipt);else rollback.remove("receipt_tariff");
+  if(hadRevision)rollback.putLong("tariff_revision",oldRevision);else rollback.remove("tariff_revision");
+  rollback.commit();
+  return false;
  }
  static synchronized org.json.JSONObject pendingTariff(Context c) throws org.json.JSONException {
   SharedPreferences p=prefs(c);

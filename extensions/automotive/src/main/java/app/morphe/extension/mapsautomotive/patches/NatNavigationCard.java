@@ -201,6 +201,37 @@ final class NatNavigationCard {
         if(contradictory||count!=1||!forecastAgrees||!NatSplitMath.holdArrival(now,last.at,last.session,f.session,last.km,km,last.eta,eta)){SPLIT_READS.remove(root);return null;}
         return new RouteRead(last.soc,km,eta,panelDuration(panel),last.at,last.session,last.routeVersion,panel,true);
     }
+    private static final WeakHashMap<View,NatRouteBattery.Hold> FINAL_ARRIVAL=new WeakHashMap<>();
+
+    // UI thread. ALI and the cockpit both resolve and age one root-scoped reading here.
+    static NatRouteBattery.Reading sharedArrival(View root,RouteRead route,NatPrediction.Snapshot forecast,boolean gpsLost) {
+        long version=NatNativeGuidance.routeVersion();
+        long now=android.os.SystemClock.elapsedRealtime();
+        boolean rerouting=NatNativeGuidance.rerouting();
+        boolean identity=NatNativeGuidance.hasRouteIdentity();
+        boolean idle=NatNativeGuidance.verifiedIdle();
+        if(root==null)return new NatRouteBattery.Reading(null,NatRouteBattery.Source.UNAVAILABLE,version,now,false);
+        NatRouteBattery.Hold hold=FINAL_ARRIVAL.computeIfAbsent(root,key->new NatRouteBattery.Hold());
+        boolean enabled=SafeMode.on(root.getContext(),SafeMode.BYD_BATTERY);
+        NatRouteBattery.Reading candidate=finalArrival(route,forecast,
+                gpsLost||identity&&!NatNativeGuidance.freshRouteProgress(now));
+        boolean preview=idle&&!candidate.stale&&candidate.percent!=null;
+        if(idle)FINAL_ARRIVAL.remove(root);
+        if(enabled&&preview&&!rerouting)return candidate;
+        return hold.update(candidate,version,BydBatteryPatch.arrivalForecastSession(),now,
+                identity,rerouting||idle||!enabled);
+    }
+
+    static String arrivalStatus(NatRouteBattery.Reading reading) {
+        if(reading.percent==null)return "UNAVAILABLE";
+        String source=reading.source.name().replace('_',' ');
+        if(!reading.stale)return source;
+        long sampleWall=System.currentTimeMillis()-Math.max(0,SystemClock.elapsedRealtime()-reading.at);
+        java.text.SimpleDateFormat time=new java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.ROOT);
+        time.setTimeZone(java.util.TimeZone.getTimeZone("Asia/Bangkok"));
+        return "STALE "+time.format(new java.util.Date(sampleWall))+" · "+source;
+    }
+
     /** A displayed charging stop may match the next leg, so only promote verified final values. */
     static NatRouteBattery.Reading finalArrival(RouteRead route,NatPrediction.Snapshot forecast,boolean gpsLost) {
         long version=NatNativeGuidance.routeVersion();
@@ -208,12 +239,14 @@ final class NatNavigationCard {
         boolean blocked=gpsLost||NatNativeGuidance.rerouting()||route!=null&&route.held&&NatNativeGuidance.verifiedIdle();
         if(route==null)return NatRouteBattery.resolve(version,true,false,-1,now,null,false,false,false,null);
         boolean linked=forecast!=null&&route.session>=0&&route.session==forecast.session
+                &&route.session==BydBatteryPatch.arrivalForecastSession()
                 &&route.routeVersion==forecast.routeVersion&&version==forecast.routeVersion;
         boolean finalMatch=linked&&NatStabilityMath.matches(route.soc,route.km,forecast.google,forecast.km);
         boolean stopMatch=linked&&forecast.charges>0&&NatStabilityMath.matches(route.soc,route.km,forecast.next,forecast.nextKm);
         Integer estimate=linked?NatRouteBattery.finalSoc(route.session,forecast.session,route.routeVersion,
                 forecast.routeVersion,version,blocked,forecast.google):null;
-        return NatRouteBattery.resolve(version,blocked,route.held,route.routeVersion,route.at,route.soc,
+        long observedAt=estimate!=null&&!finalMatch&&!route.explicitlyFinal?Math.min(route.at,forecast.at):route.at;
+        return NatRouteBattery.resolve(version,blocked,route.held,route.routeVersion,observedAt,route.soc,
                 route.explicitlyFinal,finalMatch,stopMatch,estimate);
     }
     static boolean hasVisibleCard(View root){Card c=CARDS.get(root);return c!=null&&!c.getBounds().isEmpty()&&c.hidden!=null;}

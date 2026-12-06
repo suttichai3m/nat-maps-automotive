@@ -12,7 +12,7 @@ import java.util.Locale;
 public final class NatNativeGuidance {
     private static volatile Snapshot latest;
     private static volatile long reroutingAt = -1;
-    private static volatile long idleAt = -1;
+    private static volatile long idleAt = -1, progressAt = -1;
 
     static boolean verifiedIdle() {
         long age = SystemClock.elapsedRealtime() - idleAt;
@@ -24,9 +24,11 @@ public final class NatNativeGuidance {
         return reroutingAt >= 0 && age >= 0 && age <= 4000;
     }
     private static volatile Bindings bindings;
-    private static WeakReference<Object> routeIdentity = new WeakReference<>(null);
+    private static volatile WeakReference<Object> routeIdentity = new WeakReference<>(null);
     private static volatile long routeVersion;
     static long routeVersion(){return routeVersion;}
+    static boolean hasRouteIdentity(){return routeIdentity.get()!=null;}
+    static boolean freshRouteProgress(long now){long at=progressAt;return at>=0&&now>=at&&now-at<=8_000;}
     private static long hookCalls;
     private static int routeEntries,chainCount,rejected,duplicates;
     private static String bindingStatus="WAITING",reason="No native update";
@@ -112,18 +114,23 @@ public final class NatNativeGuidance {
             long now = SystemClock.elapsedRealtime();
             reroutingAt = rerouting ? now : -1;
             idleAt = progress == null && !rerouting ? now : -1;
-            if(progress==null||rerouting||!b.onRoute.getBoolean(progress)||b.arrived.getBoolean(progress)){
+            if(progress==null||rerouting||b.arrived.getBoolean(progress)){
                 invalidateManeuvers();reason=rerouting?"REROUTING":"No on-route native progress";return;
             }
-            Object step=b.current.get(progress);
             Object route=b.route.get(progress);
-            if(step==null||route==null){invalidateManeuvers();reason="Route or current maneuver absent";return;}
+            if(route==null){invalidateManeuvers();reason="Route identity absent";return;}
             if(routeIdentity.get()!=route) {
                 routeIdentity=new WeakReference<>(route);
                 routeVersion++;
             }
+            boolean onRoute=b.onRoute.getBoolean(progress);
+            progressAt=onRoute?now:-1;
+            Object step=b.current.get(progress);
+            if(step==null||!onRoute){
+                latest=null;reason="Current maneuver temporarily unavailable";return;
+            }
             Maneuver current=b.read(step,b.meters.getInt(progress),routeVersion,DistanceReference.FROM_CURRENT_LOCATION,now,"CarNavUiState progress");
-            if(current==null){invalidateManeuvers();rejected++;reason="Invalid primary distance or type";return;}
+            if(current==null){latest=null;rejected++;reason="Invalid primary distance or type";return;}
             reason="";
             Object[] steps=b.routeSteps==null?null:(Object[])b.routeSteps.get(route);
             routeEntries=steps==null?0:steps.length;
@@ -199,9 +206,9 @@ public final class NatNativeGuidance {
 
     static synchronized void invalidateManeuvers() {
         if(latest!=null||routeIdentity.get()!=null)routeVersion++;
-        latest=null;routeIdentity.clear();reason="Waiting for a fresh Native Maps route";
+        latest=null;routeIdentity.clear();progressAt=-1;reason="Waiting for a fresh Native Maps route";
     }
-    static synchronized void invalidateForGps(){routeVersion++;invalidateManeuvers();}
+    static synchronized void invalidateForGps(){latest=null;progressAt=-1;reason="Waiting for native guidance after GPS change";}
     static synchronized void invalidate() { routeVersion++;invalidateManeuvers();idleAt=-1;reroutingAt=-1; }
 
     private static final class Bindings {

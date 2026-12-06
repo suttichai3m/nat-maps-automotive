@@ -114,12 +114,23 @@ final class NatHistoryStore extends SQLiteOpenHelper {
     }
 
     synchronized boolean saveReceipt(String id,JSONObject receipt) throws org.json.JSONException {
-        JSONObject session=chargingById(id);
-        if(session==null)return false;
-        JSONObject previous=session.optJSONObject("receipt");
-        long revision=previous==null?0:previous.optLong("revision");
-        receipt.put("revision",Math.max(System.currentTimeMillis(),revision+1));
-        return updateReceipt(session.put("receipt",receipt),false);
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try {
+            JSONObject session=chargingById(id);
+            if(session==null)return false;
+            JSONObject previous=session.optJSONObject("receipt");
+            long revision=previous==null?0:previous.optLong("revision");
+            receipt.put("revision",Math.max(System.currentTimeMillis(),revision+1));
+            if(!updateReceipt(session.put("receipt",receipt),false))return false;
+            JSONObject stored=chargingById(id);
+            if(stored==null||!receipt.toString().equals(stored.optString("receipt")))return false;
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        receiptRateAt=0;
+        return true;
     }
 
     private JSONObject chargingById(String id) throws org.json.JSONException {

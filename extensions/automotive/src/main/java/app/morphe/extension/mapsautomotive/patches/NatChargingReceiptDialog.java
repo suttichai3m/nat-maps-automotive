@@ -160,14 +160,16 @@ final class NatChargingReceiptDialog {
                     row.put("price",input(rate,3)).put("fees",input(fees,2)).put("discount",input(discount,2));
                 }
                 if (!store.saveReceipt(session.getString("id"),row)) throw new IllegalStateException();
-                NatCloudSync.schedule(activity);
-                dialog.dismiss();
-                saved.run();
             } catch (IllegalArgumentException invalid) {
                 toast("ตรวจตัวเลขตามใบเสร็จและโหมดที่เลือก");
+                return;
             } catch (Exception error) {
                 toast("บันทึกค่าใช้จ่ายไม่ได้");
+                return;
             }
+            dialog.dismiss();
+            saved.run();
+            NatCloudSync.schedule(activity);
         }));
         fields.setFocusableInTouchMode(true);
         fields.requestFocus();

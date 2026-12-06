@@ -35,23 +35,23 @@ final class NatDashboardSettings {
         String oldOrder=p.getString("preset_order_"+m.preset,null),oldItems=p.getString("preset_items_"+m.preset,null);
         SharedPreferences.Editor edit=fields(p.edit(),"",m);
         if(m.preset<5)edit.putString("preset_order_"+m.preset,m.packedOrder()).putString("preset_items_"+m.preset,m.packedEnabled());
-        boolean written=edit.commit();
+        boolean written=edit.remove("draft_enabled").commit();
         NatDashboardModel check=load(c);
         boolean same=check.packedOrder().equals(m.packedOrder())&&check.packedEnabled().equals(m.packedEnabled())
                 &&check.preset==m.preset&&check.large==m.large&&check.header==m.header
                 &&(m.preset>=5||m.packedOrder().equals(p.getString("preset_order_"+m.preset,null))
                            &&m.packedEnabled().equals(p.getString("preset_items_"+m.preset,null)));
-        if(written&&same){p.edit().remove("draft_enabled").apply();return true;}
+        if(written&&same)return true;
         SharedPreferences.Editor rollback=fields(p.edit(),"",previous);
         if(m.preset<5)rollback.putString("preset_order_"+m.preset,oldOrder).putString("preset_items_"+m.preset,oldItems);
-        rollback.apply();return false;
+        fields(rollback,"draft_",m).commit();return false;
     }
     private static void event(String name){ReportLog.i("NAT Dashboard",name);}
     private static void draft(Context c,NatDashboardModel m){fields(prefs(c).edit(),"draft_",m).apply();}
     static void show(Activity a,Runnable applied){
-        if(!NatUiInteraction.canEdit(a)){
-            Toast.makeText(a,NatUiInteraction.reason(),Toast.LENGTH_LONG).show();return;
-        }
+        NatUiInteraction.whenEditable(a,()->open(a,applied));
+    }
+    private static void open(Activity a,Runnable applied){
         NatDashboardModel m=load(a);
         SharedPreferences preferences=prefs(a);
         if(preferences.contains("draft_enabled")){

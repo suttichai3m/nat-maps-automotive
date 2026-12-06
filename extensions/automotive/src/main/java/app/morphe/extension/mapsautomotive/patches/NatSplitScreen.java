@@ -109,7 +109,8 @@ final class NatSplitScreen {
   int mapHeight;
   TextView notice,thenTitle,footerNotice,navDiagnostic;
   int maneuverInput,maneuverRendered,viewCandidates,notificationCandidates;
-  NatRouteBattery.Reading lastFinal;
+  NatRouteBattery.Reading arrivalReading;
+  TextView navArrivalLabel;
   long checkedCandidatesAt=-1;
   ScrollView navTimeline;
   NatNavigationDisplay navDisplay;
@@ -161,7 +162,7 @@ final class NatSplitScreen {
  private static void removeUi(State s){
   if(s.detailsDialog!=null)s.detailsDialog.dismiss();
   remove(s.control);s.control=null;s.headerGear=s.headerSpeed=null;s.dockStations=null;s.dashboard=null;s.dashboardShown=null;
-  remove(s.header);s.header=null;s.headerStatus=s.headerSoc=s.fullArrival=s.footerVoltage=null;s.bydDetails=null;s.wheelValues=null;s.navCurrent=s.navDestination=s.navZoomGauge=s.navZoomSource=null;
+  remove(s.header);s.header=null;s.headerStatus=s.headerSoc=s.fullArrival=s.footerVoltage=s.navArrivalLabel=null;s.bydDetails=null;s.wheelValues=null;s.navCurrent=s.navDestination=s.navZoomGauge=s.navZoomSource=null;
   if(s.rescue!=null){s.rescue.closeDetails();remove(s.rescue.view);}s.rescue=null;s.normalMetrics=s.modules=null;s.notice=s.thenTitle=s.footerNotice=null;s.largeDisplayMetrics.clear();
   s.navTimeline=null;s.navDiagnostic=null;s.maneuverInput=s.maneuverRendered=s.viewCandidates=s.notificationCandidates=0;
   s.checkedCandidatesAt=-1;
@@ -750,7 +751,8 @@ final class NatSplitScreen {
   s.notice.setMaxLines(2);s.notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
   add(panel,s.notice,-2);s.notice.setVisibility(View.GONE);
   if(!NatSplitMath.has(s.layout,NatSplitMath.BYD)){
-   add(panel,text(a,"แบตเตอรี่เมื่อถึง",12,muted(s),false),dp(a,20));
+   s.navArrivalLabel=text(a,"แบตเตอรี่เมื่อถึง",12,muted(s),false);
+   add(panel,s.navArrivalLabel,dp(a,20));
    LinearLayout batteries=row(a);
    s.navDestination=navBattery(a,s,batteries,"แบตเตอรี่เมื่อถึง");
    add(panel,batteries,dp(a,66));
@@ -845,10 +847,10 @@ final class NatSplitScreen {
   else if(!route.held&&!summary.equals(s.lastRoute)){s.lastRoute=summary;s.routeChangedAt=now;}
   set(s.navRoute,eta);
   if(s.navDestination!=null){
-   Integer arrival=finalArrival(s,route,NatPrediction.freshSnapshot());
-   Integer shown=arrival!=null?arrival:previousArrival(s,route);
+   Integer arrival=finalArrival(s),shown=s.arrivalReading.percent;
    s.navDestination.reading(shown,arrival==null?muted(s):batteryColor(s,arrival));
-   s.navDestination.value.setContentDescription(arrivalLabel(arrivalReading(s,route,NatPrediction.freshSnapshot()),arrival==null&&shown!=null)+" "+NatBatteryFormat.text(shown));
+   set(s.navArrivalLabel,arrivalLabel(s));
+   s.navDestination.value.setContentDescription(arrivalLabel(s)+" "+NatBatteryFormat.text(shown));
    if(s.navZoomGauge!=null)s.navZoomGauge.mirror(s.navZoomSource);
   }
   set(s.navDuration,distance+" · "+duration+(route!=null&&route.held?" · ข้อมูลล่าสุด":""));
@@ -895,22 +897,11 @@ final class NatSplitScreen {
  private static boolean recalculating(State s,NatNavigationCard.RouteRead route){
   return NatNativeGuidance.rerouting();
  }
- private static NatRouteBattery.Reading arrivalReading(State s,NatNavigationCard.RouteRead route,NatPrediction.Snapshot forecast){
-  return NatNavigationCard.finalArrival(route,forecast,s.gpsWasLost);
+ private static Integer finalArrival(State s){
+  return s.arrivalReading==null?null:s.arrivalReading.freshPercent();
  }
- private static Integer finalArrival(State s,NatNavigationCard.RouteRead route,NatPrediction.Snapshot forecast){
-  NatRouteBattery.Reading reading=arrivalReading(s,route,forecast);
-  return reading.source==NatRouteBattery.Source.STALE?null:reading.percent;
- }
- private static Integer previousArrival(State s,NatNavigationCard.RouteRead route){
-  return NatRouteBattery.canHold(s.lastFinal,NatNativeGuidance.routeVersion(),SystemClock.elapsedRealtime(),
-      s.gpsWasLost||NatNativeGuidance.rerouting()||NatNativeGuidance.verifiedIdle())?s.lastFinal.percent:null;
- }
- private static String arrivalLabel(NatRouteBattery.Reading reading,boolean held){
-  if(held||reading.source==NatRouteBattery.Source.STALE)return "ปลายทาง · STALE";
-  if(reading.source==NatRouteBattery.Source.NATIVE_MAPS)return "ปลายทาง · NATIVE MAPS";
-  if(reading.source==NatRouteBattery.Source.NAT_ESTIMATED)return "ปลายทาง · NAT ESTIMATED";
-  return "ปลายทาง · UNAVAILABLE";
+ private static String arrivalLabel(State s){
+  return "ปลายทาง · "+NatNavigationCard.arrivalStatus(s.arrivalReading);
  }
  private static String mergeCue(NatNativeGuidance.Maneuver turn,NatNavigationDisplay style){
   String label=turn.label();
@@ -1087,9 +1078,7 @@ final class NatSplitScreen {
     set(s.headerStatus,clock);
    }
    if(s.footerVoltage!=null)set(s.footerVoltage,"12V "+("N/A".equals(NatVehicleData.voltage())?"— V":NatVehicleData.voltage()));
-   updateNotices(a,s,route,forecast);
-   NatRouteBattery.Reading reading=arrivalReading(s,route,forecast);
-   if(reading.percent!=null&&reading.source!=NatRouteBattery.Source.STALE)s.lastFinal=reading;
+   updateNotices(a,s,root,route,forecast);
    NatSocHold.Value current=NatVehicleData.currentSoc();
    if(s.headerSoc!=null){
     Integer soc=current==null?null:current.percent;
@@ -1098,17 +1087,17 @@ final class NatSplitScreen {
     s.headerSoc.setContentDescription("แบตเตอรี่ปัจจุบัน "+NatSplitMath.percent(soc)+" "+NatVehicleData.currentSocLabel(current));
    }
    if(s.fullArrival!=null){
-    Integer arrival=finalArrival(s,route,forecast);
-    Integer previous=previousArrival(s,route);
-    set(s.fullArrival,"ถึง "+NatBatteryFormat.text(arrival==null?previous:arrival)+(arrival==null&&previous!=null?" · STALE":""));
-    s.fullArrival.setTextColor(batteryColor(s,arrival));
+    String status=NatNavigationCard.arrivalStatus(s.arrivalReading);
+    set(s.fullArrival,"ถึง "+NatBatteryFormat.text(s.arrivalReading.percent)+(s.arrivalReading.stale?" · "+status:""));
+    s.fullArrival.setContentDescription(status+" "+NatBatteryFormat.text(s.arrivalReading.percent));
+    s.fullArrival.setTextColor(s.arrivalReading.stale?muted(s):batteryColor(s,finalArrival(s)));
    }
    if(s.navigation!=null)refreshNavigation(a,s,route);
    if(s.control!=null)s.control.refresh();
    if(s.panel!=null){update(a,s,route,forecast);reflowModules(a,s);}
    else if(s.rescue!=null){
     double reserve=reserve(a);
-    Integer arrival=finalArrival(s,route,forecast);
+    Integer arrival=finalArrival(s);
     boolean recalc=recalculating(s,route);
     boolean recommend=a.getSharedPreferences("nat_v34_smart_ev",0).getBoolean("recommend_below_reserve",true);
     s.rescue.update(arrival,reserve,current!=null&&current.live?current.percent:null,
@@ -1117,7 +1106,7 @@ final class NatSplitScreen {
    s.uiAt=SystemClock.elapsedRealtime();
   }
  }
- private static void updateNotices(Activity a,State s,NatNavigationCard.RouteRead route,NatPrediction.Snapshot forecast){
+ private static void updateNotices(Activity a,State s,View root,NatNavigationCard.RouteRead route,NatPrediction.Snapshot forecast){
   long now=SystemClock.elapsedRealtime();
   String gps=s.location.status(now);
   boolean fix="GNSS_FIX".equals(gps)||"FUSED_FIX".equals(gps);
@@ -1141,8 +1130,9 @@ final class NatSplitScreen {
   s.notices.observe("charger",s.rescue!=null&&s.rescue.hasNearbyCandidate(now),"EV charging option nearby",1,now,9000);
   boolean live=route!=null&&!route.held&&!reroute;
   s.notices.observe("approach",live&&Double.isFinite(route.km)&&route.km>0&&route.km<=.3,"Destination approaching",1,now,9000);
-  Integer finalSoc=finalArrival(s,route,forecast);
-  s.notices.observe("arrival",finalSoc!=null&&finalSoc<reserve(a),"Low estimated arrival battery",3,now,18000);
+  s.arrivalReading=NatNavigationCard.sharedArrival(root,route,forecast,s.gpsWasLost);
+  Integer arrival=finalArrival(s);
+  s.notices.observe("arrival",arrival!=null&&arrival<reserve(a),"Low estimated arrival battery",3,now,18000);
   NatNoticeBoard.Notice top=s.notices.top(now);
   TextView target=s.notice!=null?s.notice:s.footerNotice;
   if(target!=null){
@@ -1229,10 +1219,11 @@ final class NatSplitScreen {
   double speed=freshSpeed(fast,now);
   double turn=NatSplitMath.fresh(now,s.bearingAt,3000)&&Double.isFinite(speed)&&speed>=5?s.turn:Double.NaN;
   NatSocHold.Value current=NatVehicleData.currentSoc();
-  Integer arrival=finalArrival(s,route,f);
+  Integer arrival=finalArrival(s);
   boolean recalc=recalculating(s,route);
-  Integer shown=arrival!=null?arrival:previousArrival(s,route);
-  set(s.arrivalLabel,arrivalLabel(arrivalReading(s,route,f),arrival==null&&shown!=null));
+  Integer shown=s.arrivalReading.percent;
+  set(s.arrivalLabel,arrivalLabel(s));
+  s.arrival.setContentDescription(arrivalLabel(s)+" "+NatBatteryFormat.text(shown));
   double reserve=reserve(a);
   updateCurrentBattery(s,current);
   ((NatBatteryCardView)s.arrival.getParent()).reading(shown,arrival==null?muted(s):batteryColor(s,arrival));

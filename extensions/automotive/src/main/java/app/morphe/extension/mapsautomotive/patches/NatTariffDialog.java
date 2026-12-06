@@ -81,7 +81,12 @@ final class NatTariffDialog {
                 double value=NatDailyMath.tariffInput(entry.getText().toString());
                 if(!Double.isFinite(value)){entry.setError("กรอกราคาที่ต้องการบันทึกเป็นราคาโปรด");return true;}
                 String label=String.format(Locale.US,"%.2f",value);
-                presets.edit().putString(slot,label).apply();
+                String old=presets.getString(slot,null);
+                if(!presets.edit().putString(slot,label).commit()||!label.equals(presets.getString(slot,null))){
+                    presets.edit().putString(slot,old).commit();
+                    entry.setError("บันทึกราคาโปรดไม่ได้");
+                    return true;
+                }
                 preset.setText(label);
                 Toast.makeText(activity,"บันทึกราคาโปรด "+label,Toast.LENGTH_SHORT).show();
                 return true;
@@ -139,9 +144,9 @@ final class NatTariffDialog {
                 entry.setError("บันทึกราคาค่าไฟไม่ได้");
                 return;
             }
-            NatCloudSync.schedule(activity);
-            saved.run();
             dialog.dismiss();
+            saved.run();
+            NatCloudSync.schedule(activity);
         }));
         dialog.show();
         NatUiInteraction.protectEditor(activity,dialog,body);

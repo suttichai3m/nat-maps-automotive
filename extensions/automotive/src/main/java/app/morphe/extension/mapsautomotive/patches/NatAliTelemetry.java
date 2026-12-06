@@ -49,15 +49,16 @@ final class NatAliTelemetry {
             NatPrediction.Snapshot forecast=NatPrediction.freshSnapshot();
             NatNavigationCard.RouteRead route=NatNativeGuidance.rerouting()||NatSplitScreen.gpsSignalLost(activity)
                     ?null:NatNavigationCard.splitRead(root,forecast);
+            if(arrival||charge){
+                NatRouteBattery.Reading reading=NatNavigationCard.sharedArrival(root,route,forecast,NatSplitScreen.gpsSignalLost(activity));
+                if(reading.percent==null)return "";
+                String heading=charge&&!reading.stale&&reading.percent<0?"แบตเตอรี่ไม่พอถึงปลายทาง":"Arrival SOC";
+                return heading+" • "+NatBatteryFormat.text(reading.percent)+" • "+NatNavigationCard.arrivalStatus(reading);
+            }
             if(route==null)return "";
             if(eta)return route.eta==null?"":route.eta;
             if(distance)return measure(route.km,"km");
-            if(required)return measure(forecast!=null&&route.session==forecast.session?forecast.remainingKwh:Double.NaN,"kWh");
-            String age=route.held?age(route.at):"";
-            NatRouteBattery.Reading finalSoc=NatNavigationCard.finalArrival(route,forecast,NatSplitScreen.gpsSignalLost(activity));
-            if(finalSoc.percent==null)return "";
-            if(charge&&finalSoc.percent<0)return "แบตเตอรี่ไม่พอถึงปลายทาง • "+NatBatteryFormat.text(finalSoc.percent)+age;
-            return "Arrival SOC • "+NatBatteryFormat.text(finalSoc.percent)+" • "+finalSoc.source.name().replace('_',' ')+age;
+            return measure(forecast!=null&&route.session==forecast.session?forecast.remainingKwh:Double.NaN,"kWh");
         }
         if(has(q,"แบตเหลือ","แบตเตอรี่ปัจจุบัน","current battery","battery percentage","battery level","soc")){
             NatSocHold.Value v=NatVehicleData.currentSoc();

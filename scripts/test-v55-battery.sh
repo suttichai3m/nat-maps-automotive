@@ -31,12 +31,27 @@ final class TestBattery55 {
         assert NatRouteBattery.resolve(8,false,false,8,1000,85,true,true,true,-12).percent==-12;
         assert NatRouteBattery.resolve(8,false,false,7,1000,85,true,false,false,null).percent==null;
         assert NatRouteBattery.resolve(8,true,false,8,1000,85,true,false,false,null).percent==null;
-        assert NatRouteBattery.resolve(8,false,true,8,1000,85,false,false,true,95).source==NatRouteBattery.Source.STALE;
+        assert NatRouteBattery.resolve(8,false,true,8,1000,85,false,false,true,95).stale;
         assert NatRouteBattery.canHold(nativeRead,8,12999,false);
-        assert !NatRouteBattery.canHold(nativeRead,8,13001,false);
+        assert NatRouteBattery.canHold(nativeRead,8,13001,false);
+        assert !NatRouteBattery.canHold(nativeRead,8,46001,false);
+        NatRouteBattery.Reading missing=NatRouteBattery.resolve(8,false,false,8,1500,null,false,false,false,null);
+        NatRouteBattery.Hold memory=new NatRouteBattery.Hold();
+        assert memory.update(nativeRead,8,21,1000,true,false)==nativeRead;
+        NatRouteBattery.Reading held=memory.update(missing,8,21,23000,true,false);
+        assert held.stale&&held.percent==85&&held.freshPercent()==null;
+        assert held.at==nativeRead.at&&held.source==nativeRead.source&&held.routeVersion==8;
+        assert memory.update(missing,8,21,45999,true,false).at==1000;
+        assert memory.update(missing,8,21,46001,true,false).percent==null;
+        for(int invalidation=0;invalidation<4;invalidation++){
+            assert memory.update(nativeRead,8,21,1000,true,false)==nativeRead;
+            long version=invalidation==0?9:8, session=invalidation==1?-1:21;
+            assert memory.update(missing,version,session,2000,invalidation!=2,invalidation==3).percent==null;
+            assert memory.update(missing,8,21,2001,true,false).percent==null;
+        }
         assert !NatRouteBattery.canHold(nativeRead,9,1001,false);
         assert !NatRouteBattery.canHold(nativeRead,8,1001,true);
-        System.out.println("PASS V5.5 battery formatting, explicit units, native/final/stop distinction, stale expiry and route rollover");
+        System.out.println("PASS V5.5 battery formatting, explicit units, native/final/stop distinction, shared hold, bounded stale expiry and immediate invalidation");
     }
 }
 JAVA
