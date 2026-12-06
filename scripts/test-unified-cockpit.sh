@@ -29,9 +29,18 @@ final class TestUnified {
   for(String absent:new String[]{"N/A","—","DISCONNECTED","STALE","Unsupported","NaN"})assert !NatCockpitVisibility.visible("power",absent);
   assert NatCockpitVisibility.visible("byd","DISCONNECTED");
   assert NatCockpitVisibility.visible("soc","STALE");
+  NatDashboardModel model=new NatDashboardModel();
+  model.restore("tariff,speed,arrival,soc,power","speed,power,chargingPaid");
+  assert model.visible().get(0).equals("arrival")&&model.visible().get(1).equals("soc");
+  assert model.visible().contains("chargingPaid");
+  model.visible("soc",false);assert model.visible().contains("soc");
+  model.moveBy("power",-1);assert model.order.indexOf("power")<model.order.indexOf("speed");
+  model.visible("power",false);assert !model.visible().contains("power");
+  NatDashboardModel copy=new NatDashboardModel();copy.restore(model.packedOrder(),model.packedEnabled());
+  assert copy.visible().equals(model.visible());
   System.out.println("PASS cockpit layout geometry, reorder, replacement, legacy migration, zero visibility and critical status");
  }
 }
 JAVA
-javac --release 17 -encoding UTF-8 -d "$tmp" "$src/NatCockpitLayout.java" "$src/NatCockpitVisibility.java" "$tmp/TestUnified.java"
+javac --release 17 -encoding UTF-8 -d "$tmp" "$src/NatDashboardModel.java" "$src/NatCockpitLayout.java" "$src/NatCockpitVisibility.java" "$tmp/TestUnified.java"
 java -ea -cp "$tmp" app.morphe.extension.mapsautomotive.patches.TestUnified

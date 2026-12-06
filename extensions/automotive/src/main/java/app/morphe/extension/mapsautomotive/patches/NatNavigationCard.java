@@ -178,16 +178,20 @@ final class NatNavigationCard {
         if(list.size()==1&&list.get(0).panel!=null){
             Match m=list.get(0);double km=matchKm(m);String eta=panelEta(m.panel);
             boolean linked=f!=null&&f.routeVersion==version
-                    &&(NatStabilityMath.matches(m.soc,km,f.google,f.km)||(f.charges>0&&NatStabilityMath.matches(m.soc,km,f.next,f.nextKm)));
+                    &&(matchesFinal(m.soc,km,f)||(f.charges>0&&NatStabilityMath.matches(m.soc,km,f.next,f.nextKm)));
             RouteRead read=new RouteRead(m.soc,km,eta,panelDuration(m.panel),now,linked?f.session:-1,version,m.panel,false);
             read.explicitlyFinal=NatNavigationSummary.explicitFinal(m.anchor.getText())
                     ||NatNavigationSummary.explicitFinal(m.anchor.getContentDescription());
+            lastNativeArrivalAt=now;
             SPLIT_READS.put(root,read);return read;
         }
         // Never hold across ambiguous summaries, focus loss, missing panel, or a changed forecast session.
         RouteRead last=SPLIT_READS.get(root);View panel=last==null?null:last.panel.get();
         if(list.size()!=0||last==null||panel==null||panel.getRootView()!=root||!panel.isShown()||!panel.getGlobalVisibleRect(new Rect())||f==null
-                ||last.routeVersion!=f.routeVersion||last.routeVersion!=NatNativeGuidance.routeVersion()){SPLIT_READS.remove(root);return null;}
+                ||last.routeVersion!=f.routeVersion||last.routeVersion!=NatNativeGuidance.routeVersion()){
+            SPLIT_READS.remove(root);
+            return list.isEmpty()&&NatNativeGuidance.hasRouteIdentity()?summaryWithoutSoc(root,now,version):null;
+        }
         ArrayList<TextView> parts=new ArrayList<>();collect(panel,parts,0);
         double km=Double.NaN;int count=0;boolean contradictory=false;
         for(TextView v:parts){
@@ -198,38 +202,99 @@ final class NatNavigationCard {
         }
         String eta=panelEta(panel);
         boolean forecastAgrees=NatStabilityMath.matches(last.soc,last.km,f.google,f.km)||(f.charges>0&&NatStabilityMath.matches(last.soc,last.km,f.next,f.nextKm));
-        if(contradictory||count!=1||!forecastAgrees||!NatSplitMath.holdArrival(now,last.at,last.session,f.session,last.km,km,last.eta,eta)){SPLIT_READS.remove(root);return null;}
+        if(contradictory||count!=1||!forecastAgrees||!NatSplitMath.holdArrival(now,last.at,last.session,f.session,last.km,km,last.eta,eta)){
+            SPLIT_READS.remove(root);return !contradictory?summaryWithoutSoc(root,now,version):null;
+        }
         return new RouteRead(last.soc,km,eta,panelDuration(panel),last.at,last.session,last.routeVersion,panel,true);
     }
-    private static final WeakHashMap<View,NatRouteBattery.Hold> FINAL_ARRIVAL=new WeakHashMap<>();
+    private static RouteRead summaryWithoutSoc(View root,long now,long version){
+        List<View> panels=new ArrayList<>();
+        collectPanels(root,panels,0);
+        RouteRead found=null;
+        for(View panel:panels){
+            List<TextView> fields=new ArrayList<>();
+            collect(panel,fields,0);
+            List<String> parts=new ArrayList<>();
+            double distance=Double.NaN;
+            for(TextView field:fields){
+                parts.add(field.getText().toString());
+                double km=NatNavigationSummary.routeKm(field.getText());
+                if(Double.isFinite(km))distance=km;
+            }
+            if(!NatNavigationSummary.routeFieldsWithoutSoc(parts)||!Double.isFinite(distance))continue;
+            if(found!=null)return null;
+            found=new RouteRead(Integer.MIN_VALUE,distance,panelEta(panel),panelDuration(panel),now,-1,version,panel,false);
+        }
+        return found;
+    }
 
-    // UI thread. ALI and the cockpit both resolve and age one root-scoped reading here.
-    static NatRouteBattery.Reading sharedArrival(View root,RouteRead route,NatPrediction.Snapshot forecast,boolean gpsLost) {
+    private static void collectPanels(View view,List<View> result,int depth){
+        if(depth>38||!view.isShown()||NatMinimalEv.owned(view))return;
+        if(panel(view)){result.add(view);return;}
+        if(view instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++)collectPanels(group.getChildAt(i),result,depth+1);
+        }
+    }
+    private static final NatRouteBattery.Hold FINAL_ARRIVAL=new NatRouteBattery.Hold();
+    private static long lastNativeArrivalAt=-1;
+    private static String arrivalReason="Waiting for native arrival";
+    static final class CockpitReading {
+        final NatSocHold.Value current;
+        final NatRouteBattery.Reading arrival;
+        CockpitReading(NatSocHold.Value current,NatRouteBattery.Reading arrival){
+            this.current=current;this.arrival=arrival;
+        }
+    }
+
+    // All consumers use one route-scoped hold on the Maps UI thread.
+    static CockpitReading cockpitReading(View root,RouteRead route,NatPrediction.Snapshot forecast,boolean gpsLost){
+        return new CockpitReading(NatVehicleData.currentSoc(),sharedArrival(root,route,forecast,gpsLost));
+    }
+
+    private static NatRouteBattery.Reading sharedArrival(View root,RouteRead route,NatPrediction.Snapshot forecast,boolean gpsLost) {
         long version=NatNativeGuidance.routeVersion();
         long now=android.os.SystemClock.elapsedRealtime();
         boolean rerouting=NatNativeGuidance.rerouting();
         boolean identity=NatNativeGuidance.hasRouteIdentity();
         boolean idle=NatNativeGuidance.verifiedIdle();
-        if(root==null)return new NatRouteBattery.Reading(null,NatRouteBattery.Source.UNAVAILABLE,version,now,false);
-        NatRouteBattery.Hold hold=FINAL_ARRIVAL.computeIfAbsent(root,key->new NatRouteBattery.Hold());
-        boolean enabled=SafeMode.on(root.getContext(),SafeMode.BYD_BATTERY);
-        NatRouteBattery.Reading candidate=finalArrival(route,forecast,
-                gpsLost||identity&&!NatNativeGuidance.freshRouteProgress(now));
-        boolean preview=idle&&!candidate.stale&&candidate.percent!=null;
-        if(idle)FINAL_ARRIVAL.remove(root);
-        if(enabled&&preview&&!rerouting)return candidate;
-        return hold.update(candidate,version,BydBatteryPatch.arrivalForecastSession(),now,
-                identity,rerouting||idle||!enabled);
+        boolean enabled=root!=null&&SafeMode.on(root.getContext(),SafeMode.BYD_BATTERY);
+        boolean signalLost=gpsLost||identity&&!NatNativeGuidance.freshRouteProgress(now);
+        NatRouteBattery.Reading candidate=finalArrival(route,forecast,signalLost);
+        NatRouteBattery.Reading shared=FINAL_ARRIVAL.update(candidate,version,
+                BydBatteryPatch.arrivalForecastSession(),now,identity,rerouting||idle||!enabled);
+        if(enabled&&idle&&!rerouting&&candidate.freshPercent()!=null)shared=candidate;
+        if(rerouting)arrivalReason="Rerouting";
+        else if(!enabled)arrivalReason="Disabled or no active view";
+        else if(shared.stale)arrivalReason="Last verified reading; fresh arrival unavailable";
+        else if(shared.percent!=null)arrivalReason="Accepted "+shared.source.name();
+        else if(idle)arrivalReason="No accepted route preview or active route";
+        else if(!identity)arrivalReason="Route identity unavailable";
+        else if(signalLost)arrivalReason="Native progress or GPS unavailable";
+        else if(route==null||!NatSplitMath.validSoc(route.soc))arrivalReason="Native summary has no verified arrival SOC";
+        else arrivalReason="Native SOC could not be linked to final destination";
+        return shared;
     }
+
+    static String arrivalDiagnostics(long now){
+        long accepted=FINAL_ARRIVAL.lastAccepted();
+        return "Arrival source event age: "+elapsedLabel(now,lastNativeArrivalAt)
+                +" · accepted age: "+elapsedLabel(now,accepted)
+                +"\nArrival route generation: "+NatNativeGuidance.routeVersion()
+                +" · energy session: "+FINAL_ARRIVAL.session()+" · "+arrivalReason;
+    }
+
+    private static String elapsedLabel(long now,long at){return at<0||now<at?"—":(now-at)/1000+" s";}
 
     static String arrivalStatus(NatRouteBattery.Reading reading) {
         if(reading.percent==null)return "UNAVAILABLE";
         String source=reading.source.name().replace('_',' ');
-        if(!reading.stale)return source;
-        long sampleWall=System.currentTimeMillis()-Math.max(0,SystemClock.elapsedRealtime()-reading.at);
-        java.text.SimpleDateFormat time=new java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.ROOT);
-        time.setTimeZone(java.util.TimeZone.getTimeZone("Asia/Bangkok"));
-        return "STALE "+time.format(new java.util.Date(sampleWall))+" · "+source;
+        return reading.stale?"STALE "+elapsedLabel(android.os.SystemClock.elapsedRealtime(),reading.at)+" · "+source:source;
+    }
+
+    private static boolean matchesFinal(int soc,double km,NatPrediction.Snapshot f){
+        return NatStabilityMath.matches(soc,km,f.google,f.km)
+               ||f.oneLeg&&NatSplitMath.validSoc(soc)&&NatStabilityMath.matches(soc,km,soc,f.km);
     }
 
     /** A displayed charging stop may match the next leg, so only promote verified final values. */
@@ -241,7 +306,7 @@ final class NatNavigationCard {
         boolean linked=forecast!=null&&route.session>=0&&route.session==forecast.session
                 &&route.session==BydBatteryPatch.arrivalForecastSession()
                 &&route.routeVersion==forecast.routeVersion&&version==forecast.routeVersion;
-        boolean finalMatch=linked&&NatStabilityMath.matches(route.soc,route.km,forecast.google,forecast.km);
+        boolean finalMatch=linked&&matchesFinal(route.soc,route.km,forecast);
         boolean stopMatch=linked&&forecast.charges>0&&NatStabilityMath.matches(route.soc,route.km,forecast.next,forecast.nextKm);
         Integer estimate=linked?NatRouteBattery.finalSoc(route.session,forecast.session,route.routeVersion,
                 forecast.routeVersion,version,blocked,forecast.google):null;

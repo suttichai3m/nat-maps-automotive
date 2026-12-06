@@ -50,9 +50,9 @@ final class NatAliTelemetry {
             NatNavigationCard.RouteRead route=NatNativeGuidance.rerouting()||NatSplitScreen.gpsSignalLost(activity)
                     ?null:NatNavigationCard.splitRead(root,forecast);
             if(arrival||charge){
-                NatRouteBattery.Reading reading=NatNavigationCard.sharedArrival(root,route,forecast,NatSplitScreen.gpsSignalLost(activity));
+                NatRouteBattery.Reading reading=NatNavigationCard.cockpitReading(root,route,forecast,NatSplitScreen.gpsSignalLost(activity)).arrival;
                 if(reading.percent==null)return "";
-                String heading=charge&&!reading.stale&&reading.percent<0?"แบตเตอรี่ไม่พอถึงปลายทาง":"Arrival SOC";
+                String heading=reading.stale?"Arrival SOC · last known / ค่าล่าสุดที่ยืนยันได้":charge&&reading.percent<0?"แบตเตอรี่ไม่พอถึงปลายทาง":"Arrival SOC";
                 return heading+" • "+NatBatteryFormat.text(reading.percent)+" • "+NatNavigationCard.arrivalStatus(reading);
             }
             if(route==null)return "";

@@ -34,15 +34,17 @@ final class TestBattery55 {
         assert NatRouteBattery.resolve(8,false,true,8,1000,85,false,false,true,95).stale;
         assert NatRouteBattery.canHold(nativeRead,8,12999,false);
         assert NatRouteBattery.canHold(nativeRead,8,13001,false);
-        assert !NatRouteBattery.canHold(nativeRead,8,46001,false);
+        assert !NatRouteBattery.canHold(nativeRead,8,126001,false);
         NatRouteBattery.Reading missing=NatRouteBattery.resolve(8,false,false,8,1500,null,false,false,false,null);
         NatRouteBattery.Hold memory=new NatRouteBattery.Hold();
         assert memory.update(nativeRead,8,21,1000,true,false)==nativeRead;
-        NatRouteBattery.Reading held=memory.update(missing,8,21,23000,true,false);
-        assert held.stale&&held.percent==85&&held.freshPercent()==null;
-        assert held.at==nativeRead.at&&held.source==nativeRead.source&&held.routeVersion==8;
-        assert memory.update(missing,8,21,45999,true,false).at==1000;
-        assert memory.update(missing,8,21,46001,true,false).percent==null;
+        for(long delay:new long[]{12_000,30_000,60_000,120_000}){
+            NatRouteBattery.Reading held=memory.update(missing,8,21,1000+delay,true,false);
+            assert held.stale&&held.percent==85&&held.freshPercent()==null;
+            assert held.at==nativeRead.at&&held.source==nativeRead.source&&held.routeVersion==8;
+        }
+        assert memory.update(missing,8,21,125999,true,false).at==1000;
+        assert memory.update(missing,8,21,126001,true,false).percent==null;
         for(int invalidation=0;invalidation<4;invalidation++){
             assert memory.update(nativeRead,8,21,1000,true,false)==nativeRead;
             long version=invalidation==0?9:8, session=invalidation==1?-1:21;
@@ -51,6 +53,12 @@ final class TestBattery55 {
         }
         assert !NatRouteBattery.canHold(nativeRead,9,1001,false);
         assert !NatRouteBattery.canHold(nativeRead,8,1001,true);
+        assert NatNavigationSummary.routeFieldsWithoutSoc(java.util.List.of("12 นาที","6.1 กม.","14:23"));
+        assert !NatNavigationSummary.routeFieldsWithoutSoc(java.util.List.of("6.1 กม.","14:23","70%"));
+        assert !NatNavigationSummary.routeFieldsWithoutSoc(java.util.List.of("6.1 กม.","8 กม.","14:23"));
+        NatRouteBattery.Reading recovered=NatRouteBattery.resolve(8,false,false,8,121100,77,true,false,false,null);
+        assert memory.update(recovered,8,21,121100,true,false)==recovered;
+        assert memory.update(nativeRead,8,21,121200,true,false).percent==77;
         System.out.println("PASS V5.5 battery formatting, explicit units, native/final/stop distinction, shared hold, bounded stale expiry and immediate invalidation");
     }
 }

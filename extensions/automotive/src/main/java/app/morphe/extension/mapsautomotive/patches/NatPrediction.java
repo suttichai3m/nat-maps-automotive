@@ -24,7 +24,7 @@ final class NatPrediction {
     static synchronized void clear(){snapshot=null;live.setSession(-1);live.endRoute();}
     static final class Snapshot {
         java.util.List<BydForecast.PlannedCharge> planned=java.util.Collections.emptyList();
-        final long at,session,routeVersion; final double soc, capacity, km; final int google, charges; final String plan; final int next; final double nextKm; final double remainingKwh;
+        final long at,session,routeVersion; final double soc, capacity, km; final int google, charges; final String plan; final int next; boolean oneLeg; final double nextKm; final double remainingKwh;
         Snapshot(double s,double c,double d,int g,int n,String plan,int next,double nextKm,double remainingKwh,long session) { at=SystemClock.elapsedRealtime(); this.session=session;routeVersion=NatNativeGuidance.routeVersion(); soc=s; capacity=c; km=d; google=g; charges=n; this.plan=plan; this.next=next; this.nextKm=nextKm; this.remainingKwh=remainingKwh; }
     }
     static synchronized void capture(BydForecast.Forecast f, double soc, int capacityWh,int currentWh,long session) {
@@ -41,6 +41,7 @@ final class NatPrediction {
         BydForecast.Stop first=f.stops.get(0);
         live.setSession(session);
         Snapshot nextSnapshot=new Snapshot(soc,capacityWh/1000.0,f.totalDistanceM()/1000.0,signed(f.finalArrivalWh(),capacityWh),f.chargeStops(),plan.toString(),first.hasArrival?signed(first.arrivalWh,capacityWh):Integer.MIN_VALUE,first.distanceM/1000.0,NatStabilityMath.remainingKwh(currentWh,f.finalArrivalWh(),minimumAdded,complete),session);
+        nextSnapshot.oneLeg=f.stops.size()==1;
         nextSnapshot.planned=BydForecast.plannedCharges(f);
         snapshot=nextSnapshot;
     }

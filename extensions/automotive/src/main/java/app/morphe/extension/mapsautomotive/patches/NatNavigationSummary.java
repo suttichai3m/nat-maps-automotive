@@ -98,4 +98,18 @@ final class NatNavigationSummary {
         }
         return distances==1 && etas==1 && durations<=1 && labels<=1?soc:null;
     }
+    static boolean routeFieldsWithoutSoc(java.util.List<String> parts){
+        int distance=0,eta=0,duration=0;
+        for(String raw:parts){
+            String text=normalize(raw).replaceAll("^[·•・|\\s]+|[·•・|\\s]+$","");
+            if(text.isEmpty())continue;
+            if(DURATION_DIST_ETA.matcher(text).matches()){duration++;distance++;eta++;}
+            else if(DIST_ETA.matcher(text).matches()){distance++;eta++;}
+            else if(DIST_ONLY.matcher(text).matches())distance++;
+            else if(ETA_ONLY.matcher(text).matches())eta++;
+            else if(DURATION_ONLY.matcher(text).matches())duration++;
+            else return false;
+        }
+        return distance==1&&eta==1&&duration<=1;
+    }
 }

@@ -94,7 +94,7 @@ final class NatHistoryStore extends SQLiteOpenHelper {
         values.put("synced",synced?1:0);
         boolean inserted=getWritableDatabase().insertWithOnConflict("manual_charging",null,values,SQLiteDatabase.CONFLICT_IGNORE)>=0;
         JSONObject receipt=row.optJSONObject("receipt");
-        if(inserted){receiptRateAt=0;return true;}
+        if(inserted){receiptRateAt=0;paidDay=null;return true;}
         if(!synced||receipt==null)return false;
         JSONObject existing=chargingById(row.getString("id"));
         if(existing==null)return false;
@@ -144,7 +144,7 @@ final class NatHistoryStore extends SQLiteOpenHelper {
         values.put("snapshot",row.toString());
         values.put("synced",synced?1:0);
         boolean updated=getWritableDatabase().update("manual_charging",values,"id=?",new String[]{row.getString("id")})==1;
-        receiptRateAt=0;
+        receiptRateAt=0;paidDay=null;
         return updated;
     }
 
@@ -164,6 +164,19 @@ final class NatHistoryStore extends SQLiteOpenHelper {
             receiptRateAt=now;
         }
         return cachedReceiptRate;
+    }
+
+    private static final java.time.ZoneId CHARGING_ZONE=java.time.ZoneId.of("Asia/Bangkok");
+    private java.time.LocalDate paidDay;
+    private Long paidCents;
+    synchronized Long todayActualChargingCents(){
+        java.time.LocalDate day=java.time.LocalDate.now(CHARGING_ZONE);
+        if(!day.equals(paidDay)){
+            ChargingTotals totals=chargingTotals(day.atStartOfDay(CHARGING_ZONE).toInstant().toEpochMilli());
+            paidCents=totals.receipts==0?null:totals.cents;
+            paidDay=day;
+        }
+        return paidCents;
     }
 
     static final class ChargingTotals {

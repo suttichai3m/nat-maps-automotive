@@ -32,7 +32,7 @@ final class NatDashboardModel {
         new Item("acDriver","AC Set Temperature",4),new Item("acPassenger","Passenger AC Set Temperature",4),
         new Item("outside","Outside Temperature",4),new Item("cabin","Cabin Temperature",4),
         new Item("todayKm","Today Distance",5),new Item("todayEnergy","Today Energy",5),new Item("todayCost","Today Cost · estimated",5),
-        new Item("tariff","Electricity Rate",5),new Item("remaining","Trip Energy Prediction",5),new Item("tripCost","Trip Cost · estimated",5),
+        new Item("chargingPaid","Today Charging Expense · actual",5),new Item("tariff","Electricity Rate",5),new Item("remaining","Trip Energy Prediction",5),new Item("tripCost","Trip Cost · estimated",5),
         new Item("todayPerKm","Cost per Kilometer",5),new Item("monthlyCost","Monthly Energy Cost",5),
         new Item("gps","GPS Status",6),new Item("accuracy","GPS Accuracy",6),new Item("byd","BYD SDK Status",6),
         new Item("connection","Data Connection",6),new Item("vehicleUpdated","Last Vehicle Data Update",6)
@@ -46,13 +46,13 @@ final class NatDashboardModel {
     static Item item(String id){for(Item item:ITEMS)if(item.id.equals(id))return item;return null;}
     List<String> visible(){
         List<String> items=new ArrayList<>();
-        for(String id:order)if(enabled.contains(id))items.add(id);
+        for(String id:order)if(primary(id)||enabled.contains(id))items.add(id);
         return items;
     }
     void apply(int id){
         if(id<0||id>=5)return;
         preset=id;enabled.clear();order.clear();
-        order.addAll(Arrays.asList("arrival","power","sdkRange","speed","tariff","todayCost"));
+        order.addAll(Arrays.asList("arrival","soc","power","sdkRange","speed","tariff","todayCost"));
         for(Item item:ITEMS)if(!order.contains(item.id))order.add(item.id);
         String[][] items={
             {"arrival","soc","power","sdkRange","speed","tariff","todayCost"},
@@ -62,17 +62,22 @@ final class NatDashboardModel {
         };
         if(id==4)enabled.addAll(order);else enabled.addAll(Arrays.asList(items[id]));
     }
+    static boolean primary(String id){return "arrival".equals(id)||"soc".equals(id);}
     void visible(String id,boolean on){
-        if(item(id)==null)return;
+        if(item(id)==null||primary(id))return;
         if(on)enabled.add(id);else enabled.remove(id);
     }
     void group(int group,boolean on){for(Item item:ITEMS)if(item.group==group)visible(item.id,on);}
     void move(String id,String target){
-        if("arrival".equals(id)||id.equals(target)||!order.contains(id)||!order.contains(target))return;
-        order.remove(id);order.add(Math.max(1,order.indexOf(target)),id);
+        if(primary(id)||primary(target)||id.equals(target)||!order.contains(id)||!order.contains(target))return;
+        order.remove(id);order.add(Math.max(2,order.indexOf(target)),id);
+    }
+    void moveBy(String id,int offset){
+        int from=order.indexOf(id),to=from+offset;
+        if(from>=2&&to>=2&&to<order.size())java.util.Collections.swap(order,from,to);
     }
     void restore(String savedOrder,String savedEnabled){
-        LinkedHashSet<String> known=new LinkedHashSet<>();known.add("arrival");
+        LinkedHashSet<String> known=new LinkedHashSet<>();known.add("arrival");known.add("soc");
         for(String id:savedOrder.split(","))if(item(id)!=null)known.add(id);
         known.addAll(order);order.clear();order.addAll(known);
         enabled.clear();for(String id:savedEnabled.split(","))if(item(id)!=null)enabled.add(id);

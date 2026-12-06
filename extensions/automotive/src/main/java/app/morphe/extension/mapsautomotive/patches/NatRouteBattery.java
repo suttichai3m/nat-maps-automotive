@@ -9,7 +9,7 @@ final class NatRouteBattery {
         return !pending&&uiSession>=0&&uiSession==forecastSession&&uiVersion==forecastVersion
                 &&uiVersion==activeVersion&&NatSplitMath.validSoc(finalSoc)?finalSoc:null;
     }
-    private static final long HOLD_MS = 45_000;
+    private static final long HOLD_MS = 125_000;
     enum Source { NATIVE_MAPS, NAT_ESTIMATED, UNAVAILABLE }
 
     static final class Reading {
@@ -44,11 +44,13 @@ final class NatRouteBattery {
     static final class Hold {
         private Reading last;
         private long session=-1;
+        long session(){return last==null?-1:session;}
+        long lastAccepted(){return last==null?-1:last.at;}
 
         Reading update(Reading candidate,long version,long activeSession,long now,
                        boolean identityVerified,boolean invalidated) {
             if(invalidated||last!=null&&(last.routeVersion!=version||session!=activeSession))last=null;
-            if(!invalidated&&candidate.freshPercent()!=null&&candidate.routeVersion==version){
+            if(!invalidated&&candidate.freshPercent()!=null&&candidate.routeVersion==version&&(last==null||candidate.at>=last.at)){
                 last=candidate;
                 session=activeSession;
                 return candidate;

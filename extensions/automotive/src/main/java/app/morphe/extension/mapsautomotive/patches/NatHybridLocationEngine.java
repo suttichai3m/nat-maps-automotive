@@ -25,7 +25,7 @@ final class NatHybridLocationEngine implements LocationListener {
     private final Consumer<Location> heading;
     private LocationManager manager;
     private long attemptAt, nextAttempt, firstFixAt = -1, lastGpsAt = -1;
-    private int attempts;
+    private int attempts,registeredProviders;
     private boolean permitted, listening, providersChanged, gpsRegistered;
     private String providers = "—";
 
@@ -65,6 +65,7 @@ final class NatHybridLocationEngine implements LocationListener {
                 Location previous = manager.getLastKnownLocation(provider);
                 if (valid(previous, now, CACHED_MS)) cached.put(provider,new Location(previous));
                 manager.requestLocationUpdates(provider, GPS.equals(provider) ? 1000 : 3000,0,this,Looper.getMainLooper());
+                registeredProviders++;
                 if (GPS.equals(provider)) gpsRegistered = true;
                 if (registered.length() > 0) registered.append(", ");
                 registered.append(provider);
@@ -79,6 +80,7 @@ final class NatHybridLocationEngine implements LocationListener {
             try { manager.removeUpdates(this); } catch (RuntimeException ignored) { }
         }
         listening = false;
+        registeredProviders=0;
         manager = null;
         live.clear();
     }
@@ -146,7 +148,7 @@ final class NatHybridLocationEngine implements LocationListener {
         return status(now) + " · providers: " + providers
                 + (location == null ? "" : " · " + location.getProvider() + " · ±"
                     + Math.round(location.getAccuracy()) + " m · age " + ((now-at(location))/1000) + " s")
-                + " · recovery attempt " + attempts
+                + " · registered providers " + registeredProviders + " · recovery attempt " + attempts
                 + (firstFixAt < 0 ? "" : " · first callback " + firstFixAt + " ms");
     }
 

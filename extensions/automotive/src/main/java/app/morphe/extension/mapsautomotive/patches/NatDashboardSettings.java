@@ -16,6 +16,8 @@ import android.widget.Spinner;
 import android.widget.Toast;
 
 final class NatDashboardSettings {
+    private static String lastSave="Not attempted";
+    static String lastSaveResult(){return lastSave;}
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences("nat_signature_dashboard_v51",0);}
     static NatDashboardModel load(Context c){
         SharedPreferences p=prefs(c);
@@ -41,10 +43,11 @@ final class NatDashboardSettings {
                 &&check.preset==m.preset&&check.large==m.large&&check.header==m.header
                 &&(m.preset>=5||m.packedOrder().equals(p.getString("preset_order_"+m.preset,null))
                            &&m.packedEnabled().equals(p.getString("preset_items_"+m.preset,null)));
-        if(written&&same)return true;
+        if(written&&same){lastSave="Saved and verified";return true;}
         SharedPreferences.Editor rollback=fields(p.edit(),"",previous);
         if(m.preset<5)rollback.putString("preset_order_"+m.preset,oldOrder).putString("preset_items_"+m.preset,oldItems);
-        fields(rollback,"draft_",m).commit();return false;
+        lastSave=fields(rollback,"draft_",m).commit()?"Save failed; draft retained":"Save and draft write failed";
+        return false;
     }
     private static void event(String name){ReportLog.i("NAT Dashboard",name);}
     private static void draft(Context c,NatDashboardModel m){fields(prefs(c).edit(),"draft_",m).apply();}
@@ -64,7 +67,7 @@ final class NatDashboardSettings {
         int pad=NatCockpitStyle.dp(a,12);content.setPadding(pad,0,pad,0);
         ScrollView scroll=new ScrollView(a);scroll.addView(content);
         AlertDialog dialog=NatCockpitStyle.dialog(a).setTitle("Customize Vehicle Dashboard").setView(scroll)
-            .setNegativeButton("Cancel",(d,w)->preferences.edit().remove("draft_enabled").apply()).setPositiveButton("Save",null).create();
+            .setNegativeButton("Cancel",(d,w)->preferences.edit().remove("draft_enabled").apply()).setPositiveButton("Save & Apply",null).create();
         dialog.setOnCancelListener(d->preferences.edit().remove("draft_enabled").apply());
         Runnable[] redraw=new Runnable[1];
         redraw[0]=()->{
@@ -86,21 +89,29 @@ final class NatDashboardSettings {
             LinearLayout tools=new LinearLayout(a);content.addView(tools);
             button(tools,"Show All",()->{m.apply(4);draft(a,m);redraw[0].run();});
             button(tools,"Hide All",()->{m.enabled.clear();m.preset=5;draft(a,m);redraw[0].run();});
-            button(tools,"Reset",()->{m.apply(0);m.large=false;m.header=true;draft(a,m);redraw[0].run();});
+            button(tools,"Reset Default",()->{m.apply(0);m.large=false;m.header=true;draft(a,m);redraw[0].run();});
             checkbox(content,"Large display",m.large,b->{m.large=b;draft(a,m);});
             checkbox(content,"Show Current Battery in top bar",m.header,b->{m.header=b;draft(a,m);});
             for(int i=0;i<NatDashboardModel.GROUPS.length;i++){
                 final int group=i;
-                boolean all=true;for(NatDashboardModel.Item item:NatDashboardModel.ITEMS)if(item.group==group&&!m.enabled.contains(item.id))all=false;
+                boolean all=true;for(NatDashboardModel.Item item:NatDashboardModel.ITEMS)if(item.group==group&&!NatDashboardModel.primary(item.id)&&!m.enabled.contains(item.id))all=false;
                 checkbox(content,"Group · "+NatDashboardModel.GROUPS[i],all,b->{m.group(group,b);draft(a,m);redraw[0].run();});
             }
             for(String id:m.order){
                 NatDashboardModel.Item item=NatDashboardModel.item(id);
                 LinearLayout line=new LinearLayout(a);content.addView(line);
-                CheckBox box=checkbox(line,item.label,m.enabled.contains(id),b->{m.visible(id,b);draft(a,m);});
+                boolean fixed=NatDashboardModel.primary(id);
+                CheckBox box=checkbox(line,item.label,fixed||m.enabled.contains(id),b->{m.visible(id,b);draft(a,m);});
+                box.setEnabled(!fixed);
                 box.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+                if(fixed)continue;
+                int positionInOrder=m.order.indexOf(id);
+                Button up=button(line,"↑",()->{m.moveBy(id,-1);draft(a,m);redraw[0].run();});
+                up.setContentDescription("Move up "+item.label);up.setEnabled(positionInOrder>2);
+                Button down=button(line,"↓",()->{m.moveBy(id,1);draft(a,m);redraw[0].run();});
+                down.setContentDescription("Move down "+item.label);down.setEnabled(positionInOrder<m.order.size()-1);
                 Button handle=button(line,"↕",()->{});
-                handle.setEnabled(!"arrival".equals(id));handle.setContentDescription("Drag "+item.label);
+                handle.setEnabled(true);handle.setContentDescription("Drag "+item.label);
                 handle.setOnLongClickListener(v->v.startDragAndDrop(ClipData.newPlainText("nat-metric",id),new View.DragShadowBuilder(v),id,0));
                 line.setOnDragListener((v,event)->{
                     if(!(event.getLocalState() instanceof String))return false;
