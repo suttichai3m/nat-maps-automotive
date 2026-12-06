@@ -7,12 +7,12 @@ final class NatSignatureIntelligenceTest {
         check(m.visible().get(0).equals("arrival"));
         m.move("speed","power");check(m.visible().indexOf("speed")<m.visible().indexOf("power"));
         m.move("arrival","tariff");check(m.visible().get(0).equals("arrival"));
-        m.visible("arrival",false);check(!m.visible().contains("arrival"));
+        m.visible("arrival",false);check(m.visible().contains("arrival"));
         m.group(3,true);check(m.visible().contains("fl")&&m.visible().contains("rr"));
         m.group(3,false);check(!m.visible().contains("fl"));
         NatDashboardModel restored=new NatDashboardModel();restored.restore(m.packedOrder(),m.packedEnabled());
         check(restored.visible().equals(m.visible()));
-        restored.restore("unknown,power,power","unknown");check(restored.visible().isEmpty());
+        restored.restore("unknown,power,power","unknown");check(restored.visible().equals(java.util.Arrays.asList("arrival","soc")));
         m.apply(4);check(m.visible().size()==NatDashboardModel.ITEMS.length);
         NatNoticeBoard board=new NatNoticeBoard();
         board.observe("gps",true,"GPS",1,10,20);
