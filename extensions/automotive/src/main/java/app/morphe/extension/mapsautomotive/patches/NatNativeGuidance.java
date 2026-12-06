@@ -102,7 +102,13 @@ public final class NatNativeGuidance {
         hookCalls++;
         routeEntries=chainCount=rejected=duplicates=0;
         nativeAt=SystemClock.elapsedRealtime();
-        if(model==null||!"jdb".equals(model.getClass().getName())) {
+        if (model == null) {
+            latest = null;
+            idleAt = -1;
+            reason = "Native callback did not include a model";
+            return;
+        }
+        if(!"jdb".equals(model.getClass().getName())) {
             bindingStatus="INCOMPATIBLE";invalidate();reason="Unexpected CarNavUiState class";return;
         }
         try {
@@ -113,12 +119,30 @@ public final class NatNativeGuidance {
             boolean rerouting = b.rerouting.getBoolean(model);
             long now = SystemClock.elapsedRealtime();
             reroutingAt = rerouting ? now : -1;
-            idleAt = progress == null && !rerouting ? now : -1;
-            if(progress==null||rerouting||b.arrived.getBoolean(progress)){
-                invalidateManeuvers();reason=rerouting?"REROUTING":"No on-route native progress";return;
+            idleAt = -1;
+            if (rerouting || (progress != null && b.arrived.getBoolean(progress))) {
+                invalidateManeuvers();
+                reason = rerouting ? "REROUTING" : "Native arrival confirmed";
+                return;
+            }
+            if (progress == null) {
+                // One incomplete model is insufficient evidence that an active route ended.
+                if (hasRouteIdentity() && freshRouteProgress(now)) {
+                    latest = null;
+                    reason = "Native progress temporarily missing";
+                } else {
+                    invalidateManeuvers();
+                    idleAt = now;
+                    reason = "No on-route native progress";
+                }
+                return;
             }
             Object route=b.route.get(progress);
-            if(route==null){invalidateManeuvers();reason="Route identity absent";return;}
+            if (route == null) {
+                latest = null;
+                reason = "Native model temporarily missing route identity";
+                return;
+            }
             if(routeIdentity.get()!=route) {
                 routeIdentity=new WeakReference<>(route);
                 routeVersion++;
@@ -192,9 +216,14 @@ public final class NatNativeGuidance {
                 +"\nUpcoming Maneuver Count: "+(s==null?0:s.upcoming.size())
                 +"\nData Source: "+(s==null?"N/A":s.upcoming.isEmpty()?s.current.dataSource:s.upcoming.get(0).dataSource)
                 +"\nLast Native Update (elapsed ms): "+nativeAt+"\nSnapshot Age (ms): "+(s==null?"N/A":Math.max(0,now-s.at))
+                +"\nGuidance Status: "+(s!=null?"LIVE":recovering()?"RECOVERING":"UNAVAILABLE")
                 +"\nLast Hook Age (ms): "+age+"\nReroute Status: "+rerouting()+"\nData Rejection Reason: "
                 +(s==null&&age>4000?"Snapshot expired":reason.isEmpty()?"—":reason)
                 +"\nMissing Field Information: leg ID, exit number, roundabout exit, lane data";
+    }
+
+    static boolean recovering() {
+        return rerouting() || (hasRouteIdentity() && freshRouteProgress(SystemClock.elapsedRealtime()) && fresh() == null);
     }
 
     static Snapshot fresh() {

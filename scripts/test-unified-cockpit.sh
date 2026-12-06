@@ -10,15 +10,18 @@ final class TestUnified {
  public static void main(String[] args){
   assert NatCockpitLayout.parse(null).order.equals("MD");
   assert NatCockpitLayout.legacy(3).order.equals("MND");
-  for(String order:new String[]{"M","MN","CM","MNC","NMC","DCM","CMD"}){
+  assert NatCockpitLayout.DEFAULT_ORDER.equals("MND");
+  assert NatCockpitLayout.legacy(2).order.equals("MD");
+  for(String order:new String[]{"M","MN","MD","NM","DM","MND","CM","MNC","NMC","DCM","CMD"}){
    NatCockpitLayout layout=NatCockpitLayout.parse(order);
    int sum=0,size=1409;
    for(char panel:order.toCharArray()){
     assert layout.left(size,panel)==sum;
     sum+=layout.width(size,panel);
-    assert panel=='M'||layout.width(size,panel)==size/4;
+    assert panel=='M'||layout.width(size,panel)==size/5;
    }
    assert sum==size&&layout.fits(size,792,260,150);
+   assert layout.width(1400,'M')==1400-280*(order.length()-1);
   }
   assert NatCockpitLayout.parse("NMC").replace('N','C').order.equals("CMN");
   assert NatCockpitLayout.parse("MNC").replace('N','D').order.equals("MDC");

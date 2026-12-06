@@ -21,12 +21,15 @@ public class jdb {
  public wjl d = new wjl();
  public boolean l;
  private static jdb route;
+ private static wjl held;
  public static Object scenario(String action) {
   switch(action) {
    case "partial": route=new jdb(); route.d.setLength(3); break;
    case "noChain": route=new jdb(); route.d.setLength(6); route.d.c.J=null; break;
    case "linked": route=new jdb(); route.d.setLength(6); route.d.b.k=null; break;
    case "advance": route.d.c=route.d.b.k[1]; break;
+   case "missingProgress": held=route.d; route.d=null; break;
+   case "restoreProgress": route.d=held; break;
    case "duplicate": route=new jdb(); route.d.setLength(6); route.d.b.k[1].g=0; break;
    case "other": route=new jdb(); route.d.setLength(6);route.d.c=new nby(0); break;
    case "reroute": route.l=true; break;
@@ -92,6 +95,17 @@ public class TestNativeRoute {
   NatNativeGuidance.Snapshot next=load("advance");
   assert next.current.sequenceIndex==1 && next.current.routeId==a.current.routeId;
   assert next.upcoming.get(0).sequenceIndex==2;
+  NatNativeGuidance.capture(null);
+  assert NatNativeGuidance.fresh()==null && NatNativeGuidance.recovering();
+  assert load("missingProgress")==null && !NatNativeGuidance.verifiedIdle();
+  assert NatNativeGuidance.routeVersion()==a.current.routeVersion;
+  assert load("restoreProgress").current.routeVersion==a.current.routeVersion;
+  assert load("missingProgress")==null;
+  android.os.SystemClock.now+=8001;
+  assert load("missingProgress")==null && NatNativeGuidance.verifiedIdle();
+  assert !NatNativeGuidance.hasRouteIdentity();
+  android.os.SystemClock.now=1000;
+  load("route");
   assert load("reroute")==null && NatNativeGuidance.rerouting();
   NatNativeGuidance.Snapshot rerouted=load("partial");
   assert !NatNativeGuidance.rerouting() && rerouted.upcoming.size()==2;

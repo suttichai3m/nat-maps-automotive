@@ -66,15 +66,15 @@ final class NatSplitScreen {
   String order=NatCockpitUi.prefs(a).getString("order",null);
   if(order!=null)return NatCockpitLayout.parse(order);
   android.content.SharedPreferences old=customPrefs(a);
-  return old.contains("layout_v50")?NatCockpitLayout.legacy(old.getInt("layout_v50",2)):NatCockpitLayout.parse("MND");
+  return old.contains("layout_v50")?NatCockpitLayout.legacy(old.getInt("layout_v50",2)):NatCockpitLayout.parse(NatCockpitLayout.DEFAULT_ORDER);
  }
  static void layoutMenu(Activity a){
   if(a==null||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus())return;
   State s=state(a);
   NatCockpitLayout current=s.resumeChecked?s.cockpit:savedLayout(a);
-  String[] choices={"Full Map · 100%","Map | BYD · 75:25","BYD | Map · 25:75",
-      "Map | Nav | BYD · 50:25:25","Nav | Map | BYD · 25:50:25","Nav | BYD | Map · 25:25:50","จัดแผงเพิ่มเติม"};
-  String[] orders={"M","MD","DM","MND","NMD","NDM"};
+  String[] choices={"Map | Nav | BYD · 60:20:20","Map | BYD · 80:20","Map | Nav · 80:20",
+      "BYD | Map · 20:80","Nav | Map · 20:80","Full Map · 100%","จัดแผงเพิ่มเติม"};
+  String[] orders={"MND","MD","MN","DM","NM","M"};
   NatCockpitStyle.dialog(a).setTitle("Screen Layout").setItems(choices,(dialog,index)->{
    if(index<orders.length)chooseCockpit(a,NatCockpitLayout.parse(orders[index]));
    else a.getWindow().getDecorView().post(()->NatUiInteraction.whenEditable(a,
@@ -412,14 +412,15 @@ final class NatSplitScreen {
   frame.topMargin=headerHeight;frame.leftMargin=s.cockpit.left(total,type);return frame;
  }
  private static void panelSelector(Activity a,State s,LinearLayout panel,char type,String label){
-  Button selector=new Button(a);selector.setAllCaps(false);selector.setText(label+"  ▾");selector.setTextSize(13);
+  Button selector=new Button(a);selector.setAllCaps(false);selector.setText(label+"  ▾");selector.setSingleLine(true);
+  selector.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
   NatCockpitStyle.action(selector,s.dark,false);
   panel.addView(selector,0,new LinearLayout.LayoutParams(-1,dp(a,48)));
   selector.setOnClickListener(v->NatCockpitUi.panelMenu(a,type,to->chooseCockpit(a,to=='X'
       ?NatCockpitLayout.parse(s.cockpit.order.replace(String.valueOf(type),"")):s.cockpit.replace(type,to))));
  }
  private static void buildByd(Activity a,State s,int width,int mapH,int headerH){
-  LinearLayout panel=vertical(a);panel.setTag(OWN);panel.setBackgroundColor(surface(s));panel.setPadding(dp(a,22),dp(a,13),dp(a,22),dp(a,12));s.panel=panel;
+  LinearLayout panel=vertical(a);panel.setTag(OWN);panel.setBackgroundColor(surface(s));panel.setPadding(dp(a,8),dp(a,10),dp(a,8),dp(a,8));s.panel=panel;
   panel.setBackground(bg(a,NatCockpitUi.panelColor(a,s.dark),divider(s),14));
   panelSelector(a,s,panel,'D',"BYD Dashboard");
   LinearLayout normal=vertical(a);s.normalMetrics=normal;
@@ -707,7 +708,7 @@ final class NatSplitScreen {
  private static void buildNavigation(Activity a,State s,int width,int mapH,int headerH){
   s.mapHeight=mapH;
   LinearLayout panel=vertical(a);s.navigation=panel;panel.setTag(OWN);panel.setBackgroundColor(surface(s));
-  panel.setPadding(dp(a,21),dp(a,13),dp(a,21),dp(a,12));
+  panel.setPadding(dp(a,8),dp(a,10),dp(a,8),dp(a,8));
   panel.setBackground(bg(a,NatCockpitUi.panelColor(a,s.dark),divider(s),14));
   panelSelector(a,s,panel,'N',"Navigation");
   LinearLayout primary=vertical(a);primary.setGravity(Gravity.START);
@@ -717,8 +718,8 @@ final class NatSplitScreen {
   primary.addView(s.maneuverIcon,new LinearLayout.LayoutParams(dp(a,84),dp(a,82)));
   LinearLayout cue=vertical(a);cue.setGravity(Gravity.CENTER_VERTICAL);
   primary.addView(cue,new LinearLayout.LayoutParams(-1,-2));
-  s.nextTurn=text(a,"รอเส้นทาง",42,fg(s),true);s.nextTurn.setSingleLine(true);
-  s.nextTurn.setAutoSizeTextTypeUniformWithConfiguration(16,65,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+  s.nextTurn=text(a,"รอเส้นทาง",42,fg(s),true);s.nextTurn.setMaxLines(2);
+  s.nextTurn.setAutoSizeTextTypeUniformWithConfiguration(12,65,1,android.util.TypedValue.COMPLEX_UNIT_SP);
   s.navDetail=text(a,"",16,fg(s),false);s.navDetail.setMaxLines(2);s.navDetail.setTextColor(muted(s));s.navDetail.setEllipsize(android.text.TextUtils.TruncateAt.END);
   s.nextTurn.setGravity(Gravity.START);s.navDetail.setGravity(Gravity.START);add(cue,s.nextTurn,dp(a,58));add(cue,s.navDetail,-2);add(panel,primary,-2);
   ScrollView timelineScroll=new ScrollView(a);s.navTimeline=timelineScroll;timelineScroll.setVerticalScrollBarEnabled(false);
@@ -814,7 +815,7 @@ final class NatSplitScreen {
    NatNativeGuidance.Maneuver current=nativeSteps==null?null:nativeSteps.current;
    s.maneuverInput=nativeSteps==null?0:1+nativeSteps.upcoming.size();
    updateArrow(a,s,0,s.maneuverIcon,current,style.pixelsDp());
-   set(s.nextTurn,current!=null?current.distance():rerouting?"กำลังคำนวณเส้นทาง":NatNativeGuidance.verifiedIdle()?"ไม่มีเส้นทาง":"ไม่มีข้อมูลจุดเลี้ยวจาก Maps");
+   set(s.nextTurn,current!=null?current.distance():NatNativeGuidance.recovering()?"กำลังกู้ข้อมูลเส้นทาง":NatNativeGuidance.verifiedIdle()?"ไม่มีเส้นทาง":"ไม่มีข้อมูลจุดเลี้ยวจาก Maps");
    set(s.navDetail,current==null?"":mergeCue(current,style));
    int count=NatManeuverType.count(style.upcoming,style.count,nativeSteps==null?0:nativeSteps.upcoming.size());
    s.maneuverRendered=current==null?0:1+count;

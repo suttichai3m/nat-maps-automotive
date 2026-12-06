@@ -80,7 +80,7 @@ final class NatCockpitUi {
     static void layoutEditor(Activity a,NatCockpitLayout current,Consumer<NatCockpitLayout> save){
         LinearLayout body=column(a);
         StringBuilder order=new StringBuilder(current.order);
-        Spinner modes=spinner(a,new String[]{"Full Map · 100%","Dual · 75:25","Triple · 50:25:25"});
+        Spinner modes=spinner(a,new String[]{"Full Map · 100%","Dual · 80:20","Triple · 60:20:20"});
         modes.setSelection(order.length()-1);body.addView(modes);
         LinearLayout slots=column(a);body.addView(slots);
         Runnable[] draw=new Runnable[1];
@@ -117,10 +117,12 @@ final class NatCockpitUi {
                 .setNegativeButton("ยกเลิก",null).setPositiveButton("บันทึก",(d,w)->save.accept(NatCockpitLayout.parse(order.toString()))).create();
         dialog.show();
     }
-    static int transparency(Activity a){return Math.max(0,Math.min(90,prefs(a).getInt("transparency",70)));}
+    static int transparency(Activity a,boolean dark){
+        return Math.max(0,Math.min(90,prefs(a).getInt("transparency",dark?70:50)));
+    }
     static int panelColor(Activity a,boolean dark){
         // Blend the panel and the stable cockpit underlay; never alpha the children.
-        float background=transparency(a)/100f;
+        float background=transparency(a,dark)/100f;
         int base=dark?0xff111820:0xffe9edf0, tint=dark?0xff465564:Color.WHITE;
         return Color.rgb(Math.round(Color.red(base)*background+Color.red(tint)*(1-background)),
                 Math.round(Color.green(base)*background+Color.green(tint)*(1-background)),
@@ -130,7 +132,7 @@ final class NatCockpitUi {
         NatUiInteraction.whenEditable(a,()->openTransparency(a,refresh));
     }
     private static void openTransparency(Activity a,Runnable refresh){
-        LinearLayout box=column(a);SeekBar bar=new SeekBar(a);bar.setMax(90);bar.setProgress(transparency(a));box.addView(bar);
+        LinearLayout box=column(a);SeekBar bar=new SeekBar(a);bar.setMax(90);boolean dark=ColorScheme.nightColors(a);bar.setProgress(transparency(a,dark));box.addView(bar);
         TextView label=new TextView(a);label.setText(bar.getProgress()+"%");box.addView(label);
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onProgressChanged(SeekBar b,int n,boolean user){label.setText(n+"%");}
@@ -143,7 +145,7 @@ final class NatCockpitUi {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(!allowed(a))return;
             int value=bar.getProgress();
-            if(prefs(a).edit().putInt("transparency",value).commit()&&transparency(a)==value){
+            if(prefs(a).edit().putInt("transparency",value).commit()&&transparency(a,dark)==value){
                 dialog.dismiss();refresh.run();
             }else saveFailed(a);
         });
