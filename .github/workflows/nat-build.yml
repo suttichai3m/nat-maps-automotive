@@ -64,7 +64,9 @@ jobs:
         with:
           node-version: '24'
       - name: ALI gateway tests
-        run: |\n          node --test services/ali-ai/worker.test.mjs\n          bash scripts/test-nat-ali.sh
+        run: |
+          node --test services/ali-ai/worker.test.mjs
+          bash scripts/test-nat-ali.sh
       - name: Private cloud history tests
         run: node --test services/cloud/worker.test.mjs
       - name: OTA safety and version rules
