@@ -310,8 +310,9 @@ final class NatSplitScreen {
   boolean primary="range".equals(id)||"sdkRange".equals(id)||"speed".equals(id)||"power".equals(id);
   cell.setBackgroundColor(Color.TRANSPARENT);
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMargins(dp(a,2),dp(a,2),dp(a,2),dp(a,2));row.addView(cell,lp);
-  TextView label=text(a,name,battery?13:12,muted(s),false);label.setSingleLine(true);
-  label.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);add(cell,label,dp(a,20));
+  TextView label=text(a,name,battery?13:12,muted(s),false);
+  label.setMaxLines(2);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+  label.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);add(cell,label,dp(a,28));
   NatBatteryCardView gauge=battery?new NatBatteryCardView(a,110):null;
   if(gauge!=null){gauge.showSignatureReading();label.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);}
   TextView value=gauge==null?text(a,"—",21,accent,true):gauge.value;
