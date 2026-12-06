@@ -163,7 +163,7 @@ final class NatNavigationCard {
     static boolean recentlyVerified(View root){Long t=VERIFIED.get(root);long now=android.os.SystemClock.elapsedRealtime();return root.hasWindowFocus()&&t!=null&&now>=t&&now-t<=2000;}
     private static final WeakHashMap<View,RouteRead> SPLIT_READS=new WeakHashMap<>();
     static final class RouteRead {
-        final int soc; final double km; final String eta, duration; final long at,session,routeVersion; final boolean held;
+        final int soc; final double km; final String eta, duration; final long at,session,routeVersion; final boolean held; boolean explicitlyFinal;
         final java.lang.ref.WeakReference<View> panel;
         RouteRead(int soc,double km,String eta,String duration,long at,long session,long version,View panel,boolean held){
             this.soc=soc;this.km=km;this.eta=eta;this.duration=duration;this.at=at;this.session=session;this.panel=new java.lang.ref.WeakReference<>(panel);this.held=held;
@@ -180,6 +180,8 @@ final class NatNavigationCard {
             boolean linked=f!=null&&f.routeVersion==version
                     &&(NatStabilityMath.matches(m.soc,km,f.google,f.km)||(f.charges>0&&NatStabilityMath.matches(m.soc,km,f.next,f.nextKm)));
             RouteRead read=new RouteRead(m.soc,km,eta,panelDuration(m.panel),now,linked?f.session:-1,version,m.panel,false);
+            read.explicitlyFinal=NatNavigationSummary.explicitFinal(m.anchor.getText())
+                    ||NatNavigationSummary.explicitFinal(m.anchor.getContentDescription());
             SPLIT_READS.put(root,read);return read;
         }
         // Never hold across ambiguous summaries, focus loss, missing panel, or a changed forecast session.
@@ -198,6 +200,21 @@ final class NatNavigationCard {
         boolean forecastAgrees=NatStabilityMath.matches(last.soc,last.km,f.google,f.km)||(f.charges>0&&NatStabilityMath.matches(last.soc,last.km,f.next,f.nextKm));
         if(contradictory||count!=1||!forecastAgrees||!NatSplitMath.holdArrival(now,last.at,last.session,f.session,last.km,km,last.eta,eta)){SPLIT_READS.remove(root);return null;}
         return new RouteRead(last.soc,km,eta,panelDuration(panel),last.at,last.session,last.routeVersion,panel,true);
+    }
+    /** A displayed charging stop may match the next leg, so only promote verified final values. */
+    static NatRouteBattery.Reading finalArrival(RouteRead route,NatPrediction.Snapshot forecast,boolean gpsLost) {
+        long version=NatNativeGuidance.routeVersion();
+        long now=android.os.SystemClock.elapsedRealtime();
+        boolean blocked=gpsLost||NatNativeGuidance.rerouting()||route!=null&&route.held&&NatNativeGuidance.verifiedIdle();
+        if(route==null)return NatRouteBattery.resolve(version,true,false,-1,now,null,false,false,false,null);
+        boolean linked=forecast!=null&&route.session>=0&&route.session==forecast.session
+                &&route.routeVersion==forecast.routeVersion&&version==forecast.routeVersion;
+        boolean finalMatch=linked&&NatStabilityMath.matches(route.soc,route.km,forecast.google,forecast.km);
+        boolean stopMatch=linked&&forecast.charges>0&&NatStabilityMath.matches(route.soc,route.km,forecast.next,forecast.nextKm);
+        Integer estimate=linked?NatRouteBattery.finalSoc(route.session,forecast.session,route.routeVersion,
+                forecast.routeVersion,version,blocked,forecast.google):null;
+        return NatRouteBattery.resolve(version,blocked,route.held,route.routeVersion,route.at,route.soc,
+                route.explicitlyFinal,finalMatch,stopMatch,estimate);
     }
     static boolean hasVisibleCard(View root){Card c=CARDS.get(root);return c!=null&&!c.getBounds().isEmpty()&&c.hidden!=null;}
     static Integer verifiedSoc(View root){double[] m=ROUTES.get(root);return m!=null&&recentlyVerified(root)?(int)m[0]:null;}

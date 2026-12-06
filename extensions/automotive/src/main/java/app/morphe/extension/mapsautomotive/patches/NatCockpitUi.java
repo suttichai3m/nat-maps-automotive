@@ -127,7 +127,9 @@ final class NatCockpitUi {
                 Math.round(Color.blue(base)*background+Color.blue(tint)*(1-background)));
     }
     static void transparencyEditor(Activity a,Runnable refresh){
-        if(!allowed(a))return;
+        NatUiInteraction.whenEditable(a,()->openTransparency(a,refresh));
+    }
+    private static void openTransparency(Activity a,Runnable refresh){
         LinearLayout box=column(a);SeekBar bar=new SeekBar(a);bar.setMax(90);bar.setProgress(transparency(a));box.addView(bar);
         TextView label=new TextView(a);label.setText(bar.getProgress()+"%");box.addView(label);
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
@@ -135,8 +137,17 @@ final class NatCockpitUi {
             public void onStartTrackingTouch(SeekBar b){}
             public void onStopTrackingTouch(SeekBar b){}
         });
-        NatCockpitStyle.dialog(a).setTitle("Transparency").setView(box).setNegativeButton("ยกเลิก",null)
-                .setPositiveButton("บันทึก",(d,w)->{if(allowed(a)&&prefs(a).edit().putInt("transparency",bar.getProgress()).commit())refresh.run();}).show();
+        AlertDialog dialog=NatCockpitStyle.dialog(a).setTitle("Transparency").setView(box)
+                .setNegativeButton("ยกเลิก",null).setPositiveButton("บันทึก",null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!allowed(a))return;
+            int value=bar.getProgress();
+            if(prefs(a).edit().putInt("transparency",value).commit()&&transparency(a)==value){
+                dialog.dismiss();refresh.run();
+            }else saveFailed(a);
+        });
+        NatUiInteraction.protectEditor(a,dialog,box);
     }
     static void energy(Activity a,Runnable applied){
         NatUiInteraction.whenEditable(a,()->openEnergy(a,applied));
@@ -161,6 +172,7 @@ final class NatCockpitUi {
                 edit.putString("tariff_"+i,String.format(java.util.Locale.US,"%.2f",value));
             }
             if(edit.commit()){dialog.dismiss();applied.run();}
+            else saveFailed(a);
         });
         NatUiInteraction.protectEditor(a,dialog,box);
     }
@@ -168,9 +180,12 @@ final class NatCockpitUi {
         if(NatUiInteraction.canEdit(a))return true;
         Toast.makeText(a,NatUiInteraction.reason(),Toast.LENGTH_LONG).show();return false;
     }
-    private static boolean save(Activity a,String key,String value){
-        if(prefs(a).edit().putString(key,value).commit())return true;
-        Toast.makeText(a,"บันทึกการตั้งค่าไม่ได้",Toast.LENGTH_LONG).show();return false;
+    static boolean save(Activity a,String key,String value){
+        if(prefs(a).edit().putString(key,value).commit()&&value.equals(prefs(a).getString(key,null)))return true;
+        saveFailed(a);return false;
+    }
+    private static void saveFailed(Activity a){
+        Toast.makeText(a,"บันทึกการตั้งค่าไม่ได้",Toast.LENGTH_LONG).show();
     }
     private static LinearLayout column(Activity a){
         LinearLayout v=new LinearLayout(a);v.setOrientation(LinearLayout.VERTICAL);

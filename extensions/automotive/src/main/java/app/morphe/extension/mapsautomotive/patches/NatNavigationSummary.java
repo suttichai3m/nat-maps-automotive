@@ -42,6 +42,8 @@ final class NatNavigationSummary {
     private static final String ICON = "(?:\\uFFFC|🔋)";
     private static final Pattern NAV = Pattern.compile("(?iu)^\\s*(?:(?:"+DURATION+")"+SEP+")?"+DIST+SEP+ETA+SEP+"(?:(?:"+LABEL+")\\s*[:：]?\\s*)?(?:"+ICON+"\\s*)?("+NatSignedSoc.TOKEN+")(?:\\s|\\uFFFC|🔋)*$");
     private static final Pattern SOC = Pattern.compile("(?iu)^\\s*(?:(?:"+LABEL+")\\s*[:：]?\\s*)?(?:"+ICON+"\\s*)?("+NatSignedSoc.TOKEN+")(?:\\s|\\uFFFC|🔋)*$");
+    private static final Pattern FINAL_SOC = Pattern.compile("(?iu)(?:final destination|destination battery|arrival battery at destination|แบต(?:เตอรี่)?(?:เมื่อ)?ถึงปลายทาง|แบต(?:เตอรี่)?ที่ปลายทาง)");
+    static boolean explicitFinal(CharSequence text){return text!=null&&FINAL_SOC.matcher(normalize(text)).find();}
     private static final Pattern EXPLICIT = Pattern.compile("(?iu)^\\s*"+LABEL+"\\s*[:：]?.*$");
     static boolean isExplicitSoc(CharSequence text) {
         return EXPLICIT.matcher(normalize(text)).matches() && parseSocPart(text)!=null;

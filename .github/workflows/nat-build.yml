@@ -2,7 +2,7 @@ name: NAT Automotive integrated build
 on:
   workflow_dispatch:
   push:
-    branches: [map-original, nat-v4.1-ev-cloud-intelligence, nat-v4.2-complete-ev-intelligence, nat-v4.3-unified-integration, nat-v4.3-thermal-monitor]
+    branches: [map-original, nat-v4.1-ev-cloud-intelligence, nat-v4.2-complete-ev-intelligence, nat-v4.3-unified-integration, nat-v4.3-thermal-monitor, nat-v5.5.0-final-stability]
 permissions:
   contents: read
   packages: read
@@ -67,6 +67,7 @@ jobs:
         run: |
           node --test services/ali-ai/worker.test.mjs
           bash scripts/test-nat-ali.sh
+          bash scripts/test-v55-battery.sh
       - name: Private cloud history tests
         run: node --test services/cloud/worker.test.mjs
       - name: OTA safety and version rules

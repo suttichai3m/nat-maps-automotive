@@ -172,7 +172,8 @@ final class NatAli {
    if(!next.isEmpty()&&!validToken(next)){token.setError("Invalid token (not OpenAI Key)");return;}
    String encrypted;try{encrypted=sealToken(next);}catch(Exception e){token.setError("Device Keystore unavailable");return;}
    boolean saved=p.edit().putString("endpoint",url).putString("device_token_encrypted",encrypted).remove("device_token").putBoolean("enabled",enabled.isChecked()).putInt("timeout",requestTimeout).putInt("limit",requestLimit).putInt("volume",voiceVolume).putInt("speed",voiceSpeed).remove("api_state").remove("model").putBoolean("cloud",cloud.isChecked()).putString("language",en.isChecked()?"en-US":"th-TH").commit();
-   if(saved)settings.dismiss();else token.setError("Save failed");
+   if(saved&&url.equals(p.getString("endpoint",""))&&next.equals(readToken(p)))settings.dismiss();
+   else token.setError("Save verification failed");
   });
  }
  private static EditText number(LinearLayout box,String label,int n){
@@ -218,7 +219,9 @@ final class NatAli {
   }catch(Exception e){return "";}
  }
  private void listen(){
-  if(closed||busy||listening)return;
+  if(closed||busy)return;
+  if(listening){stopRecognition();status.setText(tr("ยกเลิกรับเสียงแล้ว","Listening cancelled"));return;}
+  if(tts!=null&&tts.isSpeaking()){tts.stop();status.setText("Local Mode");return;}
   if(a.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
    panel.dismiss();
    try{a.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC_REQUEST);}catch(RuntimeException ignored){}
@@ -242,12 +245,12 @@ final class NatAli {
    i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
    i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,english?"en-US":"th-TH");
    i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1);i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,false);
-   listening=true;waveform.setVisibility(View.VISIBLE);send.setEnabled(false);mic.setEnabled(false);recognizer.startListening(i);
+   listening=true;waveform.setVisibility(View.VISIBLE);send.setEnabled(false);mic.setText(tr("หยุดฟัง","Stop"));recognizer.startListening(i);
    final SpeechRecognizer session=recognizer;
    MAIN.postDelayed(()->{if(!closed&&session==recognizer){stopRecognition();status.setText(tr("หมดเวลารับเสียง","Speech timed out"));}},18000);
   }catch(RuntimeException e){stopRecognition();status.setText("Speech service unavailable");}
  }
- private void stopRecognition(){SpeechRecognizer r=recognizer;recognizer=null;listening=false;if(waveform!=null)waveform.setVisibility(View.GONE);if(r!=null){try{r.cancel();}catch(RuntimeException ignored){}try{r.destroy();}catch(RuntimeException ignored){}}if(!closed){send.setEnabled(!busy);mic.setEnabled(!busy);}}
+ private void stopRecognition(){SpeechRecognizer r=recognizer;recognizer=null;listening=false;if(waveform!=null)waveform.setVisibility(View.GONE);if(r!=null){try{r.cancel();}catch(RuntimeException ignored){}try{r.destroy();}catch(RuntimeException ignored){}}if(!closed){send.setEnabled(!busy);mic.setEnabled(!busy);mic.setText(tr("พูด","Speak"));}}
  private void say(String message){say(message,"Local Mode");}
  private void say(String message,String mode){
   if(closed||a.isDestroyed()||a.isFinishing())return;
@@ -410,7 +413,10 @@ final class NatAli {
      result=answer.optString("reply","");mode="GPT Connected";model=answer.optString("model","");
      JSONObject usage=answer.optJSONObject("usage");
      if(usage!=null){inputTokens=tokenCount(usage,"input_tokens");outputTokens=tokenCount(usage,"output_tokens");}
-    }else result=error(answer.optString("error"));
+    }else {
+     String reason=answer.optString("error");
+     result=error(reason);mode="API Error • "+reason;
+    }
     if(result.isEmpty())result=tr("ไม่ได้รับคำตอบจาก GPT","No GPT reply");
    }catch(Exception e){mode="Offline";result=tr("ติดต่อ AI ไม่ได้ คำสั่งรถพื้นฐานยังใช้ได้","AI unavailable; local commands still work.");}
    finally{synchronized(this){if(connection!=null){connection.disconnect();connection=null;}}}
@@ -435,7 +441,7 @@ final class NatAli {
  }
  private static long tokenCount(JSONObject usage,String kind){return Math.max(0,Math.min(1_000_000,usage.optLong(kind)));}
  private String error(String code){
-  switch(code){case "openai_quota":return tr("เครดิต OpenAI ไม่พอ กรุณาตรวจ Billing","OpenAI quota exhausted.");case "openai_auth_or_permission":return tr("OpenAI Key หรือสิทธิ์ API ไม่ถูกต้อง","OpenAI key or permission invalid.");case "unauthorized":return tr("Device token ไม่ถูกต้อง","Invalid device token.");case "local_rate_limit":case "openai_rate_limit":return tr("เรียก AI บ่อยเกินไป ลองอีกครั้งภายหลัง","Rate limited. Try later.");default:return tr("AI ยังไม่พร้อม","AI unavailable.");}
+  switch(code){case "not_configured":return tr("Worker ยังตั้งค่าไม่ครบ","Worker is not configured.");case "upstream_timeout":return tr("OpenAI ตอบเกินเวลาที่กำหนด","OpenAI did not respond in time.");case "openai_quota":return tr("เครดิต OpenAI ไม่พอ กรุณาตรวจ Billing","OpenAI quota exhausted.");case "openai_auth_or_permission":return tr("OpenAI Key หรือสิทธิ์ API ไม่ถูกต้อง","OpenAI key or permission invalid.");case "unauthorized":return tr("Device token ไม่ถูกต้อง","Invalid device token.");case "local_rate_limit":case "openai_rate_limit":return tr("เรียก AI บ่อยเกินไป ลองอีกครั้งภายหลัง","Rate limited. Try later.");default:return tr("AI ยังไม่พร้อม","AI unavailable.");}
  }
  private synchronized void close(){closed=true;MAIN.removeCallbacks(hide);MAIN.removeCallbacks(watchdog);if(current==this)current=null;stopRecognition();if(connection!=null)connection.disconnect();if(tts!=null){tts.stop();tts.shutdown();tts=null;}}
 }

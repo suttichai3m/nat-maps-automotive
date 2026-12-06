@@ -25,13 +25,12 @@ final class NatBatteryCardView extends FrameLayout {
         super(context);
         artwork = new Artwork(context);
         addView(artwork, new LayoutParams(-1, -1));
-        value = new TextView(context);
+        value = new PercentageView(context, maximumTextSize);
         value.setGravity(Gravity.CENTER);
         value.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         value.setFontFeatureSettings("tnum");
-        value.setIncludeFontPadding(false);
+        value.setIncludeFontPadding(true);
         value.setSingleLine(true);
-        value.setAutoSizeTextTypeUniformWithConfiguration(16, maximumTextSize, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         addView(value, new LayoutParams(-1, -1));
         reading(null, 0xff94a4b3);
     }
@@ -40,7 +39,8 @@ final class NatBatteryCardView extends FrameLayout {
         int width = MeasureSpec.getSize(widthSpec);
         int height = MeasureSpec.getSize(heightSpec);
         if (artwork.signature) {
-            value.setPadding(0, 0, 0, Math.round(height * .10f));
+            int inset=Math.max(1,Math.round(getResources().getDisplayMetrics().density*2));
+            value.setPadding(inset, inset, inset, Math.max(inset,Math.round(height * .10f)));
             super.onMeasure(widthSpec, heightSpec);
             return;
         }
@@ -51,8 +51,7 @@ final class NatBatteryCardView extends FrameLayout {
 
     void reading(Integer percent, int color) {
         this.percent = percent;
-        String display = percent == null ? artwork.signature ? "—" : "N/A"
-                : artwork.signature && percent < 0 ? "−" + (-percent) + "%" : percent + "%";
+        String display = NatBatteryFormat.text(percent);
         if (!display.contentEquals(value.getText())) value.setText(display);
         int ink = artwork.signature && percent != null && percent >= 0
                 ? NatCockpitStyle.primary(ColorScheme.nightColors(getContext())) : color;
@@ -68,8 +67,8 @@ final class NatBatteryCardView extends FrameLayout {
     void showSignatureReading() {
         if (artwork.signature) return;
         artwork.signature = true;
-        value.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        value.setTypeface(android.graphics.Typeface.create("sans-serif-light", 0));
+        value.setGravity(Gravity.CENTER);
+        value.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL));
         requestLayout();
         artwork.invalidate();
     }
@@ -95,6 +94,34 @@ final class NatBatteryCardView extends FrameLayout {
                 + "\nText: " + value.getText() + " • Frame: #" + Integer.toHexString(artwork.color)
                 + " • Text: #" + Integer.toHexString(value.getCurrentTextColor())
                 + "\nRender: " + (drawn ? "Drawn (" + (artwork.frame == null ? "Canvas" : "vector") + ")" : "Not visible");
+    }
+
+    /** Uses real glyph and font extents and reserves equal room before readings change. */
+    private static final class PercentageView extends TextView {
+        private final int maximumSp;
+        private final Paint metrics = new Paint(Paint.ANTI_ALIAS_FLAG);
+        PercentageView(Context context,int maximumSp) {
+            super(context);
+            this.maximumSp=maximumSp;
+        }
+        @Override protected void onMeasure(int widthSpec,int heightSpec) {
+            int roomWidth=MeasureSpec.getSize(widthSpec)-getPaddingLeft()-getPaddingRight();
+            int roomHeight=MeasureSpec.getSize(heightSpec)-getPaddingTop()-getPaddingBottom();
+            if(roomWidth>0&&roomHeight>0){
+                float maximum=android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,maximumSp,
+                    getResources().getDisplayMetrics());
+                metrics.set(getPaint());
+                metrics.setTextSize(maximum);
+                Paint.FontMetrics fm=metrics.getFontMetrics();
+                String display=getText().toString();
+                float width=Math.max(metrics.measureText("−100%"),metrics.measureText(display));
+                float scale=Math.min(1f,Math.min(Math.max(1,roomWidth-2)/Math.max(1f,width),
+                    Math.max(1,roomHeight-2)/Math.max(1f,fm.bottom-fm.top)));
+                float size=Math.max(1f,(float)Math.floor(maximum*scale));
+                if(getTextSize()!=size)setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,size);
+            }
+            super.onMeasure(widthSpec,heightSpec);
+        }
     }
 
     private static final class Artwork extends View {

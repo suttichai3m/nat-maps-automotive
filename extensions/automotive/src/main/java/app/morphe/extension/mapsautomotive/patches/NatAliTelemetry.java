@@ -47,19 +47,21 @@ final class NatAliTelemetry {
         boolean charge=has(q,"ต้องแวะชาร์จ","need to charge");
         if(arrival||eta||distance||required||charge){
             NatPrediction.Snapshot forecast=NatPrediction.freshSnapshot();
-            NatNavigationCard.RouteRead route=NatNativeGuidance.rerouting()||NatNativeGuidance.verifiedIdle()
+            NatNavigationCard.RouteRead route=NatNativeGuidance.rerouting()||NatSplitScreen.gpsSignalLost(activity)
                     ?null:NatNavigationCard.splitRead(root,forecast);
             if(route==null)return "";
             if(eta)return route.eta==null?"":route.eta;
             if(distance)return measure(route.km,"km");
             if(required)return measure(forecast!=null&&route.session==forecast.session?forecast.remainingKwh:Double.NaN,"kWh");
             String age=route.held?age(route.at):"";
-            if(charge&&route.soc<0)return "แบตเตอรี่ไม่พอถึงปลายทาง / Estimated SOC insufficient • "+route.soc+"%"+age;
-            return "Arrival SOC • "+route.soc+"%"+age;
+            NatRouteBattery.Reading finalSoc=NatNavigationCard.finalArrival(route,forecast,NatSplitScreen.gpsSignalLost(activity));
+            if(finalSoc.percent==null)return "";
+            if(charge&&finalSoc.percent<0)return "แบตเตอรี่ไม่พอถึงปลายทาง • "+NatBatteryFormat.text(finalSoc.percent)+age;
+            return "Arrival SOC • "+NatBatteryFormat.text(finalSoc.percent)+" • "+finalSoc.source.name().replace('_',' ')+age;
         }
         if(has(q,"แบตเหลือ","แบตเตอรี่ปัจจุบัน","current battery","battery percentage","battery level","soc")){
             NatSocHold.Value v=NatVehicleData.currentSoc();
-            return v==null?"":v.percent+"%"+(v.live?"":age(v.sampleElapsed));
+            return v==null?"":NatBatteryFormat.text(v.percent)+(v.live?"":age(v.sampleElapsed));
         }
         return has(q,"แบตเตอรี่รถ","รถของฉัน","my car battery","my vehicle","charger availability","หัวชาร์จว่าง")?"":null;
     }

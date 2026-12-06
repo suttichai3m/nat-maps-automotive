@@ -112,7 +112,7 @@ final class NatVehicleData {
 
     static void observeNative(BydEnergyReader.Sample sample,double diagnosticSoc) {
         double soc=sample==null?diagnosticSoc:sample.soc;
-        boolean valid=Double.isFinite(soc)&&soc>=0&&soc<=100;
+        boolean valid=NatBatteryFormat.physical(soc,NatBatteryFormat.Unit.PERCENT)!=null;
         record("Main Battery SOC","getElecPercentageValue",NATIVE,"%",valid?soc:null,valid?soc:null,
                 valid?"Available":"SDK SOC unavailable");
         NatDrivePower.Reading power=NatDrivePower.fresh();
