@@ -140,7 +140,7 @@ internal val compatibility = Compatibility(
 )
 
 private const val MIN_NAT_VERSION_CODE = 1068833415
-private const val DEFAULT_NAT_VERSION_CODE = 1068833443
+private const val DEFAULT_NAT_VERSION_CODE = 1068833444
 private val natVersionCodeOption = stringOption(
     key = "natVersionCode",
     default = DEFAULT_NAT_VERSION_CODE.toString(),
@@ -274,6 +274,7 @@ private fun patchManifest(document: Document, appName: String, requestedCode: St
     logger.info("Set $renamedLabels app and chooser labels to \"$appName\"")
     ensureQueryPackage(document, manifest)
     ensureInstallPermission(document, manifest)
+    ensureAliVoice(document, manifest)
     ensureSpoofMetadata(document)
     disableCronetTelemetry(document)
     addReportActivity(document, manifest, REPORT_LABEL_PREFIX + appName)
@@ -649,6 +650,29 @@ private fun ensureQueryPackage(document: Document, manifest: Element) {
 
 // The update dialog's "Download and install" (ApkInstaller) hands the APK that the report server offers to
 // Android's installer. Android still asks the user, and refuses an APK signed with another key.
+private fun ensureAliVoice(document: Document, manifest: Element) {
+    val name = "android.permission.RECORD_AUDIO"
+    if (manifest.directChildren("uses-permission").none { it.getAttribute("android:name") == name }) {
+        val permission = document.createElement("uses-permission")
+        permission.setAttribute("android:name", name)
+        manifest.insertBefore(permission, manifest.directChildren("application").single())
+    }
+    val queries = manifest.directChildren("queries").firstOrNull()
+        ?: document.createElement("queries").also {
+            manifest.insertBefore(it, manifest.directChildren("application").single())
+        }
+    for (nameOfAction in listOf("android.speech.RecognitionService", "android.intent.action.TTS_SERVICE")) {
+        if (queries.directChildren("intent").any { intent ->
+            intent.directChildren("action").any { it.getAttribute("android:name") == nameOfAction }
+        }) continue
+        val intent = document.createElement("intent")
+        val action = document.createElement("action")
+        action.setAttribute("android:name", nameOfAction)
+        intent.appendChild(action)
+        queries.appendChild(intent)
+    }
+}
+
 private const val INSTALL_PERMISSION = "android.permission.REQUEST_INSTALL_PACKAGES"
 
 private fun ensureInstallPermission(document: Document, manifest: Element) {

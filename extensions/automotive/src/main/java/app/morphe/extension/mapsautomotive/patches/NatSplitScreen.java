@@ -41,6 +41,10 @@ final class NatSplitScreen {
   for(State s:states.values())if(attached(s)&&s.host.getRootView()==root){Rect b=new Rect();if(s.nativeView.getGlobalVisibleRect(b))return b;}
   return null;
  }
+ static String aliGps(Activity a){
+  State s=states.get(a);
+  return s==null?"":s.location.status(android.os.SystemClock.elapsedRealtime());
+ }
  static boolean enabled(Activity a){State s=states.get(a);return s!=null&&s.requested;}
  static String status(Activity a){State s=states.get(a);return s==null?"Waiting for map":s.reason;}
  static void toggle(Activity a){if(enabled(a))choose(a,0);else layoutMenu(a);}
@@ -973,6 +977,7 @@ final class NatSplitScreen {
    key.setMinWidth(dp(a,66));key.setMinimumWidth(dp(a,66));key.setSingleLine();
    if(i==1)s.dockStations=key;
   }
+  signatureButton(a,s,footer,"ALI AI",false,()->NatAli.show(a));
   s.footerNotice=text(a,"",11,muted(s),true);
   s.footerNotice.setMaxLines(2);s.footerNotice.setVisibility(View.GONE);
   footer.addView(s.footerNotice,new LinearLayout.LayoutParams(dp(a,108),-1));
@@ -990,7 +995,7 @@ final class NatSplitScreen {
   String[] labels={"Screen Layout","Appearance","Transparency","Customize Dashboard","Customize Bottom Dock",
       "Navigation Settings","Navigation Data Inspector","EV Charging Settings","Energy Cost Settings",
       "BYD SDK Status","System Diagnostics","Cloud & History","Daily History","Backup and Restore","About Application","Charging History",
-      "Software Update","Favorites","Snow AI","Overdrive","Driver Intelligence","Clean","Smart EV","Stations"};
+      "Software Update","Favorites","Snow AI","Overdrive","Driver Intelligence","Clean","Smart EV","Stations","ALI AI Settings"};
   Runnable[] actions={()->layoutMenu(a),()->ColorScheme.cockpitAppearance(a),()->NatCockpitUi.transparencyEditor(a,()->refreshChrome(a,s)),
       ()->dashboardSettings(a,s),()->NatCockpitUi.dockEditor(a,()->refreshChrome(a,s)),
       ()->NatNavigationDisplay.show(a,s.cockpit.has('N'),visible->{
@@ -1004,7 +1009,7 @@ final class NatSplitScreen {
       ()->NatChargingReceiptDialog.showHistory(a),
       ()->UpdateCheck.show(a,a.getWindow().peekDecorView()),()->NatFavorites.show(a),()->NatV36Shortcuts.snow(a),
       ()->NatV36Shortcuts.control(a),()->NatDriverWork.show(a),()->NatMinimalEv.splitAction(a,3),
-      ()->NatSmartEvMenu.show(a),()->NatMinimalEv.cockpitStations(a,true)};
+      ()->NatSmartEvMenu.show(a),()->NatMinimalEv.cockpitStations(a,true),()->NatAli.settings(a)};
   AlertDialog dialog=NatCockpitStyle.dialog(a).setTitle("Settings").setItems(labels,(picker,i)->{
    picker.dismiss();View target=a.getWindow().getDecorView();target.post(()->afterSettings(a,actions[i],8));
   }).setNegativeButton("ปิด",null).create();
