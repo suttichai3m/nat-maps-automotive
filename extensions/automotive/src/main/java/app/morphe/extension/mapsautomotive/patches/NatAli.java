@@ -220,14 +220,16 @@ final class NatAli {
  private void listen(){
   if(closed||busy||listening)return;
   if(a.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
-   panel.dismiss();\n   try{a.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC_REQUEST);}catch(RuntimeException ignored){}
-   status.setText(tr("อนุญาตไมค์แล้วกดพูดอีกครั้ง","Allow microphone and tap Speak again"));return;
+   panel.dismiss();
+   try{a.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC_REQUEST);}catch(RuntimeException ignored){}
+   Toast.makeText(a,tr("อนุญาตไมค์แล้วเปิด ALI อีกครั้ง","Allow microphone and reopen ALI"),Toast.LENGTH_SHORT).show();return;
   }
   if(!SpeechRecognizer.isRecognitionAvailable(a)){status.setText(tr("ไม่มีระบบรู้จำเสียง • ใช้ข้อความแทน","Speech service unavailable • type instead"));return;}
   try{
    expire(22000);
    if(tts!=null)tts.stop();
-   recognizer=SpeechRecognizer.createSpeechRecognizer(a);
+   recognizer=android.os.Build.VERSION.SDK_INT>=31&&SpeechRecognizer.isOnDeviceRecognitionAvailable(a)
+    ?SpeechRecognizer.createOnDeviceSpeechRecognizer(a):SpeechRecognizer.createSpeechRecognizer(a);
    recognizer.setRecognitionListener(new RecognitionListener(){
     public void onReadyForSpeech(Bundle p){if(!closed)status.setText(tr("กำลังฟัง…","Listening…"));}
     public void onBeginningOfSpeech(){} public void onRmsChanged(float r){if(!closed&&listening)waveform.setProgress((int)Math.max(0,Math.min(100,(r+2)*10)));} public void onBufferReceived(byte[] b){}
