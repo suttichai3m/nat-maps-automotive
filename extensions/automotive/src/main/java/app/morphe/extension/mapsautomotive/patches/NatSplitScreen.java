@@ -66,7 +66,7 @@ final class NatSplitScreen {
   String order=NatCockpitUi.prefs(a).getString("order",null);
   if(order!=null)return NatCockpitLayout.parse(order);
   android.content.SharedPreferences old=customPrefs(a);
-  return old.contains("layout_v50")?NatCockpitLayout.legacy(old.getInt("layout_v50",2)):NatCockpitLayout.parse("MD");
+  return old.contains("layout_v50")?NatCockpitLayout.legacy(old.getInt("layout_v50",2)):NatCockpitLayout.parse("MND");
  }
  static void layoutMenu(Activity a){
   if(a==null||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus())return;
@@ -368,7 +368,7 @@ final class NatSplitScreen {
   boolean battery=s.zoomSource.getParent() instanceof NatBatteryCardView;
   s.zoomBattery.setVisibility(battery?View.VISIBLE:View.GONE);
   s.zoomValue.setVisibility(battery?View.GONE:View.VISIBLE);
-  if(battery)s.zoomBattery.mirror((NatBatteryCardView)s.zoomSource.getParent());
+  if(battery){s.zoomBattery.mirror((NatBatteryCardView)s.zoomSource.getParent());s.zoomBattery.setArtworkVisible(s.dashboard==null||s.dashboard.batteryArt);}
   else {set(s.zoomValue,s.zoomSource.getText().toString());s.zoomValue.setTextColor(s.zoomSource.getCurrentTextColor());}
   String value=s.zoomSource.getText().toString();
   String description=s.zoomTitle.getText()+" "+value+" แตะเพื่อปิด";
@@ -536,7 +536,7 @@ final class NatSplitScreen {
   if(order.contains("soc")||order.contains("arrival")){
    LinearLayout batteries=row(a);
    add(s.modules,batteries,Math.max(dp(a,116),s.mapHeight*34/100));
-   for(String id:new String[]{"soc","arrival"})if(order.contains(id)){
+   for(String id:new ArrayList<>(order))if("soc".equals(id)||"arrival".equals(id)){
     TextView value=s.largeDisplayMetrics.get(id);
     ((View)metricCell(value)).setVisibility(View.VISIBLE);
     promoteMetric(batteries,value);
@@ -983,9 +983,7 @@ final class NatSplitScreen {
  private static void buildFooter(Activity a,State s,int footerH){
   LinearLayout footer=row(a);s.footer=footer;footer.setTag(OWN);
   footer.setGravity(Gravity.CENTER_VERTICAL);footer.setBackgroundColor(NatCockpitStyle.background(s.dark));
-  Runnable[] actions={()->{
-    if(NatMinimalEv.cockpitStations(a,false))chooseCockpit(a,NatCockpitLayout.parse("M"));else NatMinimalEv.nearby(a);
-   },()->NatMinimalEv.cockpitStations(a,true),()->NatSmartEvMenu.show(a),()->NatFavorites.show(a),
+  Runnable[] actions={()->NatEvOfflineMap.show(a),()->NatMinimalEv.cockpitStations(a,true),()->NatSmartEvMenu.show(a),()->NatFavorites.show(a),
    ()->NatV36Shortcuts.snow(a),()->NatV36Shortcuts.control(a),()->NatSystemDiagnostics.show(a),
    ()->layoutMenu(a),()->ColorScheme.cockpitToggle(a),()->settings(a,s)};
   HorizontalScrollView scroll=new HorizontalScrollView(a);scroll.setHorizontalScrollBarEnabled(false);scroll.setFillViewport(true);

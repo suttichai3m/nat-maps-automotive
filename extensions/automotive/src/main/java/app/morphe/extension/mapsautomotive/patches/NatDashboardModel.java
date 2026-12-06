@@ -39,14 +39,14 @@ final class NatDashboardModel {
     };
     final Set<String> enabled=new LinkedHashSet<>();
     final List<String> order=new ArrayList<>();
-    boolean large,header=true;
+    boolean large,header=true,batteryArt=true;
     int preset;
 
     NatDashboardModel(){apply(0);}
     static Item item(String id){for(Item item:ITEMS)if(item.id.equals(id))return item;return null;}
     List<String> visible(){
         List<String> items=new ArrayList<>();
-        for(String id:order)if(primary(id)||enabled.contains(id))items.add(id);
+        for(String id:order)if(enabled.contains(id))items.add(id);
         return items;
     }
     void apply(int id){
@@ -62,22 +62,23 @@ final class NatDashboardModel {
         };
         if(id==4)enabled.addAll(order);else enabled.addAll(Arrays.asList(items[id]));
     }
-    static boolean primary(String id){return "arrival".equals(id)||"soc".equals(id);}
+    // V5.5.1 rendered both batteries even when their saved toggles were off.
+    void migratePinnedBatteries(){enabled.add("arrival");enabled.add("soc");}
     void visible(String id,boolean on){
-        if(item(id)==null||primary(id))return;
+        if(item(id)==null)return;
         if(on)enabled.add(id);else enabled.remove(id);
     }
     void group(int group,boolean on){for(Item item:ITEMS)if(item.group==group)visible(item.id,on);}
     void move(String id,String target){
-        if(primary(id)||primary(target)||id.equals(target)||!order.contains(id)||!order.contains(target))return;
-        order.remove(id);order.add(Math.max(2,order.indexOf(target)),id);
+        if(id.equals(target)||!order.contains(id)||!order.contains(target))return;
+        order.remove(id);order.add(order.indexOf(target),id);
     }
     void moveBy(String id,int offset){
         int from=order.indexOf(id),to=from+offset;
-        if(from>=2&&to>=2&&to<order.size())java.util.Collections.swap(order,from,to);
+        if(from>=0&&to>=0&&to<order.size())java.util.Collections.swap(order,from,to);
     }
     void restore(String savedOrder,String savedEnabled){
-        LinkedHashSet<String> known=new LinkedHashSet<>();known.add("arrival");known.add("soc");
+        LinkedHashSet<String> known=new LinkedHashSet<>();
         for(String id:savedOrder.split(","))if(item(id)!=null)known.add(id);
         known.addAll(order);order.clear();order.addAll(known);
         enabled.clear();for(String id:savedEnabled.split(","))if(item(id)!=null)enabled.add(id);

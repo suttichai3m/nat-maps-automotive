@@ -140,7 +140,7 @@ internal val compatibility = Compatibility(
 )
 
 private const val MIN_NAT_VERSION_CODE = 1068833415
-private const val DEFAULT_NAT_VERSION_CODE = 1068833446
+private const val DEFAULT_NAT_VERSION_CODE = 1068833447
 private val natVersionCodeOption = stringOption(
     key = "natVersionCode",
     default = DEFAULT_NAT_VERSION_CODE.toString(),
@@ -154,6 +154,7 @@ internal val manifestPatch = resourcePatch {
         val appName = appLabel(appNameOption.value)
         addReportIcon()
         addNatBatteryFrame()
+        addNatStationCatalog()
         document("AndroidManifest.xml").use { document ->
             patchManifest(document, appName, natVersionCodeOption.value)
         }
@@ -300,6 +301,16 @@ private fun disableCronetTelemetry(document: Document) {
 }
 
 // Adds the report icon's files to res/. They are new resources, so none of their names may exist.
+private fun ResourcePatchContext.addNatStationCatalog() {
+    val path = "assets/nat_ev_stations.sqlite"
+    if (listDecodableFiles(path).isNotEmpty()) throw PatchException("Resource already present: $path")
+    val stream = IncludedFeatures::class.java.classLoader.getResourceAsStream("nat-ev/stations.sqlite")
+        ?: throw PatchException("Missing NAT EV station catalog")
+    val target = get(path, false)
+    target.parentFile.mkdirs()
+    stream.use { Files.copy(it, target.toPath(), StandardCopyOption.REPLACE_EXISTING) }
+}
+
 private fun ResourcePatchContext.addNatBatteryFrame() {
     val path = "res/drawable/nat_battery_frame.xml"
     if (listDecodableFiles(path).isNotEmpty()) throw PatchException("Resource already present: $path")

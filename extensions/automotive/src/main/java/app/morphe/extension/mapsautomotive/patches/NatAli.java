@@ -285,7 +285,7 @@ final class NatAli {
    if(place!=null&&pendingRoute==NatNativeGuidance.routeVersion()){
     if(NatAliCommand.matches(s,"เพิ่มจุดแวะ","เพิ่มเป็นจุดแวะ","add stop")){reviewStop(place);return;}
     if(NatAliCommand.matches(s,"เริ่มเส้นทางใหม่","new route","replace route")||(yes&&NatNativeGuidance.verifiedIdle())){
-     if(!NatNativeGuidance.verifiedIdle()&&!NatUiInteraction.stationary()){say(tr("จอดให้ปลอดภัยก่อนเปลี่ยนเส้นทาง","Park safely before changing the current route."));return;}
+     if(!NatNativeGuidance.verifiedIdle()&&!NatUiInteraction.canEdit(a)){say(tr("จอดให้ปลอดภัยก่อนเปลี่ยนเส้นทาง","Park safely before changing the current route."));return;}
      launchPreview(NatSendToCarRoute.destinationPreview(place));return;
     }
    }
@@ -306,8 +306,24 @@ final class NatAli {
    return;
   }
   if(NatAliCommand.has(s,"หาสถานีชาร์จ","หาที่ชาร์จ","เพิ่มจุดแวะชาร์จ","find charging","charger near","add charging stop")){
-   panel.dismiss();
-   MAIN.postDelayed(()->{if(a.hasWindowFocus()&&!a.isFinishing()&&!a.isDestroyed())NatMinimalEv.cockpitStations(a,true);},160);return;
+   boolean along=NatAliCommand.has(s,"ตามเส้นทาง","ระหว่างทาง","along the route","on route","เพิ่มจุดแวะชาร์จ","add charging stop");
+   if(along){
+    NatPrediction.Snapshot forecast=NatPrediction.freshSnapshot();
+    NatNavigationCard.RouteRead route=NatNavigationCard.splitRead(root,forecast);
+    if(forecast!=null&&route!=null&&route.session>=0&&route.session==forecast.session&&!forecast.planned.isEmpty()){
+     say(NatPrediction.chargingStopLabel(forecast.planned.get(0),forecast.capacity));return;
+    }
+    say(tr("ยังไม่มีรายการจุดชาร์จตามเส้นทางที่ยืนยันได้","No verified charging stops on the route."));return;
+   }
+   android.location.Location origin=NatNearbyStations.location(a);
+   if(origin==null){say(tr("ยังไม่มีตำแหน่งล่าสุดสำหรับค้นหาสถานี","No recent location for charger search."));return;}
+   NatNearbyStations.offlineNearby(a,origin,"ALL",(stations,error,age)->{
+    if(closed)return;
+    if(error!=null){say(error);return;}
+    if(stations.isEmpty()){say(tr("ไม่พบสถานีในรัศมี 50 กิโลเมตร","No stations found within 50 km."));return;}
+    NatNearbyStations.Station closest=stations.get(0);
+    say(closest+" · "+closest.data.optString("chargerType")+" · "+tr("จากข้อมูลออฟไลน์","offline catalog"));
+   });return;
   }
   if(NatAliCommand.has(s,"ประวัติชาร์จ","charging history")){
    panel.dismiss();
@@ -355,10 +371,10 @@ final class NatAli {
    :tr("พูด เริ่มเส้นทางใหม่ เพิ่มจุดแวะ หรือ ยกเลิก","Say New route, Add stop, or Cancel.")));
  }
  private void reviewStop(String place){
-  if(!NatUiInteraction.stationary()||!NatUiInteraction.canEdit(a)){say(tr("จอดก่อนตรวจปลายทางและจุดแวะเดิม","Park to review the existing destination and stops."));return;}
+  if(!NatUiInteraction.canEdit(a)){say(tr("จอดก่อนตรวจปลายทางและจุดแวะเดิม","Park to review the existing destination and stops."));return;}
   panel.dismiss();
   AlertDialog review=NatSendToCarRoute.createStopReview(a,NatSendToCarRoute.destinationPreview(place),url->{
-   if(!NatUiInteraction.stationary()||!NatUiInteraction.canEdit(a)||pendingRoute!=NatNativeGuidance.routeVersion())return false;
+   if(!NatUiInteraction.canEdit(a)||pendingRoute!=NatNativeGuidance.routeVersion())return false;
    launchPreview(url);return true;
   });
   review.show();
@@ -369,7 +385,7 @@ final class NatAli {
   panel.dismiss();
   MAIN.postDelayed(()->{
    if(a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus()||pendingRoute!=NatNativeGuidance.routeVersion())return;
-   if(!NatNativeGuidance.verifiedIdle()&&!NatUiInteraction.stationary())return;
+   if(!NatNativeGuidance.verifiedIdle()&&!NatUiInteraction.canEdit(a))return;
    try {
     Intent i=new Intent(Intent.ACTION_VIEW,Uri.parse(url));
     i.setClassName(a.getPackageName(),"com.google.android.maps.MapsActivity");a.startActivity(i);

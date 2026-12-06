@@ -39,6 +39,10 @@ final class NatAliTelemetry {
             NatRealRange.Snapshot v=BydBatteryPatch.isActive()?NatRealRange.fresh():null;
             return v==null||!Double.isFinite(v.estimate.range)?"":measure(v.estimate.range,"km")+" • "+v.label();
         }
+        if(has(q,"วันนี้ชาร์จไปกี่บาท","ค่าชาร์จจริงวันนี้","actual charging expense today")){
+            Long cents=NatHistoryStore.get(activity).todayActualChargingCents();
+            return cents==null?"":measure(cents/100.0,"THB • actual receipts");
+        }
         if(has(q,"ค่าไฟ","electricity price","charging cost","วันนี้ขับ","วันนี้ใช้ไฟ","วันนี้ใช้พลังงาน","today distance","today energy","energy cost today","cost per km","ค่าไฟต่อกิโล"))return daily(activity,q);
         boolean arrival=has(q,"arrival battery","arrival soc","ถึงปลายทางแบต","แบตถึงปลายทาง","แบตที่ปลายทาง","แบตเหลือเมื่อถึง");
         boolean eta=has(q,"ถึงปลายทางกี่โมง","arrival time","what time will","eta");

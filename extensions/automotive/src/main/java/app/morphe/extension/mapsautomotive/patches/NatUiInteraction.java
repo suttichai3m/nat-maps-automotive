@@ -42,10 +42,6 @@ final class NatUiInteraction {
             @Override public void run(){
                 if(!usable(a)||!dialog.isShowing())return;
                 NatEditAccessRules.Decision current=decision(a);
-                if(current==NatEditAccessRules.Decision.OEM_RESTRICTED){
-                    android.widget.Toast.makeText(a,reason(current),android.widget.Toast.LENGTH_LONG).show();
-                    dialog.dismiss();return;
-                }
                 boolean allowed=current==NatEditAccessRules.Decision.ALLOW;
                 if(!allowed&&disabled.isEmpty()){
                     View focused=form.findFocus();

@@ -80,6 +80,11 @@ final class NatBatteryCardView extends FrameLayout {
         requestLayout();
     }
 
+    void setArtworkVisible(boolean visible){
+        int visibility=visible?View.VISIBLE:View.INVISIBLE;
+        if(artwork.getVisibility()!=visibility)artwork.setVisibility(visibility);
+    }
+
     void mirror(NatBatteryCardView source) {
         if (source.artwork.signature) showSignatureReading();
         else if (source.artwork.bolt) showApprovedBolt();

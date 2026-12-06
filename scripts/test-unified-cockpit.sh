@@ -31,10 +31,11 @@ final class TestUnified {
   assert NatCockpitVisibility.visible("soc","STALE");
   NatDashboardModel model=new NatDashboardModel();
   model.restore("tariff,speed,arrival,soc,power","speed,power,chargingPaid");
-  assert model.visible().get(0).equals("arrival")&&model.visible().get(1).equals("soc");
+  model.migratePinnedBatteries();
+  assert model.visible().contains("arrival")&&model.visible().contains("soc");
   assert model.visible().contains("chargingPaid");
-  model.visible("soc",false);assert model.visible().contains("soc");
-  model.moveBy("power",-1);assert model.order.indexOf("power")<model.order.indexOf("speed");
+  model.visible("soc",false);assert !model.visible().contains("soc");
+  model.move("power","speed");assert model.order.indexOf("power")<model.order.indexOf("speed");
   model.visible("power",false);assert !model.visible().contains("power");
   NatDashboardModel copy=new NatDashboardModel();copy.restore(model.packedOrder(),model.packedEnabled());
   assert copy.visible().equals(model.visible());

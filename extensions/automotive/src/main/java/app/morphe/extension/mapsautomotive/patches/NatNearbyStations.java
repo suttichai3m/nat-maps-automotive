@@ -29,7 +29,7 @@ final class NatNearbyStations {
     private static JSONArray cached;
     private static byte[] cachedAuthorization;
     private static String cachedUrl;
-    private static long cachedAt;
+    private static long cachedAt,retryAfter;
     private static final String WORKER="https://nat-ev-stations-v32.mahcomsci50.workers.dev/stations";
     static Location location(Activity a) {
         LocationManager lm=(LocationManager)a.getSystemService(Context.LOCATION_SERVICE);
@@ -46,11 +46,9 @@ final class NatNearbyStations {
         return best;
     }
     static void show(Activity a){
-        if(NatHistoryScreen.moving())return;
         NatCockpitStyle.dialog(a).setTitle("ค้นหาสถานี Mfinity ใกล้รถ • 50 กม.")
             .setItems(new String[]{"ทุกประเภท","AC","DC","Cloud Sync"},(d,i)->{
-                if(NatHistoryScreen.moving())return;
-                if(i==3){NatCloudCenter.show(a);return;}
+                        if(i==3){NatCloudCenter.show(a);return;}
                 Location loc=location(a);
                 if(loc==null){Toast.makeText(a,"ยังไม่มีตำแหน่ง GPS ล่าสุด หรือไม่ได้รับสิทธิ์ตำแหน่ง",Toast.LENGTH_LONG).show();return;}
                 String type=new String[]{"ALL","AC","DC"}[i];
@@ -140,8 +138,24 @@ final class NatNearbyStations {
         throw new IllegalStateException(PAIR_REQUIRED);
     }
 
+    static void offlineNearby(Activity a,Location origin,String type,Results callback){
+        IO.execute(()->{
+            try{
+                List<Station> rows=NatOfflineStations.nearby(a.getApplicationContext(),origin,type);
+                a.runOnUiThread(()->callback.accept(rows,null,0));
+            }catch(Exception failure){a.runOnUiThread(()->callback.accept(Collections.emptyList(),"ฐานข้อมูล EV ไม่พร้อม",0));}
+        });
+    }
+
     private static void search(Activity a,Location origin,String type,Results callback){
+        List<Station> offline;
+        try {offline=NatOfflineStations.nearby(a.getApplicationContext(),origin,type);}
+        catch(Exception unavailable){offline=Collections.emptyList();}
+        final List<Station> baseline=offline;
         try {
+            if(SystemClock.elapsedRealtime()<retryAfter&&!baseline.isEmpty()){
+                a.runOnUiThread(()->callback.accept(baseline,null,0));return;
+            }
             JSONArray rows=fetch(a,origin,type);
             final long fetchedAt=SystemClock.elapsedRealtime()-cachedAt;
             List<Station> stations=new ArrayList<>();
@@ -159,10 +173,18 @@ final class NatNearbyStations {
                 Location.distanceBetween(origin.getLatitude(),origin.getLongitude(),lat,lon,meters);
                 stations.add(new Station(r,lat,lon,meters[0]));
             }
+            for(Station station:baseline){
+                if(ids.add(station.data.optString("stationId"))&&points.add(station.lat+","+station.lon))stations.add(station);
+            }
             stations.sort(Comparator.comparingDouble(s->s.meters));
             a.runOnUiThread(() -> callback.accept(stations, null, fetchedAt));
         }catch(Exception error){
             int code=error instanceof StationHttp?((StationHttp)error).code:0;
+            if(code==429||code==503)retryAfter=SystemClock.elapsedRealtime()+120000;
+            if(!baseline.isEmpty()){
+                a.runOnUiThread(()->callback.accept(baseline,null,0));
+                return;
+            }
             String message=code==401||code==403?AUTH_REJECTED:
                 code==429?"บริการจำกัดจำนวนคำขอ · ลองอีกครั้งภายหลัง":
                 code==503?"บริการสถานีไม่พร้อม (HTTP 503)":
@@ -172,13 +194,13 @@ final class NatNearbyStations {
             a.runOnUiThread(() -> callback.accept(Collections.emptyList(), message, 0));
         }
     }
-    private static boolean usable(Activity a){return !a.isFinishing()&&!a.isDestroyed()&&!NatHistoryScreen.moving();}
+    private static boolean usable(Activity a){return !a.isFinishing()&&!a.isDestroyed();}
     static final class Station{
         final JSONObject data;final double lat,lon;final float meters;final String name;
         Station(JSONObject r,double lat,double lon,float meters){
             data=r;this.lat=lat;this.lon=lon;this.meters=meters;
             String label=r.isNull("name")?null:NatFavoriteRules.name(r.optString("name"));
-            name=label==null?"สถานี "+r.optString("stationId"):label;
+            name=label==null?"Unknown · "+r.optString("stationId"):label;
         }
         public String toString(){return String.format(Locale.US,"%s  ·  %.1f กม.",name,meters/1000);}
     }
@@ -190,16 +212,16 @@ final class NatNearbyStations {
             Station s=rows.get(i);JSONObject kw=s.data.optJSONObject("maxPowerKwByType");
             StringBuilder info=new StringBuilder(s.toString()).append("\n");
             if(kw!=null)for(String kind:new String[]{"AC","DC"}){double v=kw.optDouble(kind);if(Double.isFinite(v)&&v>0)info.append(kind).append("  ").append(v).append(" kW\n");}
-            info.append("กำลังสูงสุดตามข้อมูลของ API\n")
+            info.append("แหล่งข้อมูล: ").append(s.data.optString("dataSource","EV Worker")).append(" · กำลังสูงสุดที่บันทึกไว้\n")
                 .append("ผู้ให้บริการ / หัวต่อ / สถานะ / เวลาเปิด / ราคา: N/A\n")
                 .append("เปิดพิกัดเพื่อดูสถานี · เพิ่มจุดแวะได้จาก Google Maps เมื่อรองรับ");
             String coord=s.lat+","+s.lon;
             NatCockpitStyle.dialog(a).setTitle(s.name).setMessage(info).setNegativeButton("ปิด",null)
                 .setNeutralButton("บันทึกสถานีโปรด",(dlg,w)->{
-                    if(usable(a))NatFavorites.saveStation(a,s.name,coord);
+                    if(usable(a))NatUiInteraction.whenEditable(a,()->NatFavorites.saveStation(a,s.name,coord));
                 })
                 .setPositiveButton("ดูพิกัดบนแผนที่",(dlg,w)->{
-                    if(!usable(a))return;
+                    if(!usable(a)||!NatUiInteraction.canEdit(a))return;
                     Intent intent=new Intent(Intent.ACTION_VIEW,Uri.parse("geo:"+coord+"?q="+Uri.encode(coord+"("+s.name+")")));
                     intent.setPackage(a.getPackageName());
                     if(intent.resolveActivity(a.getPackageManager())!=null)a.startActivity(intent);

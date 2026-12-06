@@ -147,9 +147,7 @@ final class NatMinimalEv {
             // Some Maps builds expose charging search but not the MAIN EVCS layer.
             // The user requested stations: open the native category when parked,
             // leaving place names and map pins entirely to Maps.
-            NatV36Daily.Energy e=NatV36Daily.energy();
-            if(e!=null&&Double.isFinite(e.speed)&&e.speed>=0&&e.speed<=1){nearby(a);return;}
-            toast(a,"Maps ยังเปิดชั้นหมุด EV ไม่ได้ • จอดรถแล้วกดค้างเพื่อค้นหาสถานี");
+            NatEvOfflineMap.show(a);
             return;
         }
         s.restoreSplit=NatSplitScreen.active(a);s.evMode=true;
@@ -158,8 +156,6 @@ final class NatMinimalEv {
     }
     static void nearby(Activity a){
         if(a==null||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus()||!enabled(a)||!SafeMode.on(a,SafeMode.BYD_BATTERY))return;
-        NatV36Daily.Energy e=NatV36Daily.energy();
-        if(e==null||!Double.isFinite(e.speed)||e.speed<0||e.speed>1){toast(a,"ค้นหาสถานีเมื่อจอดรถและมีข้อมูลความเร็ว");return;}
         View root=a.getWindow().peekDecorView();if(root==null)return;
         State s=STATES.get(a);if(s==null){s=new State();STATES.put(a,s);}
         Controls c=controls(root);layerEvidence(s,c);
