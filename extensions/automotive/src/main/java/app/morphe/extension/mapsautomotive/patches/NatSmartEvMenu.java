@@ -85,6 +85,7 @@ final class NatSmartEvMenu {
  private void home(){
   heading("Smart EV  •  NAT "+NatBuildInfo.release());
   line("เลือกฟังก์ชัน • รายละเอียดควรเปิดดูเมื่อจอดรถ");
+  action("ALI • AI Voice Assistant",()->closeThen(()->NatAli.show(a)));
   action("Grab / Bolt / Private • Driver Mode",()->closeThen(()->NatDriverWork.show(a)));
   action("Favorite Apps Manager",()->closeThen(()->NatV36Shortcuts.favoriteApps(a)));
   action("Daily History • ปฏิทินการขับขี่",()->closeThen(()->NatHistoryScreen.show(a)));
@@ -281,3 +282,4 @@ final class NatSmartEvMenu {
   action("รีเฟรชข้อมูล",this::health);action("System Diagnostics",()->closeThen(()->NatMinimalEv.splitAction(a,4)));action("‹ กลับเมนู",this::home);
  }
 }
+

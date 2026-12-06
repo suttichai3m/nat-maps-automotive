@@ -273,6 +273,7 @@ private fun patchManifest(document: Document, appName: String, requestedCode: St
     logger.info("Set $renamedLabels app and chooser labels to \"$appName\"")
     ensureQueryPackage(document, manifest)
     ensureInstallPermission(document, manifest)
+    ensureAliSpeechPermissions(document, manifest)
     ensureSpoofMetadata(document)
     disableCronetTelemetry(document)
     addReportActivity(document, manifest, REPORT_LABEL_PREFIX + appName)
@@ -632,6 +633,27 @@ private fun ensureQueryPackage(document: Document, manifest: Element) {
             val packageNode = document.createElement("package")
             packageNode.setAttribute("android:name", name)
             queries.appendChild(packageNode)
+        }
+    }
+}
+
+// ALI uses Android's opt-in microphone and speech recognition service.
+private fun ensureAliSpeechPermissions(document: Document, manifest: Element) {
+    for (name in listOf("android.permission.RECORD_AUDIO", "android.permission.INTERNET")) {
+        if (manifest.directChildren("uses-permission").none { it.getAttribute("android:name") == name }) {
+            val permission = document.createElement("uses-permission")
+            permission.setAttribute("android:name", name)
+            manifest.insertBefore(permission, manifest.directChildren("application").single())
+        }
+    }
+    val queries = manifest.directChildren("queries").first()
+    for (action in listOf("android.speech.RecognitionService", "android.intent.action.TTS_SERVICE")) {
+        if (queries.directChildren("intent").none { it.directChildren("action").any { node -> node.getAttribute("android:name") == action } }) {
+            val intent = document.createElement("intent")
+            val node = document.createElement("action")
+            node.setAttribute("android:name", action)
+            intent.appendChild(node)
+            queries.appendChild(intent)
         }
     }
 }
@@ -1302,3 +1324,4 @@ private fun BytecodePatchContext.applyLanguageToCarContext() {
     }
     logger.info("Language for Maps' car UI context: ${wrapper.type}, ${sites.size} configuration builds (${sites.first().helper})")
 }
+

@@ -504,6 +504,7 @@ final class NatSplitScreen {
   action(a,s,footer,"Layout",5,()->layoutMenu(a));
   action(a,s,footer,"Favorites",2,()->NatFavorites.show(a));
   s.smartButton=action(a,s,footer,"Smart EV",6,()->NatSmartEvMenu.show(a));
+  action(a,s,footer,"ALI",6,()->NatAli.show(a));
   s.smartButton.setTooltipText("Smart EV • hold: Driver Mode");s.smartButton.setOnLongClickListener(v->{NatDriverWork.show(a);return true;});
   s.evButton=action(a,s,footer,"EV Charging",0,()->NatMinimalEv.splitAction(a,0));
   s.evButton.setTextColor(green(s));s.evButton.setTextSize(15);s.evButton.setTooltipText("EV Charging • กดค้างเพื่อค้นหาสถานีใน Maps เมื่อจอด");s.evButton.setOnLongClickListener(v->{NatMinimalEv.nearby(a);return true;});
@@ -739,3 +740,4 @@ final class NatSplitScreen {
   public void setAlpha(int a){}public void setColorFilter(ColorFilter f){}public int getOpacity(){return PixelFormat.TRANSLUCENT;}
  }
 }
+

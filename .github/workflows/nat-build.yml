@@ -2,7 +2,7 @@ name: NAT Automotive integrated build
 on:
   workflow_dispatch:
   push:
-    branches: [map-original, nat-v4.1-ev-cloud-intelligence, nat-v4.2-complete-ev-intelligence, nat-v4.3-unified-integration, nat-v4.3-thermal-monitor]
+    branches: [map-original, nat-v4.1-ev-cloud-intelligence, nat-v4.2-complete-ev-intelligence, nat-v4.3-unified-integration, nat-v4.3-thermal-monitor, nat-ali-ai-copilot]
 permissions:
   contents: read
   packages: read
@@ -61,6 +61,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: ALI gateway tests
+        run: node --test services/ali-ai/worker.test.mjs
       - name: Private cloud history tests
         run: node --test services/cloud/worker.test.mjs
       - name: OTA safety and version rules
@@ -77,3 +79,4 @@ jobs:
           name: NAT-integrated-mpp
           path: patches/build/libs/*.mpp
           if-no-files-found: error
+
