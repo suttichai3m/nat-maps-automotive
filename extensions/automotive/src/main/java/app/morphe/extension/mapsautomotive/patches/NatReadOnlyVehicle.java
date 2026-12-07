@@ -3,7 +3,7 @@ import android.content.Context;
 import android.os.SystemClock;
 import java.lang.reflect.Method;
 import java.lang.reflect.InvocationTargetException;
-/** Named, documented read-only SDK calls. No wrappers overriding permission checks. */
+/** Named, documented read-only SDK calls. Gear falls back to BydGear's read-only gearbox wrapper (V5.5.5). */
 final class NatReadOnlyVehicle {
  static final class Values{final long at;final String gear,front,rear,lowVoltage;Values(long a,String g,String f,String r,String l){at=a;gear=g;front=f;rear=r;lowVoltage=l;}}
  private static long voltageRecorded=-1;
@@ -39,8 +39,21 @@ final class NatReadOnlyVehicle {
   if(gearbox==null&&(retry||now-gearTry>=30000)){gearTry=now;try{gc=Class.forName("android.hardware.bydauto.gearbox.BYDAutoGearboxDevice");gear=gc.getMethod("getGearboxAutoModeType");gearbox=gc.getMethod("getInstance",Context.class).invoke(null,c.getApplicationContext());}catch(Throwable e){gearbox=null;}}
   String position=gearbox==null?"—":match(gc,get(gear,gearbox),"GEARBOX_AUTO_MODE_",
       new String[]{"P","R","N","D","S","M"},new String[]{"P","R","N","D","S","M"});
+  // V5.5.5 SI (Claude): the direct read fails on DiLink (no BYDAUTO_GEARBOX_GET in the manifest), which left
+  // the header at "BYD SEAL · —". Fall back to BydGear, the gear reader the floating map has used since V2.
+  if("—".equals(position))position=legacyGear(c);
   gearReading=new GearReading(now,position);
   if(!"—".equals(position))gearRetry.set(false);
+ }
+ private static BydGear legacy;private static long legacyTry=-60000;private static volatile String legacyStatus="not tried";
+ static String legacyGearStatus(){return legacyStatus;}
+ private static String legacyGear(Context c){
+  long now=SystemClock.elapsedRealtime();
+  if(legacy==null&&now-legacyTry>=30000){legacyTry=now;BydGear reader=new BydGear();legacyStatus=reader.init(c);if(reader.ready())legacy=reader;}
+  if(legacy==null)return "—";
+  int value=legacy.read();
+  switch(value){case BydGear.PARK:return "P";case BydGear.REVERSE:return "R";case BydGear.NEUTRAL:return "N";
+   case BydGear.DRIVE:return "D";case BydGear.FORWARD:return "S";default:return "—";}
  }
  private static volatile String voltageFailure="UNKNOWN";
  private static volatile String voltageDetail="SDK ยังไม่ตอบกลับ";
@@ -90,13 +103,13 @@ final class NatReadOnlyVehicle {
   bodyworkPermission=c.checkSelfPermission("android.permission.BYDAUTO_BODYWORK_GET");
   String g="—",f="—",r="—",v="—";
   pollGear(c);
-  if(body==null&&now-bodyTry>=30000){bodyTry=now;try{voltageStage="resolve Bodywork class and getter";bc=Class.forName("android.hardware.bydauto.bodywork.BYDAutoBodyworkDevice");try{door=bc.getMethod("getDoorState",int.class);}catch(NoSuchMethodException e){door=null;}try{voltage=bc.getMethod("getBatteryVoltageLevel");}catch(NoSuchMethodException e){voltage=null;}try{powerLevel=bc.getMethod("getPowerLevel");}catch(NoSuchMethodException ignored){powerLevel=null;}voltageStage="initialize Bodywork SDK";body=bc.getMethod("getInstance",Context.class).invoke(null,c.getApplicationContext());}catch(Throwable e){body=null;failure(e);}}
+  if(body==null&&now-bodyTry>=30000){bodyTry=now;try{voltageStage="resolve Bodywork class and getter";bc=Class.forName("android.hardware.bydauto.bodywork.BYDAutoBodyworkDevice");try{door=bc.getMethod("getDoorState",int.class);}catch(NoSuchMethodException e){door=null;}try{voltage=bc.getMethod("getBatteryVoltageLevel");}catch(NoSuchMethodException e){voltage=null;}try{powerLevel=bc.getMethod("getPowerLevel");}catch(NoSuchMethodException ignored){powerLevel=null;}voltageStage="initialize Bodywork SDK";body=bc.getMethod("getInstance",Context.class).invoke(null,new NatSdkReadContext(c.getApplicationContext(),"android.permission.BYDAUTO_BODYWORK_GET","android.permission.BYDAUTO_BODYWORK_COMMON"));}catch(Throwable e){body=null;failure(e);}}
   if(body==null||powerLevel==null)NatVehicleData.powerLevel(null,body==null?voltageFailure:"Unsupported on this firmware");
   else try{NatVehicleData.powerLevel(powerLevel.invoke(body),"Unmapped SDK power code");}
   catch(ReflectiveOperationException|RuntimeException issue){NatVehicleData.powerLevel(null,NatVehicleData.errorName(issue));}
   g=freshGear();
   if(body!=null){f=door("LEFT_FRONT")+" / "+door("RIGHT_FRONT");r=door("LEFT_REAR")+" / "+door("RIGHT_REAR");v=readVoltage(now);}
-  values=new Values(now,g,f,r,v);diag="Read-only SDK • gearbox="+(gearbox!=null)+" • bodywork="+(body!=null)+" • unknown values not inferred";
+  values=new Values(now,g,f,r,v);diag="Read-only SDK • gearbox="+(gearbox!=null||legacy!=null)+(gearbox==null&&legacy!=null?" (BydGear)":"")+" • bodywork="+(body!=null)+" • unknown values not inferred";
   if(BydBatteryPatch.isActive()&&("Normal".equals(v)||"Low".equals(v))
      &&(!v.equals(voltageStatus)||now-voltageRecorded>=180000)){
    NatHistoryStore.get(c).recordVoltageStatus(System.currentTimeMillis(),v);

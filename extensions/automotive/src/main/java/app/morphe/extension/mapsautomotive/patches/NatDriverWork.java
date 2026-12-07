@@ -45,7 +45,6 @@ final class NatDriverWork {
   at=s.elapsed;odo=s.mileage;wh=s.energy;speed=s.speedKmh;save(c);
  }
  private static synchronized String start(Context c){
-  if(!parked())return "ต้องจอดรถและมีข้อมูลความเร็วล่าสุด";
   if(active(c)!=null)return "มีช่วงงานเปิดอยู่";
   if(array(data(c),"history").length()>=365)return "ประวัติเต็ม 365 ช่วง • ส่งออกและล้างก่อน";
   JSONObject a=new JSONObject();long now=System.currentTimeMillis();put(a,"start",now);put(a,"day",date(now));put(a,"phase",NatDriverRules.WAIT);put(a,"tariff",NatV33Telemetry.tariff(c));put(a,"fixed",pref(c).getFloat("fixed",0));put(a,"target",pref(c).getFloat("target",2000));
@@ -54,7 +53,6 @@ final class NatDriverWork {
  }
  private static synchronized String transition(Context c,int next,String platform,String zone,double fare,double fees){
   JSONObject a=active(c);if(a==null)return "เริ่มงานก่อน";
-  if(!parked())return "เปลี่ยนสถานะหรือกรอกข้อมูลเมื่อจอดรถเท่านั้น";
   int phase=a.optInt("phase");if(!NatDriverRules.can(phase,next))return "ลำดับสถานะไม่ถูกต้อง";
   if(next==NatDriverRules.PICKUP){
    if(array(a,"trips").length()>=300)return "เต็ม 300 เที่ยวต่อช่วงงาน";

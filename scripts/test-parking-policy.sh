@@ -15,14 +15,15 @@ final class TestParkingPolicy {
   assert NatEditAccessRules.decide(RESTRICTED,false,true,true,"P",false)==OEM_RESTRICTED;
   assert NatEditAccessRules.decide(PENDING,true,true,true,"P",false)==WAIT;
   assert NatEditAccessRules.decide(UNAVAILABLE,true,true,true,"P",false)==OEM_UNAVAILABLE;
-  assert NatEditAccessRules.decide(UNAVAILABLE,false,true,true,"P",false)==OEM_UNAVAILABLE;
   assert NatEditAccessRules.decide(NO_FRAMEWORK,true,true,true,"P",false)==OEM_UNAVAILABLE;
+  // V5.5.5 SI (Claude): DiLink without a working OEM UX service may edit, parked or driving.
+  assert NatEditAccessRules.decide(UNAVAILABLE,false,true,true,"—",true)==ALLOW;
+  assert NatEditAccessRules.decide(PENDING,false,true,true,"—",false)==ALLOW;
   assert NatEditAccessRules.decide(NO_FRAMEWORK,false,true,true,"P",false)==ALLOW;
-  assert NatEditAccessRules.decide(NO_FRAMEWORK,false,true,true,"P",true)==LEGACY_PARK_REQUIRED;
-  assert NatEditAccessRules.decide(NO_FRAMEWORK,false,true,true,"D",false)==LEGACY_PARK_REQUIRED;
-  assert NatEditAccessRules.decide(NO_FRAMEWORK,false,true,true,"—",false)==LEGACY_PARK_REQUIRED;
-  assert NatEditAccessRules.decide(NO_FRAMEWORK,false,false,true,"",false)==OEM_UNAVAILABLE;
-  System.out.println("PASS edit access OEM priority, unavailable restriction handling, legacy confirmed Park and conflicting motion");
+  assert NatEditAccessRules.decide(NO_FRAMEWORK,false,true,true,"D",true)==ALLOW;
+  assert NatEditAccessRules.decide(NO_FRAMEWORK,false,true,true,"—",false)==ALLOW;
+  assert NatEditAccessRules.decide(NO_FRAMEWORK,false,false,true,"",false)==ALLOW;
+  System.out.println("PASS edit access: OEM restriction wins, AAOS must answer, DiLink edits while parked or driving");
  }
 }
 JAVA

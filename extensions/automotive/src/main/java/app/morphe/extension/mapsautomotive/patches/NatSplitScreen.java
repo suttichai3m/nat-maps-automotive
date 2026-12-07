@@ -118,6 +118,7 @@ final class NatSplitScreen {
   final NatNoticeBoard notices=new NatNoticeBoard();
   final java.util.Map<String,TextView> largeDisplayMetrics=new java.util.LinkedHashMap<>();
   NatCockpitLayout cockpit=NatCockpitLayout.parse("MD");boolean layoutDirty;
+  WeakReference<View> mapsCard;
   NatBydControl control;NatBatteryCardView headerGauge;TextView headerGear,headerReady,headerSpeed;Button dockStations;
   NatDashboardModel dashboard;String dashboardShown;
   int layout;
@@ -159,7 +160,26 @@ final class NatSplitScreen {
   s.location.stop();
   s.bearingAt=-1;s.bearing=s.turn=Double.NaN;
  }
+ /** V5.5.5 SI (Claude): Google Maps' own ETA / km / % card drawn at 70% (30% smaller), anchored to its
+  *  bottom-left corner, so more of the map shows. Layout is untouched; only the drawing scale changes. */
+ static final float MAPS_CARD_SCALE=.7f;
+ private static void shrinkMapsCard(State s,View panel){
+  View previous=s.mapsCard==null?null:s.mapsCard.get();
+  if(previous!=null&&previous!=panel)restoreMapsCard(s);
+  if(panel==null||panel.getWidth()<=0)return;
+  if(panel.getScaleX()!=MAPS_CARD_SCALE){
+   panel.setPivotX(panel.getLayoutDirection()==View.LAYOUT_DIRECTION_RTL?panel.getWidth():0);
+   panel.setPivotY(panel.getHeight());panel.setScaleX(MAPS_CARD_SCALE);panel.setScaleY(MAPS_CARD_SCALE);
+  }
+  s.mapsCard=new WeakReference<>(panel);
+ }
+ private static void restoreMapsCard(State s){
+  View card=s.mapsCard==null?null:s.mapsCard.get();
+  if(card!=null){card.setScaleX(1f);card.setScaleY(1f);}
+  s.mapsCard=null;
+ }
  private static void removeUi(State s){
+  restoreMapsCard(s);
   if(s.detailsDialog!=null)s.detailsDialog.dismiss();
   remove(s.control);s.control=null;s.headerGear=s.headerReady=s.headerSpeed=null;s.headerGauge=null;s.dockStations=null;s.dashboard=null;s.dashboardShown=null;
   remove(s.header);s.header=null;s.headerStatus=s.headerSoc=s.fullArrival=s.footerVoltage=s.navArrivalLabel=null;s.bydDetails=null;s.wheelValues=null;s.navCurrent=s.navDestination=s.navZoomGauge=s.navZoomSource=null;
@@ -317,8 +337,9 @@ final class NatSplitScreen {
   if(gauge!=null){gauge.showSignatureReading();label.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);}
   TextView value=gauge==null?text(a,"—",21,accent,true):gauge.value;
   if(gauge==null){
-   value.setSingleLine(true);
-   value.setAutoSizeTextTypeUniformWithConfiguration(12,"power".equals(id)?62:primary?44:22,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+   // V5.5.5 SI (Claude): two lines so a long unit (kWh/100 km) wraps under the number instead of being cut.
+   value.setSingleLine(false);value.setMaxLines(2);value.setLineSpacing(0,.9f);
+   value.setAutoSizeTextTypeUniformWithConfiguration(11,"power".equals(id)?62:primary?44:22,1,android.util.TypedValue.COMPLEX_UNIT_SP);
   }
   label.setTag("nat_metric_caption");value.setTag(id);s.largeDisplayMetrics.put(id,value);
   cell.addView(gauge==null?value:gauge,new LinearLayout.LayoutParams(-1,0,1));if(arrival)s.arrivalLabel=label;
@@ -753,11 +774,11 @@ final class NatSplitScreen {
   boolean compact=s.cockpit.has('D');
   s.navRoute=tripValue(a,s,numbers,"เวลาถึง",compact?21:30);
   s.navDistance=compact?tripValue(a,s,numbers,"ระยะทาง",21):null;
-  add(summary,numbers,dp(a,38));
+  add(summary,numbers,dp(a,compact?50:58)); // V5.5.5 SI (Claude): room for Thai captions and the ETA digits
   s.navDuration=text(a,"เวลาเดินทาง N/A",13,muted(s),false);
   s.navDuration.setSingleLine(true);
   s.navDuration.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-  add(summary,s.navDuration,dp(a,18));
+  add(summary,s.navDuration,dp(a,22));
   add(panel,summary,-2);
   s.notice=text(a,"",13,muted(s),true);s.notice.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
   s.notice.setMaxLines(2);s.notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -797,10 +818,10 @@ final class NatSplitScreen {
  }
  private static TextView tripValue(Activity a,State s,LinearLayout row,String title,int maxSize){
   LinearLayout cell=vertical(a);row.addView(cell,new LinearLayout.LayoutParams(0,-1,1));
-  add(cell,text(a,title,11,muted(s),false),dp(a,15));
+  add(cell,text(a,title,11,muted(s),false),dp(a,19));
   TextView value=text(a,"N/A",maxSize,fg(s),true);value.setSingleLine(true);
   value.setAutoSizeTextTypeUniformWithConfiguration(12,maxSize,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-  add(cell,value,dp(a,23));
+  cell.addView(value,new LinearLayout.LayoutParams(-1,0,1));
   return value;
  }
  private static void refreshNavigation(Activity a,State s,NatNavigationCard.RouteRead route){
@@ -950,7 +971,7 @@ final class NatSplitScreen {
   brand.setMaxLines(2);brand.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
   header.addView(brand,new LinearLayout.LayoutParams(Math.min(dp(a,320),s.host.getWidth()/3),-1));
   header.addView(new View(a),new LinearLayout.LayoutParams(0,1,1));
-  s.headerReady=text(a,"READY —",18,muted(s),true);
+  s.headerReady=text(a,"READY —",20,muted(s),true);
   header.addView(s.headerReady,new LinearLayout.LayoutParams(dp(a,98),-1));
   s.headerGear=text(a,"BYD SEAL · —",14,muted(s),false);
   s.headerGear.setSingleLine();header.addView(s.headerGear,new LinearLayout.LayoutParams(dp(a,100),-1));
@@ -1082,6 +1103,7 @@ final class NatSplitScreen {
   State s=states.get(a);if(s!=null&&active(a)&&(a.hasWindowFocus()||s.rescue!=null&&s.rescue.showingDetails()||s.detailsDialog!=null&&s.detailsDialog.isShowing())){
    NatPrediction.Snapshot forecast=NatPrediction.freshSnapshot();
    NatNavigationCard.RouteRead route=NatNavigationCard.splitRead(root,forecast);
+   shrinkMapsCard(s,route==null?null:route.panel.get());
    if(s.smartButton!=null){
     String accessibility=SendToCarLinks.hasPendingRoute()?"Settings • มีปลายทางรอ":"Settings";
     if(!android.text.TextUtils.equals(accessibility,s.smartButton.getContentDescription()))s.smartButton.setContentDescription(accessibility);
@@ -1090,10 +1112,15 @@ final class NatSplitScreen {
     s.dockStations.setTextColor(Boolean.TRUE.equals(layer)?blue(s):muted(s));}
    if(s.headerGear!=null){
     NatVehicleData.Reading ready=NatVehicleData.get("Vehicle READY");
-    boolean liveReady=ready!=null&&ready.fresh()&&"YES".equals(ready.value);
-    set(s.headerReady,liveReady?"READY":ready!=null&&ready.fresh()?"NOT READY":"READY —");
+    String liveGear=NatReadOnlyVehicle.freshGear();
+    // V5.5.5 SI (Claude): READY from the SDK power level; when that is unreadable, a driving gear read from
+    // the gearbox (D, R, N, S) is itself proof of READY on BYD. P alone never shows READY.
+    boolean gearReady="D".equals(liveGear)||"R".equals(liveGear)||"N".equals(liveGear)||"S".equals(liveGear);
+    boolean sdkKnown=ready!=null&&ready.fresh();
+    boolean liveReady=sdkKnown?"YES".equals(ready.value):gearReady;
+    set(s.headerReady,liveReady?"READY":sdkKnown?"NOT READY":"READY —");
     s.headerReady.setTextColor(liveReady?NatBatteryColor.resolve(100,s.dark,muted(s)):muted(s));
-    set(s.headerGear,"BYD SEAL · "+NatReadOnlyVehicle.freshGear());
+    set(s.headerGear,"BYD SEAL · "+liveGear);
     set(s.headerSpeed,fmt(freshSpeed(NatV33Telemetry.fast(),SystemClock.elapsedRealtime()),"km/h"));
    }
    if(s.headerStatus!=null){
@@ -1181,7 +1208,7 @@ final class NatSplitScreen {
   }
   NatV36Daily.Summary times=NatV36Daily.read(a);set(s.todayDuration,times==null?"—":NatV36Daily.duration(times.moving));
   double observed=t!=null&&t.detailPairs>0?Math.max(0,t.observedNet):Double.NaN,covered=t!=null&&t.detailPairs>0?t.observedKm:Double.NaN;
-  set(s.todayRate,fmt(NatDailyMath.forecastRate(observed,covered),"kWh/100km"));double per=NatDailyMath.perKm(NatDailyMath.cost(observed,price),covered);set(s.todayPerKm,Double.isFinite(per)?String.format(Locale.US,"฿%.2f/km",per):"—");
+  set(s.todayRate,unitBreak(fmt(NatDailyMath.forecastRate(observed,covered),"kWh/100km")));double per=NatDailyMath.perKm(NatDailyMath.cost(observed,price),covered);set(s.todayPerKm,Double.isFinite(per)?String.format(Locale.US,"฿%.2f/km",per):"—");
   if(t==null)set(s.dayNote,"รอข้อมูลรถ • เริ่มนับจากการเปิดแอปวันนี้");
   else {
    double missing=Math.max(0,t.km-t.observedKm);
@@ -1310,7 +1337,7 @@ final class NatSplitScreen {
   }else if(!Double.isFinite(energy)&&route!=null&&f!=null&&route.session==f.session&&route.routeVersion==f.routeVersion&&f.routeVersion==NatNativeGuidance.routeVersion()&&s.forecastVersion==route.routeVersion&&s.forecastPanel!=null&&s.forecastPanel.get()!=null&&s.forecastPanel.get()==route.panel.get()&&NatFieldRules.hold(now,s.forecastAt,f.session,s.forecastSession,route.soc,s.forecastSoc,route.km,s.forecastKm)){
    energy=s.forecastEnergy;energyKm=s.forecastKm;held=true;
   }else if(route==null||f==null||f.session!=s.forecastSession||s.forecastPanel==null||s.forecastPanel.get()!=route.panel.get()){s.forecastAt=-1;s.forecastPanel=null;}
-  set(s.remaining,fmt(energy,"kWh"));set(s.rate,fmt(NatDailyMath.forecastRate(energy,energyKm),"kWh/100km"));
+  set(s.remaining,fmt(energy,"kWh"));set(s.rate,unitBreak(fmt(NatDailyMath.forecastRate(energy,energyKm),"kWh/100km")));
   metricLabel(s.remaining,held?"พลังงาน • ล่าสุด":estimated?"พลังงานที่ต้องใช้อีก ≈":"พลังงานที่ต้องใช้อีก (Maps)");
   metricLabel(s.rate,held?"สิ้นเปลือง • ล่าสุด":estimated?"สิ้นเปลืองคาดการณ์ ≈":"สิ้นเปลืองคาดการณ์ (Maps)");
   set(s.distance,route!=null&&Double.isFinite(route.km)?routeDistance(route.km):"—");
@@ -1340,8 +1367,10 @@ final class NatSplitScreen {
   module(s,"tripDistance",tele==null?"N/A":fmt(history.tripDistance(),"km"));
   double month=history.monthlyDrivingCost();
   module(s,"monthlyCost",Double.isFinite(month)?String.format(Locale.US,"฿%.2f",month):"N/A");
-  module(s,"tripCost",finalMatch&&!held&&Double.isFinite(energy)
-       ?String.format(Locale.US,"฿%.2f",NatDailyMath.cost(energy,NatV33Telemetry.tariff(a))):"N/A");
+  // V5.5.5 SI (Claude): Trip Cost was N/A whenever the energy came from NAT's estimate or the last verified
+  // forecast. Any finite remaining energy now prices the trip; "≈" marks an estimate or a held value.
+  module(s,"tripCost",Double.isFinite(energy)
+       ?(finalMatch&&!held?"":"≈ ")+String.format(Locale.US,"฿%.2f",NatDailyMath.cost(energy,NatV33Telemetry.tariff(a))):"N/A");
   if(extra!=null){
    String[] front=extra.front==null?new String[0]:extra.front.split(" / ",-1);
    String[] rear=extra.rear==null?new String[0]:extra.rear.split(" / ",-1);
@@ -1357,7 +1386,13 @@ final class NatSplitScreen {
 
  }
  private static void module(State s,String key,String value){
-  TextView text=s.largeDisplayMetrics.get(key);if(text!=null)set(text,value);
+  TextView text=s.largeDisplayMetrics.get(key);if(text!=null)set(text,unitBreak(value));
+ }
+ /** V5.5.5 SI (Claude): puts a long unit on its own line: "19.8 kWh/100 km" → "19.8\nkWh/100 km". */
+ static String unitBreak(String value){
+  if(value==null)return null;
+  int i=value.indexOf(" kWh/");if(i<0)i=value.indexOf(" km/kWh");
+  return i>0&&value.indexOf('\n')<0?value.substring(0,i)+"\n"+value.substring(i+1):value;
  }
  private static void wheel(State s,String key,String[] values,int index){
   module(s,key,values.length>index&&!values[index].equals("—")?values[index]:"N/A");

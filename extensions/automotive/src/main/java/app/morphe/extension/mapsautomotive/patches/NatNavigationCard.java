@@ -262,8 +262,8 @@ final class NatNavigationCard {
         boolean signalLost=gpsLost||!NatNativeGuidance.freshRouteProgress(now)&&!idle;
         NatRouteBattery.Reading candidate=finalArrival(route,forecast,signalLost);
         NatRouteBattery.Reading shared=FINAL_ARRIVAL.update(candidate,version,
-                BydBatteryPatch.arrivalForecastSession(),now,identity&&NatNativeGuidance.freshRouteProgress(now),rerouting||NatNativeGuidance.confirmedEnd()||!enabled);
-        if(enabled&&idle&&!rerouting&&!NatNativeGuidance.confirmedEnd()&&shared.percent==null&&candidate.freshPercent()!=null)shared=candidate;
+                BydBatteryPatch.arrivalForecastSession(),now,identity&&NatNativeGuidance.freshRouteProgress(now),rerouting||NatNativeGuidance.confirmedEnd()||NatNativeGuidance.routeEnded()||!enabled); // V5.5.5: cancel clears
+        if(enabled&&idle&&!rerouting&&!NatNativeGuidance.confirmedEnd()&&!NatNativeGuidance.routeEnded()&&shared.percent==null&&candidate.freshPercent()!=null)shared=candidate;
         if(rerouting)arrivalReason="Rerouting";
         else if(!enabled)arrivalReason="Disabled or no active view";
         else if(shared.stale)arrivalReason="Last verified reading; fresh arrival unavailable";
@@ -287,7 +287,7 @@ final class NatNavigationCard {
     private static String elapsedLabel(long now,long at){return at<0||now<at?"—":(now-at)/1000+" s";}
 
     static String arrivalStatus(NatRouteBattery.Reading reading) {
-        if(reading.percent==null)return NatNativeGuidance.rerouting()?"RECALCULATING":NatNativeGuidance.confirmedEnd()?"NO ACTIVE ROUTE":"Waiting for estimate";
+        if(reading.percent==null)return NatNativeGuidance.rerouting()?"RECALCULATING":NatNativeGuidance.confirmedEnd()||NatNativeGuidance.routeEnded()?"NO ACTIVE ROUTE":"Waiting for estimate";
         String source=reading.source.name().replace('_',' ');
         long age=Math.max(0,android.os.SystemClock.elapsedRealtime()-reading.at)/1000;
         return reading.stale ? (reading.identityUnknown?"Latest route":"Last Known")+" · "+(age<60?age+" s":age/60+" min")+" · "+source : source;

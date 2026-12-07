@@ -13,6 +13,14 @@ public final class NatNativeGuidance {
     private static volatile Snapshot latest;
     private static volatile long reroutingAt = -1;
     private static volatile long idleAt = -1, progressAt = -1;
+    /** V5.5.5 SI (Claude): when the current run of "no route" began; -1 while a route is present. */
+    private static volatile long idleSince = -1;
+    static final long ROUTE_ENDED_MS = 20_000;
+    /** No native route for 20 s straight: navigation was cancelled or ended. A short gap (GPS, restart) is not. */
+    static boolean routeEnded() {
+        long since = idleSince, now = SystemClock.elapsedRealtime();
+        return since >= 0 && verifiedIdle() && now - since >= ROUTE_ENDED_MS;
+    }
 
     static boolean verifiedIdle() {
         long age = SystemClock.elapsedRealtime() - idleAt;
@@ -107,7 +115,7 @@ public final class NatNativeGuidance {
         nativeAt=SystemClock.elapsedRealtime();
         if (model == null) {
             latest = null;
-            idleAt = -1;
+            idleAt = -1; idleSince = -1;
             reason = "Native callback did not include a model";
             return;
         }
@@ -122,7 +130,7 @@ public final class NatNativeGuidance {
             boolean rerouting = b.rerouting.getBoolean(model);
             long now = SystemClock.elapsedRealtime();
             reroutingAt = rerouting ? now : -1;
-            idleAt = -1;
+            idleAt = -1; idleSince = -1;
             if (rerouting || (progress != null && b.arrived.getBoolean(progress))) {
                 invalidateManeuvers();
                 confirmedEnd = !rerouting;
@@ -138,7 +146,7 @@ public final class NatNativeGuidance {
                     latest = null;
                     routePresent = false;
                     progressAt = -1;
-                    idleAt = now;
+                    idleAt = now; if (idleSince < 0) idleSince = now;
                     reason = "No on-route native progress";
                 }
                 return;
@@ -247,7 +255,7 @@ public final class NatNativeGuidance {
         latest=null;routeIdentity.clear();routePresent=false;progressAt=-1;reason="Waiting for a fresh Native Maps route";
     }
     static synchronized void invalidateForGps(){latest=null;progressAt=-1;reason="Waiting for native guidance after GPS change";}
-    static synchronized void invalidate() { routeVersion++;invalidateManeuvers();idleAt=-1;reroutingAt=-1; }
+    static synchronized void invalidate() { routeVersion++;invalidateManeuvers();idleAt=-1;idleSince=-1;reroutingAt=-1; }
 
     private static final class Bindings {
         final Field progress,rerouting,route,routeSteps,current,onRoute,arrived,meters,next,previous,number,segmentMeters,kind,side,text,icon;

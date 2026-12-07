@@ -46,6 +46,9 @@ final class NatTariffDialog {
         entry.setGravity(android.view.Gravity.CENTER);
         entry.setText(String.format(Locale.US, "%.2f", NatV33Telemetry.manualTariff(activity)));
         body.addView(entry);
+        // V5.5.5 SI (Claude): open NAT's numeric keypad on tap; the DiLink soft keyboard is unreliable here.
+        entry.setFocusable(false);entry.setCursorVisible(false);
+        entry.setOnClickListener(v->NatReceiptKeypad.show(activity,entry,()->NatUiInteraction.canEdit(activity),"ค่าไฟ · บาท/kWh",2,100));
         android.widget.CheckBox receiptRate=new android.widget.CheckBox(ui);
         receiptRate.setText("ใช้ราคาเฉลี่ยจากใบเสร็จสำหรับค่าเดินทางประมาณ");
         receiptRate.setChecked(NatV33Telemetry.useReceiptTariff(activity));

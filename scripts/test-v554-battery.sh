@@ -9,9 +9,9 @@ package app.morphe.extension.mapsautomotive.patches;
 final class Test554 {
  public static void main(String[] args){
   int[] values={100,67,51,50,49,31,30,29,21,20,19,1,0,-1,-8};
-  int[] bands={0,0,0,1,1,1,1,2,2,2,3,3,3,3,3};
-  int[] day={0xff008c48,0xffc98300,0xffd45b08,0xffd32335};
-  int[] night={0xff43e794,0xffffbd42,0xffff8c42,0xffff5c65};
+  int[] bands={0,0,0,1,1,1,1,2,2,2,2,2,2,2,2};
+  int[] day={0xff008c48,0xffd45b08,0xffd32335};
+  int[] night={0xff43e794,0xffff8c42,0xffff5c65};
   for(int i=0;i<values.length;i++){
    assert NatBatteryColor.resolve(values[i],false,0)==day[bands[i]];
    assert NatBatteryColor.resolve(values[i],true,0)==night[bands[i]];

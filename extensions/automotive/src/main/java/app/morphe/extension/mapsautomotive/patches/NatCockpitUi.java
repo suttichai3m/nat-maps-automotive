@@ -42,6 +42,7 @@ final class NatCockpitUi {
         AlertDialog dialog=NatCockpitStyle.dialog(a).setTitle("Customize Bottom Dock").setView(scroll)
                 .setNeutralButton("ค่าเดิม",null).setNegativeButton("ยกเลิก",null).setPositiveButton("บันทึก",null).create();
         Runnable draft=()->settings.edit().putString("dock_draft",dockValue(order,enabled)).apply();
+        dialog.setOnCancelListener(d->settings.edit().remove("dock_draft").apply()); // V5.5.5: back = cancel
         Runnable[] draw=new Runnable[1];
         draw[0]=()->{
             rows.removeAllViews();
@@ -174,6 +175,10 @@ final class NatCockpitUi {
             TextView title=new TextView(a);title.setText(labels[i]+" · THB/kWh");box.addView(title);
             EditText edit=fields[i]=new EditText(a);NatReceiptKeypad.numericInput(edit);
             edit.setText(prefs(a).getString("tariff_"+i,String.format(java.util.Locale.US,"%.2f",NatV33Telemetry.manualTariff(a))));box.addView(edit);
+            // V5.5.5 SI (Claude): DiLink often shows no soft keyboard for this field; open NAT's numeric keypad.
+            String keypadTitle=labels[i]+" · บาท/kWh";
+            edit.setFocusable(false);edit.setCursorVisible(false);
+            edit.setOnClickListener(v->NatReceiptKeypad.show(a,edit,()->NatUiInteraction.canEdit(a),keypadTitle,2,100));
         }
         AlertDialog dialog=NatCockpitStyle.dialog(a).setTitle("Charging rate profiles").setView(box)
                 .setNeutralButton("อัตราหลัก",(d,w)->a.getWindow().getDecorView().post(()->NatTariffDialog.show(a,applied)))
