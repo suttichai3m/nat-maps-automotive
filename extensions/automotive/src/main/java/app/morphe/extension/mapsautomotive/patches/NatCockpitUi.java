@@ -16,18 +16,23 @@ final class NatCockpitUi {
     static final String[] LABELS={"EV Map","Stations","Smart EV","Favorites","Snow","Overdrive",
             "Diagnostic Show","Layout","Day / Night","Settings"};
     static final String[] ICONS={"◈","ϟ","◆","☆","❄","↗","◉","▥","☀","⚙"};
-    private static final String DEFAULT_DOCK="0123456789", MANDATORY="789";
+    private static final String DEFAULT_DOCK="0123456789";
     static SharedPreferences prefs(Activity a){return a.getSharedPreferences("nat_cockpit_v53",0);}
     static String dock(Activity a){
         String saved=prefs(a).getString("dock",DEFAULT_DOCK);
         LinkedHashSet<Character> ids=new LinkedHashSet<>();
         for(char id:saved.toCharArray())if(DEFAULT_DOCK.indexOf(id)>=0)ids.add(id);
-        for(char id:MANDATORY.toCharArray())ids.add(id);
         StringBuilder out=new StringBuilder();ids.forEach(out::append);return out.toString();
     }
+    private static String dockValue(List<Character> order,LinkedHashSet<Character> enabled){
+        StringBuilder value=new StringBuilder();
+        for(char id:order)if(enabled.contains(id))value.append(id);
+        return value.toString();
+    }
+
     static void dockEditor(Activity a,Runnable applied){
-        if(!allowed(a))return;
-        String stored=dock(a);
+        SharedPreferences settings=prefs(a);
+        String stored=settings.getString("dock_draft",dock(a));
         List<Character> order=new ArrayList<>();
         for(char id:(stored+DEFAULT_DOCK).toCharArray())if(!order.contains(id))order.add(id);
         LinkedHashSet<Character> enabled=new LinkedHashSet<>();
@@ -36,6 +41,7 @@ final class NatCockpitUi {
         ScrollView scroll=new ScrollView(a);scroll.addView(rows);
         AlertDialog dialog=NatCockpitStyle.dialog(a).setTitle("Customize Bottom Dock").setView(scroll)
                 .setNeutralButton("ค่าเดิม",null).setNegativeButton("ยกเลิก",null).setPositiveButton("บันทึก",null).create();
+        Runnable draft=()->settings.edit().putString("dock_draft",dockValue(order,enabled)).apply();
         Runnable[] draw=new Runnable[1];
         draw[0]=()->{
             rows.removeAllViews();
@@ -43,25 +49,32 @@ final class NatCockpitUi {
                 int index=i;char id=order.get(index);
                 LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);rows.addView(row);
                 CheckBox box=new CheckBox(a);box.setText(ICONS[id-'0']+"  "+LABELS[id-'0']);box.setChecked(enabled.contains(id));
-                box.setEnabled(MANDATORY.indexOf(id)<0);row.addView(box,new LinearLayout.LayoutParams(0,-2,1));
-                box.setOnCheckedChangeListener((v,on)->{if(on)enabled.add(id);else enabled.remove(id);});
+                row.addView(box,new LinearLayout.LayoutParams(0,-2,1));
+                box.setOnCheckedChangeListener((v,on)->{if(on)enabled.add(id);else enabled.remove(id);draft.run();});
                 Button up=new Button(a);up.setText("↑");up.setContentDescription("ย้าย "+LABELS[id-'0']+" ขึ้น");
                 up.setEnabled(index>0);row.addView(up);
-                up.setOnClickListener(v->{java.util.Collections.swap(order,index,index-1);draw[0].run();});
+                up.setOnClickListener(v->{java.util.Collections.swap(order,index,index-1);draft.run();draw[0].run();});
             }
         };
         draw[0].run();dialog.show();
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+            if(!allowed(a))return;
             order.clear();enabled.clear();
             for(char id:DEFAULT_DOCK.toCharArray()){order.add(id);enabled.add(id);}
-            draw[0].run();
+            draft.run();draw[0].run();
+        });
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v->{
+            settings.edit().remove("dock_draft").apply();dialog.dismiss();
         });
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(!allowed(a))return;
-            StringBuilder value=new StringBuilder();
-            for(char id:order)if(enabled.contains(id))value.append(id);
-            if(save(a,"dock",value.toString())){dialog.dismiss();applied.run();}
+            String value=dockValue(order,enabled);
+            if(save(a,"dock",value)){
+                settings.edit().remove("dock_draft").apply();dialog.dismiss();applied.run();
+                Toast.makeText(a,"บันทึกแล้ว",Toast.LENGTH_SHORT).show();
+            }
         });
+        NatUiInteraction.protectEditor(a,dialog,rows);
     }
     static void selectPanel(Activity a,char selected,Consumer<Character> use){
         char[] ids={'N','D','C'};

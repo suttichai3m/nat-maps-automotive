@@ -28,7 +28,7 @@ final class NatDashboardSettings {
             m.restore(p.getString("order",""),p.getString("enabled",""));
             if(p.getInt("schema",1)<2)m.migratePinnedBatteries();
         }
-        m.large=p.getBoolean("large",false);m.header=p.getBoolean("header",true);
+        m.large=p.getBoolean("large",m.large);m.header=p.getBoolean("header",true);
         m.batteryArt=p.getBoolean("battery_art",true);return m;
     }
     static boolean header(Context c){return prefs(c).getBoolean("header",true);}
@@ -58,7 +58,7 @@ final class NatDashboardSettings {
     private static void event(String name){ReportLog.i("NAT Dashboard",name);}
     private static void draft(Context c,NatDashboardModel m){fields(prefs(c).edit(),"draft_",m).apply();}
     static void show(Activity a,Runnable applied){
-        NatUiInteraction.whenEditable(a,()->open(a,applied));
+        if(a!=null&&!a.isFinishing()&&!a.isDestroyed())open(a,applied);
     }
     private static void open(Activity a,Runnable applied){
         NatDashboardModel m=load(a);
@@ -97,7 +97,7 @@ final class NatDashboardSettings {
             LinearLayout tools=new LinearLayout(a);content.addView(tools);
             button(tools,"Show All",()->{m.apply(4);draft(a,m);redraw[0].run();});
             button(tools,"Hide All",()->{m.enabled.clear();m.preset=5;draft(a,m);redraw[0].run();});
-            button(tools,"Reset Default",()->{m.apply(0);m.large=false;m.header=true;m.batteryArt=true;draft(a,m);redraw[0].run();});
+            button(tools,"Reset Default",()->{m.apply(0);m.large=true;m.header=true;m.batteryArt=true;draft(a,m);redraw[0].run();});
             checkbox(content,"Large display",m.large,b->{m.large=b;draft(a,m);});
             checkbox(content,"Battery artwork in large-number view",m.batteryArt,b->{m.batteryArt=b;draft(a,m);});
             TextView preview=new TextView(a);content.addView(preview);showPreview(preview,m);
@@ -131,19 +131,7 @@ final class NatDashboardSettings {
             scroll.post(()->scroll.scrollTo(0,position));
         };
         redraw[0].run();dialog.show();
-        Runnable guard=new Runnable(){
-            @Override public void run(){
-                if(!dialog.isShowing())return;
-                if(!NatUiInteraction.canEdit(a)){
-                    draft(a,m);event("SETTINGS_DRAFT_RETAINED");
-                    Toast.makeText(a,NatUiInteraction.reason()+" · เก็บค่าร่างไว้แล้ว",Toast.LENGTH_LONG).show();
-                    dialog.dismiss();return;
-                }
-                scroll.postDelayed(this,1000);
-            }
-        };
-        scroll.postDelayed(guard,1000);
-        dialog.setOnDismissListener(d->scroll.removeCallbacks(guard));
+        NatUiInteraction.protectEditor(a,dialog,content);
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             event("SETTINGS_SAVE_REQUEST");
             if(!NatUiInteraction.canEdit(a)||!save(a,m)){
@@ -152,6 +140,7 @@ final class NatDashboardSettings {
                     +" · เก็บค่าร่างไว้แล้ว",Toast.LENGTH_LONG).show();return;
             }
             event("SETTINGS_SAVE_SUCCESS");dialog.dismiss();applied.run();event("SETTINGS_APPLIED");
+            Toast.makeText(a,"บันทึกแล้ว",Toast.LENGTH_SHORT).show();
         });
     }
     private static void showPreview(TextView view,NatDashboardModel model){

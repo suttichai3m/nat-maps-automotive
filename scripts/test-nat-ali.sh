@@ -24,5 +24,5 @@ final class TestAli {
  }
 }
 JAVA
-javac --release 17 -encoding UTF-8 -d "$out" "$p/NatDailyMath.java" "$p/NatAliCommand.java" "$out/TestAli.java"
+javac --release 17 -encoding UTF-8 -d "$out" "$p/NatDailyMath.java" "extensions/automotive/src/disabledAli/${p#extensions/automotive/src/main/}/NatAliCommand.java" "$out/TestAli.java"
 java -ea -cp "$out" app.morphe.extension.mapsautomotive.patches.TestAli

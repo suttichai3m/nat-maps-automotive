@@ -27,7 +27,10 @@ public final class NatNativeGuidance {
     private static volatile WeakReference<Object> routeIdentity = new WeakReference<>(null);
     private static volatile long routeVersion;
     static long routeVersion(){return routeVersion;}
-    static boolean hasRouteIdentity(){return routeIdentity.get()!=null;}
+    private static volatile boolean routePresent;
+    private static volatile boolean confirmedEnd;
+    static boolean hasRouteIdentity(){return routePresent&&routeIdentity.get()!=null;}
+    static boolean confirmedEnd(){return confirmedEnd;}
     static boolean freshRouteProgress(long now){long at=progressAt;return at>=0&&now>=at&&now-at<=8_000;}
     private static long hookCalls;
     private static int routeEntries,chainCount,rejected,duplicates;
@@ -122,6 +125,7 @@ public final class NatNativeGuidance {
             idleAt = -1;
             if (rerouting || (progress != null && b.arrived.getBoolean(progress))) {
                 invalidateManeuvers();
+                confirmedEnd = !rerouting;
                 reason = rerouting ? "REROUTING" : "Native arrival confirmed";
                 return;
             }
@@ -131,7 +135,9 @@ public final class NatNativeGuidance {
                     latest = null;
                     reason = "Native progress temporarily missing";
                 } else {
-                    invalidateManeuvers();
+                    latest = null;
+                    routePresent = false;
+                    progressAt = -1;
                     idleAt = now;
                     reason = "No on-route native progress";
                 }
@@ -140,6 +146,7 @@ public final class NatNativeGuidance {
             Object route=b.route.get(progress);
             if (route == null) {
                 latest = null;
+                routePresent = false;
                 reason = "Native model temporarily missing route identity";
                 return;
             }
@@ -147,6 +154,8 @@ public final class NatNativeGuidance {
                 routeIdentity=new WeakReference<>(route);
                 routeVersion++;
             }
+            routePresent=true;
+            confirmedEnd=false;
             boolean onRoute=b.onRoute.getBoolean(progress);
             progressAt=onRoute?now:-1;
             Object step=b.current.get(progress);
@@ -235,7 +244,7 @@ public final class NatNativeGuidance {
 
     static synchronized void invalidateManeuvers() {
         if(latest!=null||routeIdentity.get()!=null)routeVersion++;
-        latest=null;routeIdentity.clear();progressAt=-1;reason="Waiting for a fresh Native Maps route";
+        latest=null;routeIdentity.clear();routePresent=false;progressAt=-1;reason="Waiting for a fresh Native Maps route";
     }
     static synchronized void invalidateForGps(){latest=null;progressAt=-1;reason="Waiting for native guidance after GPS change";}
     static synchronized void invalidate() { routeVersion++;invalidateManeuvers();idleAt=-1;reroutingAt=-1; }

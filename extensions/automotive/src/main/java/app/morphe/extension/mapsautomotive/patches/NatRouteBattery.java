@@ -9,18 +9,21 @@ final class NatRouteBattery {
         return !pending&&uiSession>=0&&uiSession==forecastSession&&uiVersion==forecastVersion
                 &&uiVersion==activeVersion&&NatSplitMath.validSoc(finalSoc)?finalSoc:null;
     }
-    private static final long HOLD_MS = 125_000;
     enum Source { NATIVE_MAPS, NAT_ESTIMATED, UNAVAILABLE }
 
     static final class Reading {
         final Integer percent;
         final Source source;
         final long routeVersion, at;
-        final boolean stale;
+        final boolean stale, identityUnknown;
         Reading(Integer percent,Source source,long routeVersion,long at,boolean stale){
-            this.percent=percent;this.source=source;this.routeVersion=routeVersion;this.at=at;this.stale=stale;
+            this(percent,source,routeVersion,at,stale,false);
         }
-        Reading held(){return new Reading(percent,source,routeVersion,at,true);}
+        private Reading(Integer percent,Source source,long routeVersion,long at,boolean stale,boolean identityUnknown){
+            this.percent=percent;this.source=source;this.routeVersion=routeVersion;this.at=at;
+            this.stale=stale;this.identityUnknown=identityUnknown;
+        }
+        Reading held(boolean identityUnknown){return new Reading(percent,source,routeVersion,at,true,identityUnknown);}
         Integer freshPercent(){return stale?null:percent;}
     }
 
@@ -38,9 +41,9 @@ final class NatRouteBattery {
 
     static boolean canHold(Reading reading,long version,long now,boolean blocked) {
         return !blocked&&reading!=null&&reading.percent!=null&&reading.routeVersion==version
-               &&NatSplitMath.fresh(now,reading.at,HOLD_MS);
+               &&reading.at>=0&&now>=reading.at;
     }
-    /** Owned by the Maps view. Unknown data may age, but unverified identity cannot extend it. */
+    /** Session memory. Historical readings are display-only until a new validated sample arrives. */
     static final class Hold {
         private Reading last;
         private long session=-1;
@@ -49,13 +52,13 @@ final class NatRouteBattery {
 
         Reading update(Reading candidate,long version,long activeSession,long now,
                        boolean identityVerified,boolean invalidated) {
-            if(invalidated||last!=null&&(last.routeVersion!=version||session!=activeSession))last=null;
+            if(invalidated||last!=null&&(last.routeVersion!=version||activeSession>=0&&session>=0&&session!=activeSession))last=null;
             if(!invalidated&&candidate.freshPercent()!=null&&candidate.routeVersion==version&&(last==null||candidate.at>=last.at)){
                 last=candidate;
                 session=activeSession;
                 return candidate;
             }
-            if(canHold(last,version,now,invalidated||!identityVerified))return last.held();
+            if(canHold(last,version,now,invalidated))return last.held(!identityVerified||activeSession<0);
             last=null;
             return new Reading(null,Source.UNAVAILABLE,version,now,false);
         }

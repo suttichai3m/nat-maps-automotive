@@ -38,7 +38,7 @@ final class NatUiInteraction {
     }
     static void protectEditor(Activity a,AlertDialog dialog,View form){
         java.util.IdentityHashMap<View,Boolean> disabled=new java.util.IdentityHashMap<>();
-        form.post(new Runnable(){
+        new Runnable(){
             @Override public void run(){
                 if(!usable(a)||!dialog.isShowing())return;
                 NatEditAccessRules.Decision current=decision(a);
@@ -59,7 +59,7 @@ final class NatUiInteraction {
                 }
                 form.postDelayed(this,500);
             }
-        });
+        }.run();
     }
     private static void setEditingEnabled(View view,java.util.Map<View,Boolean> disabled){
         disabled.put(view,view.isEnabled());view.setEnabled(false);

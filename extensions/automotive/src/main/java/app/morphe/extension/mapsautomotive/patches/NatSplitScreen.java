@@ -118,7 +118,7 @@ final class NatSplitScreen {
   final NatNoticeBoard notices=new NatNoticeBoard();
   final java.util.Map<String,TextView> largeDisplayMetrics=new java.util.LinkedHashMap<>();
   NatCockpitLayout cockpit=NatCockpitLayout.parse("MD");boolean layoutDirty;
-  NatBydControl control;TextView headerGear,headerSpeed;Button dockStations;
+  NatBydControl control;TextView headerGear,headerReady,headerSpeed;Button dockStations;
   NatDashboardModel dashboard;String dashboardShown;
   int layout;
   long bearingAt=-1,started,lastEvidence=-1,retryAt;
@@ -161,7 +161,7 @@ final class NatSplitScreen {
  }
  private static void removeUi(State s){
   if(s.detailsDialog!=null)s.detailsDialog.dismiss();
-  remove(s.control);s.control=null;s.headerGear=s.headerSpeed=null;s.dockStations=null;s.dashboard=null;s.dashboardShown=null;
+  remove(s.control);s.control=null;s.headerGear=s.headerReady=s.headerSpeed=null;s.dockStations=null;s.dashboard=null;s.dashboardShown=null;
   remove(s.header);s.header=null;s.headerStatus=s.headerSoc=s.fullArrival=s.footerVoltage=s.navArrivalLabel=null;s.bydDetails=null;s.wheelValues=null;s.navCurrent=s.navDestination=s.navZoomGauge=s.navZoomSource=null;
   if(s.rescue!=null){s.rescue.closeDetails();remove(s.rescue.view);}s.rescue=null;s.normalMetrics=s.modules=null;s.notice=s.thenTitle=s.footerNotice=null;s.largeDisplayMetrics.clear();
   s.navTimeline=null;s.navDiagnostic=null;s.maneuverInput=s.maneuverRendered=s.viewCandidates=s.notificationCandidates=0;
@@ -757,9 +757,9 @@ final class NatSplitScreen {
    LinearLayout cell=(LinearLayout)numbers.getChildAt(i);
    cell.getChildAt(1).getLayoutParams().height=dp(a,22);
   }
-  add(summary,numbers,dp(a,compact?40:54));
+  add(summary,numbers,dp(a,compact?30:40));
   s.navDuration=text(a,"เวลาเดินทาง N/A",13,muted(s),false);
-  add(summary,s.navDuration,dp(a,compact?20:26));
+  add(summary,s.navDuration,dp(a,compact?15:20));
   add(panel,summary,-2);
   s.notice=text(a,"",13,muted(s),true);s.notice.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
   s.notice.setMaxLines(2);s.notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -948,10 +948,14 @@ final class NatSplitScreen {
   LinearLayout header=row(a);s.header=header;header.setTag(OWN);
   header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(a,12),0,dp(a,12),0);
   header.setBackgroundColor(NatCockpitStyle.background(s.dark));
-  TextView brand=text(a,"◈ NAT MAPS  "+NatBuildInfo.release(),15,fg(s),true);
-  brand.setSingleLine();header.addView(brand,new LinearLayout.LayoutParams(dp(a,150),-1));
+  TextView brand=text(a,"Map Version "+NatBuildInfo.release().replaceFirst("^V","")+" | Copyright by Nat",14,fg(s),true);
+  brand.setMaxLines(2);brand.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+  header.addView(brand,new LinearLayout.LayoutParams(Math.min(dp(a,320),s.host.getWidth()/3),-1));
+  header.addView(new View(a),new LinearLayout.LayoutParams(0,1,1));
+  s.headerReady=text(a,"READY —",18,muted(s),true);
+  header.addView(s.headerReady,new LinearLayout.LayoutParams(dp(a,98),-1));
   s.headerGear=text(a,"BYD SEAL · —",14,muted(s),false);
-  s.headerGear.setSingleLine();header.addView(s.headerGear,new LinearLayout.LayoutParams(0,-1,1));
+  s.headerGear.setSingleLine();header.addView(s.headerGear,new LinearLayout.LayoutParams(dp(a,100),-1));
   s.headerSoc=text(a,"—",21,green(s),true);header.addView(s.headerSoc,new LinearLayout.LayoutParams(dp(a,72),-1));
   s.headerSoc.setVisibility(NatDashboardSettings.header(a)?View.VISIBLE:View.GONE);
   s.headerSoc.setOnClickListener(v->{
@@ -996,7 +1000,6 @@ final class NatSplitScreen {
    key.setMinWidth(dp(a,66));key.setMinimumWidth(dp(a,66));key.setSingleLine();
    if(i==1)s.dockStations=key;
   }
-  signatureButton(a,s,footer,"ALI AI",false,()->NatAli.show(a));
   s.footerNotice=text(a,"",11,muted(s),true);
   s.footerNotice.setMaxLines(2);s.footerNotice.setVisibility(View.GONE);
   footer.addView(s.footerNotice,new LinearLayout.LayoutParams(dp(a,108),-1));
@@ -1014,7 +1017,7 @@ final class NatSplitScreen {
   String[] labels={"Screen Layout","Appearance","Transparency","Customize Dashboard","Customize Bottom Dock",
       "Navigation Settings","Navigation Data Inspector","EV Charging Settings","Energy Cost Settings",
       "BYD SDK Status","System Diagnostics","Cloud & History","Daily History","Backup and Restore","About Application","Charging History",
-      "Software Update","Favorites","Snow AI","Overdrive","Driver Intelligence","Clean","Smart EV","Stations","ALI AI Settings"};
+      "Software Update","Favorites","Snow AI","Overdrive","Driver Intelligence","Clean","Smart EV","Stations"};
   Runnable[] actions={()->layoutMenu(a),()->ColorScheme.cockpitAppearance(a),()->NatCockpitUi.transparencyEditor(a,()->refreshChrome(a,s)),
       ()->dashboardSettings(a,s),()->NatCockpitUi.dockEditor(a,()->refreshChrome(a,s)),
       ()->NatNavigationDisplay.show(a,s.cockpit.has('N'),visible->{
@@ -1028,7 +1031,7 @@ final class NatSplitScreen {
       ()->NatChargingReceiptDialog.showHistory(a),
       ()->UpdateCheck.show(a,a.getWindow().peekDecorView()),()->NatFavorites.show(a),()->NatV36Shortcuts.snow(a),
       ()->NatV36Shortcuts.control(a),()->NatDriverWork.show(a),()->NatMinimalEv.splitAction(a,3),
-      ()->NatSmartEvMenu.show(a),()->NatMinimalEv.cockpitStations(a,true),()->NatAli.settings(a)};
+      ()->NatSmartEvMenu.show(a),()->NatMinimalEv.cockpitStations(a,true)};
   AlertDialog dialog=NatCockpitStyle.dialog(a).setTitle("Settings").setItems(labels,(picker,i)->{
    picker.dismiss();View target=a.getWindow().getDecorView();target.post(()->afterSettings(a,actions[i],8));
   }).setNegativeButton("ปิด",null).create();
@@ -1085,7 +1088,10 @@ final class NatSplitScreen {
     s.dockStations.setTextColor(Boolean.TRUE.equals(layer)?blue(s):muted(s));}
    if(s.headerGear!=null){
     NatVehicleData.Reading ready=NatVehicleData.get("Vehicle READY");
-    set(s.headerGear,"BYD SEAL  ·  "+NatReadOnlyVehicle.freshGear()+"  ·  "+(ready!=null&&ready.fresh()?"READY "+ready.display():"READY —"));
+    boolean liveReady=ready!=null&&ready.fresh()&&"YES".equals(ready.value);
+    set(s.headerReady,liveReady?"READY":ready!=null&&ready.fresh()?"NOT READY":"READY —");
+    s.headerReady.setTextColor(liveReady?green(s):muted(s));
+    set(s.headerGear,"BYD SEAL · "+NatReadOnlyVehicle.freshGear());
     set(s.headerSpeed,fmt(freshSpeed(NatV33Telemetry.fast(),SystemClock.elapsedRealtime()),"km/h"));
    }
    if(s.headerStatus!=null){

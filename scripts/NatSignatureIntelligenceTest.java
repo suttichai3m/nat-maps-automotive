@@ -5,7 +5,7 @@ final class NatSignatureIntelligenceTest {
     public static void main(String[] args){
         NatDashboardModel m=new NatDashboardModel();
         check(m.visible().get(0).equals("arrival"));
-        m.move("speed","power");check(m.visible().indexOf("speed")<m.visible().indexOf("power"));
+        m.move("todayRate","range");check(m.visible().indexOf("todayRate")<m.visible().indexOf("range"));
         m.move("arrival","tariff");check(m.visible().indexOf("arrival")==m.visible().indexOf("tariff")-1);
         m.visible("arrival",false);check(!m.visible().contains("arrival"));
         m.group(3,true);check(m.visible().contains("fl")&&m.visible().contains("rr"));

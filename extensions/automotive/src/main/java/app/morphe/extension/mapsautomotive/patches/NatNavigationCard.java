@@ -258,12 +258,12 @@ final class NatNavigationCard {
         boolean rerouting=NatNativeGuidance.rerouting();
         boolean identity=NatNativeGuidance.hasRouteIdentity();
         boolean idle=NatNativeGuidance.verifiedIdle();
-        boolean enabled=root!=null&&SafeMode.on(root.getContext(),SafeMode.BYD_BATTERY);
-        boolean signalLost=gpsLost||identity&&!NatNativeGuidance.freshRouteProgress(now);
+        boolean enabled=root==null||SafeMode.on(root.getContext(),SafeMode.BYD_BATTERY);
+        boolean signalLost=gpsLost||!NatNativeGuidance.freshRouteProgress(now)&&!idle;
         NatRouteBattery.Reading candidate=finalArrival(route,forecast,signalLost);
         NatRouteBattery.Reading shared=FINAL_ARRIVAL.update(candidate,version,
-                BydBatteryPatch.arrivalForecastSession(),now,identity,rerouting||idle||!enabled);
-        if(enabled&&idle&&!rerouting&&candidate.freshPercent()!=null)shared=candidate;
+                BydBatteryPatch.arrivalForecastSession(),now,identity&&NatNativeGuidance.freshRouteProgress(now),rerouting||NatNativeGuidance.confirmedEnd()||!enabled);
+        if(enabled&&idle&&!rerouting&&!NatNativeGuidance.confirmedEnd()&&shared.percent==null&&candidate.freshPercent()!=null)shared=candidate;
         if(rerouting)arrivalReason="Rerouting";
         else if(!enabled)arrivalReason="Disabled or no active view";
         else if(shared.stale)arrivalReason="Last verified reading; fresh arrival unavailable";
@@ -287,9 +287,10 @@ final class NatNavigationCard {
     private static String elapsedLabel(long now,long at){return at<0||now<at?"—":(now-at)/1000+" s";}
 
     static String arrivalStatus(NatRouteBattery.Reading reading) {
-        if(reading.percent==null)return "UNAVAILABLE";
+        if(reading.percent==null)return NatNativeGuidance.rerouting()?"RECALCULATING":NatNativeGuidance.confirmedEnd()?"NO ACTIVE ROUTE":"Waiting for estimate";
         String source=reading.source.name().replace('_',' ');
-        return reading.stale?"STALE "+elapsedLabel(android.os.SystemClock.elapsedRealtime(),reading.at)+" · "+source:source;
+        long age=Math.max(0,android.os.SystemClock.elapsedRealtime()-reading.at)/1000;
+        return reading.stale ? (reading.identityUnknown?"Latest route":"Last Known")+" · "+(age<60?age+" s":age/60+" min")+" · "+source : source;
     }
 
     private static boolean matchesFinal(int soc,double km,NatPrediction.Snapshot f){

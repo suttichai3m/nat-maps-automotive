@@ -104,6 +104,7 @@ public class TestNativeRoute {
   android.os.SystemClock.now+=8001;
   assert load("missingProgress")==null && NatNativeGuidance.verifiedIdle();
   assert !NatNativeGuidance.hasRouteIdentity();
+  assert NatNativeGuidance.routeVersion()==a.current.routeVersion;
   android.os.SystemClock.now=1000;
   load("route");
   assert load("reroute")==null && NatNativeGuidance.rerouting();

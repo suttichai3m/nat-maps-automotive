@@ -33,6 +33,8 @@ final class TestUnified {
   assert NatCockpitVisibility.visible("byd","DISCONNECTED");
   assert NatCockpitVisibility.visible("soc","STALE");
   NatDashboardModel model=new NatDashboardModel();
+  assert model.visible().equals(java.util.List.of("arrival","range","todayRate","tariff","tripCost"));
+  assert model.large&&model.header;
   model.restore("tariff,speed,arrival,soc,power","speed,power,chargingPaid");
   model.migratePinnedBatteries();
   assert model.visible().contains("arrival")&&model.visible().contains("soc");

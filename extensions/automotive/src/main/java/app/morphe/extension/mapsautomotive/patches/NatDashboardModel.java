@@ -52,15 +52,16 @@ final class NatDashboardModel {
     void apply(int id){
         if(id<0||id>=5)return;
         preset=id;enabled.clear();order.clear();
-        order.addAll(Arrays.asList("arrival","soc","power","sdkRange","speed","tariff","todayCost"));
+        order.addAll(Arrays.asList("arrival","range","todayRate","tariff","tripCost"));
         for(Item item:ITEMS)if(!order.contains(item.id))order.add(item.id);
         String[][] items={
-            {"arrival","soc","power","sdkRange","speed","tariff","todayCost"},
+            {"arrival","range","todayRate","tariff","tripCost"},
             {"arrival","power","range","soc","battTemp","remaining","tripCost","tariff"},
             {"arrival","battTemp","soh","oemWarning","battery12v","fl","fr","rl","rr","tyreWarning","byd"},
             {"arrival","speed","todayKm","todayEnergy","todayCost","tariff","todayPerKm","monthlyCost","tripCost"}
         };
         if(id==4)enabled.addAll(order);else enabled.addAll(Arrays.asList(items[id]));
+        if(id==0)large=true;
     }
     // V5.5.1 rendered both batteries even when their saved toggles were off.
     void migratePinnedBatteries(){enabled.add("arrival");enabled.add("soc");}
