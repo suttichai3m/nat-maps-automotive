@@ -387,6 +387,7 @@ public final class SendToCarLinks {
             ReportLog.i(TAG,start?"destination confirmed · navigation start requested":
                     consume?"destination confirmed · itinerary handed to Maps":"destination confirmed · route preview requested");
             if (consume) {
+                NatNativeGuidance.invalidate();
                 if (finishPending(shown)) {
                     Target target=shown.target.get();
                     if (target!=null) target.morpheClearSentTrip();
