@@ -53,10 +53,8 @@ final class NatBatteryCardView extends FrameLayout {
         this.percent = percent;
         String display = NatBatteryFormat.text(percent);
         if (!display.contentEquals(value.getText())) value.setText(display);
-        int ink = artwork.signature && percent != null && percent >= 0
-                ? NatCockpitStyle.primary(ColorScheme.nightColors(getContext())) : color;
-        if (value.getCurrentTextColor() != ink) value.setTextColor(ink);
-        int fill = NatChargingRescueRules.batteryFill(percent);
+        if (value.getCurrentTextColor() != color) value.setTextColor(color);
+        int fill = NatBatteryColor.fill(percent);
         if (artwork.fill != fill || artwork.color != color) {
             artwork.fill = fill;
             artwork.color = color;

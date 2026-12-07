@@ -118,7 +118,7 @@ final class NatSplitScreen {
   final NatNoticeBoard notices=new NatNoticeBoard();
   final java.util.Map<String,TextView> largeDisplayMetrics=new java.util.LinkedHashMap<>();
   NatCockpitLayout cockpit=NatCockpitLayout.parse("MD");boolean layoutDirty;
-  NatBydControl control;TextView headerGear,headerReady,headerSpeed;Button dockStations;
+  NatBydControl control;NatBatteryCardView headerGauge;TextView headerGear,headerReady,headerSpeed;Button dockStations;
   NatDashboardModel dashboard;String dashboardShown;
   int layout;
   long bearingAt=-1,started,lastEvidence=-1,retryAt;
@@ -161,7 +161,7 @@ final class NatSplitScreen {
  }
  private static void removeUi(State s){
   if(s.detailsDialog!=null)s.detailsDialog.dismiss();
-  remove(s.control);s.control=null;s.headerGear=s.headerReady=s.headerSpeed=null;s.dockStations=null;s.dashboard=null;s.dashboardShown=null;
+  remove(s.control);s.control=null;s.headerGear=s.headerReady=s.headerSpeed=null;s.headerGauge=null;s.dockStations=null;s.dashboard=null;s.dashboardShown=null;
   remove(s.header);s.header=null;s.headerStatus=s.headerSoc=s.fullArrival=s.footerVoltage=s.navArrivalLabel=null;s.bydDetails=null;s.wheelValues=null;s.navCurrent=s.navDestination=s.navZoomGauge=s.navZoomSource=null;
   if(s.rescue!=null){s.rescue.closeDetails();remove(s.rescue.view);}s.rescue=null;s.normalMetrics=s.modules=null;s.notice=s.thenTitle=s.footerNotice=null;s.largeDisplayMetrics.clear();
   s.navTimeline=null;s.navDiagnostic=null;s.maneuverInput=s.maneuverRendered=s.viewCandidates=s.notificationCandidates=0;
@@ -513,7 +513,7 @@ final class NatSplitScreen {
  }
  private static void dashboardSettings(Activity a,State s){
   NatDashboardSettings.show(a,()->{
-   if(s.headerSoc!=null)s.headerSoc.setVisibility(NatDashboardSettings.header(a)?View.VISIBLE:View.INVISIBLE);
+   if(s.headerGauge!=null)s.headerGauge.setVisibility(NatDashboardSettings.header(a)?View.VISIBLE:View.GONE);
    if(s.modules!=null)rebuildModules(a,s);
   });
  }
@@ -862,7 +862,7 @@ final class NatSplitScreen {
   set(s.navRoute,eta);
   if(s.navDestination!=null){
    Integer arrival=finalArrival(s),shown=s.arrivalReading.percent;
-   s.navDestination.reading(shown,arrival==null?muted(s):batteryColor(s,arrival));
+   s.navDestination.reading(shown,batteryColor(s,shown));
    set(s.navArrivalLabel,arrivalLabel(s));
    s.navDestination.value.setContentDescription(arrivalLabel(s)+" "+NatBatteryFormat.text(shown));
    if(s.navZoomGauge!=null)s.navZoomGauge.mirror(s.navZoomSource);
@@ -956,8 +956,12 @@ final class NatSplitScreen {
   header.addView(s.headerReady,new LinearLayout.LayoutParams(dp(a,98),-1));
   s.headerGear=text(a,"BYD SEAL · —",14,muted(s),false);
   s.headerGear.setSingleLine();header.addView(s.headerGear,new LinearLayout.LayoutParams(dp(a,100),-1));
-  s.headerSoc=text(a,"—",21,green(s),true);header.addView(s.headerSoc,new LinearLayout.LayoutParams(dp(a,72),-1));
-  s.headerSoc.setVisibility(NatDashboardSettings.header(a)?View.VISIBLE:View.GONE);
+  s.headerGauge=new NatBatteryCardView(a,24);
+  s.headerSoc=s.headerGauge.value;
+  LinearLayout.LayoutParams batteryBounds=new LinearLayout.LayoutParams(dp(a,72),dp(a,33));
+  batteryBounds.setMargins(dp(a,4),0,dp(a,4),0);
+  header.addView(s.headerGauge,batteryBounds);
+  s.headerGauge.setVisibility(NatDashboardSettings.header(a)?View.VISIBLE:View.GONE);
   s.headerSoc.setOnClickListener(v->{
    if(s.soc!=null&&s.zoomCard!=null)zoom(a,s,(TextView)((LinearLayout)metricCell(s.soc)).getChildAt(0),s.soc);
    else showHeaderBattery(a,"แบตเตอรี่ปัจจุบัน",s.headerSoc);
@@ -1090,7 +1094,7 @@ final class NatSplitScreen {
     NatVehicleData.Reading ready=NatVehicleData.get("Vehicle READY");
     boolean liveReady=ready!=null&&ready.fresh()&&"YES".equals(ready.value);
     set(s.headerReady,liveReady?"READY":ready!=null&&ready.fresh()?"NOT READY":"READY —");
-    s.headerReady.setTextColor(liveReady?green(s):muted(s));
+    s.headerReady.setTextColor(liveReady?NatBatteryColor.resolve(100,s.dark,muted(s)):muted(s));
     set(s.headerGear,"BYD SEAL · "+NatReadOnlyVehicle.freshGear());
     set(s.headerSpeed,fmt(freshSpeed(NatV33Telemetry.fast(),SystemClock.elapsedRealtime()),"km/h"));
    }
@@ -1102,15 +1106,14 @@ final class NatSplitScreen {
    NatSocHold.Value current=updateNotices(a,s,root,route,forecast);
    if(s.headerSoc!=null){
     Integer soc=current==null?null:current.percent;
-    set(s.headerSoc,NatSplitMath.percent(soc)+(current!=null&&!current.live?"\nSTALE":""));
-    s.headerSoc.setTextColor(current!=null&&!current.live?muted(s):batteryColor(s,soc));
+    s.headerGauge.reading(soc,current!=null&&!current.live?muted(s):batteryColor(s,soc));
     s.headerSoc.setContentDescription("แบตเตอรี่ปัจจุบัน "+NatSplitMath.percent(soc)+" "+NatVehicleData.currentSocLabel(current));
    }
    if(s.fullArrival!=null){
     String status=NatNavigationCard.arrivalStatus(s.arrivalReading);
     set(s.fullArrival,"ถึง "+NatBatteryFormat.text(s.arrivalReading.percent)+(s.arrivalReading.stale?" · "+status:""));
     s.fullArrival.setContentDescription(status+" "+NatBatteryFormat.text(s.arrivalReading.percent));
-    s.fullArrival.setTextColor(s.arrivalReading.stale?muted(s):batteryColor(s,finalArrival(s)));
+    s.fullArrival.setTextColor(batteryColor(s,s.arrivalReading.percent));
    }
    if(s.navigation!=null)refreshNavigation(a,s,route);
    if(s.control!=null)s.control.refresh();
@@ -1219,12 +1222,7 @@ final class NatSplitScreen {
   return Float.isFinite(value)&&value>=0&&value<=100?value:15;
  }
  private static int batteryColor(State s,Integer percent){
-  switch(NatChargingRescueRules.batteryBand(percent)){
-   case RED:return NatCockpitStyle.red(s.dark);
-   case ORANGE:case YELLOW:return NatCockpitStyle.amber(s.dark);
-   case GREEN:return NatCockpitStyle.green(s.dark);
-   default:return muted(s);
-  }
+  return NatBatteryColor.resolve(percent,s.dark,muted(s));
  }
  private static void batteryStatus(State s,TextView value,Integer percent,boolean held){
   Integer fresh=held?null:percent;
@@ -1251,7 +1249,7 @@ final class NatSplitScreen {
   s.arrival.setContentDescription(arrivalLabel(s)+" "+NatBatteryFormat.text(shown));
   double reserve=reserve(a);
   updateCurrentBattery(s,current);
-  ((NatBatteryCardView)s.arrival.getParent()).reading(shown,arrival==null?muted(s):batteryColor(s,arrival));
+  ((NatBatteryCardView)s.arrival.getParent()).reading(shown,batteryColor(s,shown));
   if(s.rescue!=null){
    boolean recommend=a.getSharedPreferences("nat_v34_smart_ev",0).getBoolean("recommend_below_reserve",true);
    s.rescue.update(arrival,reserve,current!=null&&current.live?current.percent:null,

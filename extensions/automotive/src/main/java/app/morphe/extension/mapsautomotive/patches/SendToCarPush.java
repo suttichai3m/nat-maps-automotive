@@ -245,7 +245,10 @@ public final class SendToCarPush {
 
         @Override
         public void onActivityResumed(Activity activity) {
-            if(maps(activity))queueRecovery();
+            if(maps(activity)){
+                queueRecovery();
+                if (SafeMode.on(activity, SafeMode.SEND_TO_CAR)) SendToCarLinks.onMapsResumed();
+            }
         }
 
         @Override

@@ -553,18 +553,18 @@ final class NatNavigationCard {
         @Override public void draw(Canvas c) {
             Rect b=getBounds(); float u=b.width()/160f;
             int fg=dark?0xfff5f5f5:0xff263238;
-            int accent=soc<20?(dark?0xffff8585:0xffb91c1c):soc<35?(dark?0xffffbd66:0xffa65308):(dark?0xff74dba8:0xff137548);
+            int accent=NatBatteryColor.resolve(soc,dark,fg);
             p.setStyle(Paint.Style.FILL); p.setColor(dark?0xff202c32:0xfff2f6f4);
             c.drawRoundRect(new RectF(b),10*u,10*u,p);
             p.setTextAlign(Paint.Align.CENTER); p.setTypeface(Typeface.DEFAULT); p.setTextSize(11*u); p.setColor(fg);
             c.drawText(label,b.centerX(),b.top+13*u,p);
             float l=b.left+5*u,r=b.right-9*u,t=b.top+18*u,bot=b.top+76*u;
             if(soc>0) {
-                float fill=(r-l-6*u)*NatSignedSoc.bar(soc)/100f;
+                float fill=(r-l-6*u)*NatBatteryColor.fill(soc)/100f;
                 int save=c.save();
                 Path clip=new Path(); clip.addRoundRect(new RectF(l+3*u,t+3*u,r-3*u,bot-3*u),5*u,5*u,Path.Direction.CW);
                 c.clipPath(clip);
-                p.setColor(soc<20?(dark?0xff552d32:0xfff9d4d4):soc<35?(dark?0xff513e25:0xffffe4bb):(dark?0xff214e3d:0xffc7ecd7));
+                p.setColor(accent); p.setAlpha(60);
                 c.drawRect(l+3*u,t+3*u,l+3*u+fill,bot-3*u,p); c.restoreToCount(save);
             }
             p.setColor(accent); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2*u);
@@ -572,10 +572,10 @@ final class NatNavigationCard {
             p.setStyle(Paint.Style.FILL);
             c.drawRoundRect(r+u,(t+bot)/2-9*u,r+5*u,(t+bot)/2+9*u,2*u,2*u,p);
             p.setTypeface(Typeface.DEFAULT_BOLD); p.setTextSize(40*u);
-            String number=soc+"%";
+            String number=NatBatteryFormat.text(soc);
             float max=r-l-12*u;
             if(p.measureText(number)>max) p.setTextSize(p.getTextSize()*max/p.measureText(number));
-            p.setColor(soc<0?accent:fg);
+            p.setColor(accent);
             c.drawText(number,(l+r)/2,(t+bot)/2-(p.ascent()+p.descent())/2-(soc<0?5*u:0),p);
             if(soc<0) {
                 p.setTypeface(Typeface.DEFAULT_BOLD); p.setTextSize(12*u); p.setColor(accent);

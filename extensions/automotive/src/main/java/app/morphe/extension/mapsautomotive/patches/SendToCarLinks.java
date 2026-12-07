@@ -197,21 +197,19 @@ public final class SendToCarLinks {
 
     private static boolean promptScheduled;
 
-    private static final long PENDING_ROUTE_MS = 10 * 60 * 1000L;
+    private static final String DESTINATIONS = "nat_send_to_car_inbox";
+    private static final long RECENTLY_HANDLED_MS = 120_000;
     private static PendingRoute pendingRoute;
+    private static String deferredPrompt;
     private static android.app.AlertDialog routeDialog;
 
     private static final class PendingRoute {
         final WeakReference<Target> target;
-        final WeakReference<Activity> screen;
-        final Intent intent;
+         final Intent intent;
         final Uri referrer;
         final Result result;
         final String type;
-        final long received = SystemClock.elapsedRealtime();
-        boolean autoPreviewAttempted;
-        PendingRoute(Activity screen, Target target, Intent intent, Uri referrer, Result result, String type) {
-            this.screen = new WeakReference<>(screen);
+        PendingRoute(Target target, Intent intent, Uri referrer, Result result, String type) {
             this.target = new WeakReference<>(target);
             this.intent = new Intent(intent);
             this.referrer = referrer;
@@ -220,77 +218,186 @@ public final class SendToCarLinks {
         }
     }
 
-    static boolean hasPendingRoute() {
-        if (pendingRoute == null) return false;
-        if (SystemClock.elapsedRealtime() - pendingRoute.received >= PENDING_ROUTE_MS
-                || pendingRoute.target.get() == null) pendingRoute = null;
-        else {
-            Activity screen = pendingRoute.screen.get();
-            if (screen == null || screen.isDestroyed() || screen.isFinishing()) pendingRoute = null;
-        }
-        return pendingRoute != null;
+    private static android.content.SharedPreferences preferences() {
+        return Utils.getContext().getSharedPreferences(DESTINATIONS, Context.MODE_PRIVATE);
     }
 
-    private static boolean routeChangeParked() {
-        return NatUiInteraction.stationary();
+    private static NatSentTripInbox inbox() {
+        return new NatSentTripInbox(preferences().getString("pending", ""));
+    }
+
+    private static boolean restorePending() {
+        if (pendingRoute != null) return true;
+        NatSentTripInbox queue=inbox();
+        String url=queue.next();
+        while (url!=null && !isMapsUrl(url)) {
+            queue.remove(url);
+            url=queue.next();
+        }
+        if (url==null) return false;
+        pendingRoute=new PendingRoute(null,new Intent(Intent.ACTION_VIEW,Uri.parse(url)),
+                null,new Result(url,"stored destination"),"RESHOW");
+        return true;
+    }
+
+    static boolean hasPendingRoute() { return pendingRoute!=null||inbox().next()!=null; }
+
+    static void onMapsResumed() {
+        if (restorePending()) scheduleRoutePrompt();
+    }
+
+    private static boolean routeChangeAllowed(Activity screen) {
+        return NatUiInteraction.canEdit(screen);
     }
 
     private static void scheduleRoutePrompt() {
-        if (promptScheduled || !hasPendingRoute()) return;
+        if (promptScheduled || !SendToCarPush.screenVisible() || !restorePending()) return;
         promptScheduled = mainHandler().postDelayed(() -> {
             promptScheduled = false;
             if (!hasPendingRoute()) {
                 if (routeDialog != null) routeDialog.dismiss();
                 return;
             }
-            Activity screen = pendingRoute.screen.get();
+            Activity screen = SendToCarPush.mapsActivity();
             if (screen == null || !SendToCarPush.screenVisible() || !SafeMode.on(screen, SafeMode.SEND_TO_CAR)) {
                 if (routeDialog != null) routeDialog.dismiss();
             } else {
-                NatV33Telemetry.request();
-                if (routeDialog != null && !routeChangeParked()) routeDialog.dismiss();
-                if (routeDialog == null && screen.hasWindowFocus() && routeChangeParked()) showPendingRoute(screen);
+                boolean allowed = routeChangeAllowed(screen);
+                if (routeDialog != null && !allowed) routeDialog.dismiss();
+                if (routeDialog == null && screen.hasWindowFocus() && allowed
+                        && !pendingRoute.result.url.equals(deferredPrompt)) showPendingRoute(screen);
             }
             scheduleRoutePrompt();
         }, 750);
     }
 
     static void showPendingRoute(Activity screen) {
-        if (!hasPendingRoute() || pendingRoute.screen.get() != screen || screen.isDestroyed() || screen.isFinishing()
+        if (!restorePending() || SendToCarPush.mapsActivity() != screen || screen.isDestroyed() || screen.isFinishing()
                 || !SafeMode.on(screen, SafeMode.SEND_TO_CAR)) return;
         if (routeDialog != null) return;
-        if (!screen.hasWindowFocus() || !routeChangeParked()) {
-            NatV33Telemetry.request();
-            android.widget.Toast.makeText(screen,"ยืนยันว่ารถหยุดก่อนเปิดปลายทาง",android.widget.Toast.LENGTH_SHORT).show();
+        if (!screen.hasWindowFocus() || !routeChangeAllowed(screen)) {
+            Toast.makeText(screen,NatUiInteraction.reason(),Toast.LENGTH_SHORT).show();
             return;
         }
         PendingRoute shown = pendingRoute;
         String place = NatSendToCarRoute.sentPlace(shown.result.url);
-        if (NatNativeGuidance.verifiedIdle() && !shown.autoPreviewAttempted && !place.isEmpty()) {
-            shown.autoPreviewAttempted = true;
-            Result preview = new Result(NatSendToCarRoute.destinationPreview(place), "sent destination preview");
-            if (maySubmit(screen, shown) && submitRoute(shown, preview)) {
-                Toast.makeText(screen, "ได้รับปลายทางจากโทรศัพท์: " + place, Toast.LENGTH_LONG).show();
-                return;
-            }
-        }
-        android.app.AlertDialog prompt = new android.app.AlertDialog.Builder(screen)
-                .setTitle(place.isEmpty()?"ได้รับปลายทางจากโทรศัพท์":place+" · จากโทรศัพท์")
-                .setItems(new String[]{"ดูตัวอย่างเพิ่มจุดแวะ", "แทนที่ปลายทาง • ดูเส้นทาง", "ยกเลิก"}, (dialog, choice) -> {
-                    if (choice == 2) {
-                        cancelPending(shown);
-                        return;
-                    }
-                    if (!maySubmit(screen, shown)) return;
-                    if (choice == 0) {
-                        dialog.dismiss();
-                        mainHandler().post(() -> openStopReview(screen, shown));
-                    } else {
-                        submitRoute(shown, shown.result);
-                    }
-                }).create();
-        prompt.setOnCancelListener(dialog -> cancelPending(shown));
+        boolean hasNativeSession=!NatNativeGuidance.verifiedIdle();
+        boolean hasActiveGuidance=FloatingMaps.guidanceText(screen)!=null || NatNativeGuidance.hasRouteIdentity();
+        boolean dark=ColorScheme.nightColors(screen);
+        Context ui=NatCockpitStyle.dialogContext(screen);
+        android.widget.LinearLayout body=new android.widget.LinearLayout(ui);
+        body.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int inset=NatCockpitStyle.dp(ui,22);
+        body.setPadding(inset,inset,inset,inset);
+        tripLabel(body,"Received from Phone",15,NatCockpitStyle.secondary(dark),false);
+        tripLabel(body,place.isEmpty()?"ปลายทางจากโทรศัพท์":place,26,NatCockpitStyle.primary(dark),true);
+        if (hasActiveGuidance)
+            tripLabel(body,"มีเส้นทางอยู่ · เปิดเส้นทางใหม่เมื่อยืนยัน",15,NatCockpitStyle.secondary(dark),false);
+        android.app.AlertDialog prompt=NatCockpitStyle.dialog(screen).setTitle("Send to Car").setView(body).create();
+        int primary=NatBatteryColor.resolve(100,dark,0);
+        tripButton(body,place.isEmpty()?"เปิดใน Maps":"➤  START NAVIGATION",primary,
+                dark?0xff10241b:0xff0b2115,0,()->{
+            if (!maySubmit(screen,shown)) return;
+            Runnable start=()->{
+                if (!maySubmit(screen,shown)) return;
+                String uri=place.isEmpty()?shown.result.url:"google.navigation:q="+Uri.encode(place);
+                if (handOff(screen,shown,uri,!place.isEmpty(),true)) prompt.dismiss();
+            };
+            if (hasNativeSession || !NatNativeGuidance.verifiedIdle())
+                confirmReplacement(screen,shown,prompt,start,"เริ่มนำทางไปปลายทางใหม่");
+            else start.run();
+        });
+        tripButton(body,"PREVIEW ROUTE",NatCockpitStyle.surface(dark),NatCockpitStyle.primary(dark),
+                NatCockpitStyle.divider(dark),()->{
+            if (!maySubmit(screen,shown)) return;
+            String url=place.isEmpty()?shown.result.url:NatSendToCarRoute.destinationPreview(place);
+            Runnable preview=()->{if (handOff(screen,shown,url,false,false)) prompt.dismiss();};
+            if (hasNativeSession || !NatNativeGuidance.verifiedIdle())
+                confirmReplacement(screen,shown,prompt,preview,"ดูเส้นทางใหม่ใน Maps");
+            else preview.run();
+        });
+        if (hasActiveGuidance) tripButton(body,"เพิ่มเป็นจุดแวะ",NatCockpitStyle.surface(dark),
+                NatCockpitStyle.primary(dark),NatCockpitStyle.divider(dark),()->{
+            if (!maySubmit(screen,shown)) return;
+            prompt.dismiss();
+            mainHandler().post(()->openStopReview(screen,shown));
+        });
+        tripButton(body,"CANCEL",NatCockpitStyle.surface(dark),NatCockpitStyle.primary(dark),0,()->{
+            if (maySubmit(screen,shown)) { cancelPending(shown); prompt.dismiss(); }
+        });
+        prompt.setOnCancelListener(dialog->deferredPrompt=shown.result.url);
+        ReportLog.i(TAG,"destination confirmation displayed");
         showRouteDialog(prompt);
+    }
+
+    private static void tripLabel(android.widget.LinearLayout parent,String label,int size,int color,boolean bold) {
+        android.widget.TextView view=new android.widget.TextView(parent.getContext());
+        view.setText(label);view.setTextSize(size);view.setTextColor(color);view.setMaxLines(3);
+        view.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        if (bold) view.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        parent.addView(view,new android.widget.LinearLayout.LayoutParams(-1,-2));
+    }
+
+    private static void tripButton(android.widget.LinearLayout parent,String title,int background,int text,int border,
+                                   Runnable action) {
+        Context ui=parent.getContext();
+        android.widget.Button button=new android.widget.Button(ui);
+        button.setAllCaps(false);button.setText(title);button.setTextSize(16);button.setTextColor(text);
+        button.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33000000),
+                NatCockpitStyle.rounded(ui,background,border,12),null));
+        android.widget.LinearLayout.LayoutParams row=new android.widget.LinearLayout.LayoutParams(-1,NatCockpitStyle.dp(ui,52));
+        row.topMargin=NatCockpitStyle.dp(ui,8);parent.addView(button,row);
+        button.setOnClickListener(v->action.run());
+    }
+
+    private static void confirmReplacement(Activity screen,PendingRoute shown,android.app.AlertDialog prompt,
+                                           Runnable proceed,String title) {
+        long generation=NatNativeGuidance.routeVersion();
+        prompt.dismiss();
+        android.app.AlertDialog confirmation=NatCockpitStyle.dialog(screen).setTitle(title)
+                .setMessage("เส้นทางปัจจุบันอาจถูกแทนที่")
+                .setNegativeButton("กลับ",null)
+                .setPositiveButton("ยืนยัน",(dialog,which)->{
+                    if (generation==NatNativeGuidance.routeVersion() && maySubmit(screen,shown)) proceed.run();
+                    else Toast.makeText(screen,"ตรวจเส้นทางปัจจุบันอีกครั้ง",Toast.LENGTH_SHORT).show();
+                }).create();
+        deferredPrompt=shown.result.url;
+        showRouteDialog(confirmation);
+    }
+
+    private static boolean finishPending(PendingRoute shown) {
+        NatSentTripInbox queue=inbox();
+        queue.remove(shown.result.url);
+        if (!preferences().edit().putString("pending",queue.encode()).putString("handled",shown.result.url)
+                .putLong("handled_at",System.currentTimeMillis()).commit()) {
+            ReportLog.w(TAG,"destination acknowledgement could not be persisted");
+            return false;
+        }
+        if (pendingRoute==shown) pendingRoute=null;
+        deferredPrompt=null;
+        return true;
+    }
+
+    private static boolean handOff(Activity screen,PendingRoute shown,String uri,boolean start,boolean consume) {
+        if (!maySubmit(screen,shown)) return false;
+        try {
+            screen.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(uri)).setPackage(screen.getPackageName()));
+            ReportLog.i(TAG,start?"destination confirmed · navigation start requested":
+                    consume?"destination confirmed · itinerary handed to Maps":"destination confirmed · route preview requested");
+            if (consume) {
+                if (finishPending(shown)) {
+                    Target target=shown.target.get();
+                    if (target!=null) target.morpheClearSentTrip();
+                } else deferredPrompt=shown.result.url;
+            } else deferredPrompt=shown.result.url;
+            return true;
+        } catch (RuntimeException failure) {
+            ReportLog.w(TAG,"destination hand-off failed; destination retained",failure);
+            Toast.makeText(screen,"เปิดเส้นทางไม่ได้ · เก็บปลายทางไว้แล้ว",Toast.LENGTH_LONG).show();
+            return false;
+        }
     }
 
     private static void showRouteDialog(android.app.AlertDialog dialog) {
@@ -303,7 +410,8 @@ public final class SendToCarLinks {
 
     private static void cancelPending(PendingRoute shown) {
         if (pendingRoute != shown) return;
-        pendingRoute = null;
+        ReportLog.i(TAG,"destination rejected");
+        if (!finishPending(shown)) return;
         Target target = shown.target.get();
         if (target == null) return;
         try {
@@ -314,10 +422,10 @@ public final class SendToCarLinks {
     }
 
     private static boolean maySubmit(Activity screen, PendingRoute shown) {
-        return hasPendingRoute() && pendingRoute == shown && shown.screen.get() == screen
+        return pendingRoute == shown && SendToCarPush.mapsActivity() == screen
                 && !screen.isFinishing() && !screen.isDestroyed()
                 && SafeMode.on(screen, SafeMode.SEND_TO_CAR)
-                && SendToCarPush.screenVisible() && routeChangeParked();
+                && SendToCarPush.screenVisible() && routeChangeAllowed(screen);
     }
 
     private static void openStopReview(Activity screen, PendingRoute shown) {
@@ -331,23 +439,9 @@ public final class SendToCarLinks {
                 Toast.makeText(screen, "ตรวจว่ารถหยุดและตรวจเส้นทางปัจจุบันอีกครั้ง", Toast.LENGTH_LONG).show();
                 return false;
             }
-            return submitRoute(shown, new Result(url, "reviewed itinerary"));
+            return handOff(screen,shown,url,false,true);
         });
         showRouteDialog(review);
-    }
-
-    private static boolean submitRoute(PendingRoute shown, Result route) {
-        Target target = shown.target.get();
-        if (target == null) return false;
-        Intent mapsIntent = shown.intent;
-        if (route != shown.result) {
-            // Forward the reviewed route through the same Maps parser without the old link as Intent data.
-            mapsIntent = new Intent(shown.intent).setAction(Intent.ACTION_VIEW).setData(Uri.parse(route.url));
-        }
-        NatNativeGuidance.invalidate();
-        if (!openResolved(target, mapsIntent, shown.referrer, route, true, shown.type)) return false;
-        if (pendingRoute == shown) pendingRoute = null;
-        return true;
     }
 
     private static void deliver(Target target, WeakReference<Activity> asking, Intent intent, Uri referrer, String link,
@@ -372,6 +466,10 @@ public final class SendToCarLinks {
             toast();
             return;
         }
+        if (sentTrip) {
+            queueTrip(target, SendToCarPush.mapsActivity(), intent, referrer, result, type);
+            return;
+        }
         // The screen that asked is gone (closed, or recreated by a configuration change Maps does not handle): its
         // processor would open the trip on nothing, and the trip would then be forgotten.
         Activity screen = asking == null ? null : asking.get();
@@ -384,25 +482,27 @@ public final class SendToCarLinks {
             }
             return;
         }
-        if (sentTrip) {
-            queueTrip(target, screen == null ? SendToCarPush.mapsActivity() : screen, intent, referrer, result, type);
-            return;
-        }
         openResolved(target, intent, referrer, result, false, type);
     }
 
     private static void queueTrip(Target target, Activity screen, Intent intent, Uri referrer, Result result, String type) {
-        if (screen == null || screen.isFinishing() || screen.isDestroyed()) {
-            // The original native saved trip is kept for the next launch.
-            SendToCarStatus.recordTrip(Utils.getContext(), type, SendToCarStatus.SCREEN_CLOSED);
+        SendToCarStatus.recordTripSeen(Utils.getContext());
+        ReportLog.i(TAG,"destination received and link parsed · "+type);
+        android.content.SharedPreferences storage=preferences();
+        long age=System.currentTimeMillis()-storage.getLong("handled_at",-1);
+        if (result.url.equals(storage.getString("handled","")) && age>=0 && age<RECENTLY_HANDLED_MS) {
+            ReportLog.i(TAG,"duplicate recently handled destination ignored");
             return;
         }
-        SendToCarStatus.recordTripSeen(Utils.getContext());
-        if (!hasPendingRoute() || !result.url.equals(pendingRoute.result.url)) {
-            if (routeDialog != null) routeDialog.dismiss();
-            pendingRoute = new PendingRoute(screen, target, intent, referrer, result, type);
+        NatSentTripInbox queue=inbox();
+        if (queue.offer(result.url) && !storage.edit().putString("pending",queue.encode()).commit()) {
+            ReportLog.w(TAG,"destination storage write failed; native saved trip retained");
         }
-        if (routeChangeParked() && screen.hasWindowFocus()) showPendingRoute(screen);
+        if (pendingRoute==null && result.url.equals(queue.next()))
+            pendingRoute=new PendingRoute(target,intent,referrer,result,type);
+        if (screen!=null && !screen.isDestroyed() && !screen.isFinishing() && screen.hasWindowFocus()
+                && routeDialog==null && routeChangeAllowed(screen) && !result.url.equals(deferredPrompt))
+            showPendingRoute(screen);
         scheduleRoutePrompt();
     }
 

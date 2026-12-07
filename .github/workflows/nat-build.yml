@@ -68,6 +68,7 @@ jobs:
           node --test services/ali-ai/worker.test.mjs
           bash scripts/test-nat-ali.sh
           bash scripts/test-v55-battery.sh
+          bash scripts/test-v554-battery.sh
           bash scripts/test-unified-cockpit.sh
       - name: Private cloud history tests
         run: node --test services/cloud/worker.test.mjs
