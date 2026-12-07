@@ -753,13 +753,11 @@ final class NatSplitScreen {
   boolean compact=s.cockpit.has('D');
   s.navRoute=tripValue(a,s,numbers,"เวลาถึง",compact?21:30);
   s.navDistance=compact?tripValue(a,s,numbers,"ระยะทาง",21):null;
-  if(compact)for(int i=0;i<numbers.getChildCount();i++){
-   LinearLayout cell=(LinearLayout)numbers.getChildAt(i);
-   cell.getChildAt(1).getLayoutParams().height=dp(a,22);
-  }
-  add(summary,numbers,dp(a,compact?30:40));
+  add(summary,numbers,dp(a,38));
   s.navDuration=text(a,"เวลาเดินทาง N/A",13,muted(s),false);
-  add(summary,s.navDuration,dp(a,compact?15:20));
+  s.navDuration.setSingleLine(true);
+  s.navDuration.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+  add(summary,s.navDuration,dp(a,18));
   add(panel,summary,-2);
   s.notice=text(a,"",13,muted(s),true);s.notice.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
   s.notice.setMaxLines(2);s.notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -799,10 +797,10 @@ final class NatSplitScreen {
  }
  private static TextView tripValue(Activity a,State s,LinearLayout row,String title,int maxSize){
   LinearLayout cell=vertical(a);row.addView(cell,new LinearLayout.LayoutParams(0,-1,1));
-  add(cell,text(a,title,11,muted(s),false),dp(a,18));
+  add(cell,text(a,title,11,muted(s),false),dp(a,15));
   TextView value=text(a,"N/A",maxSize,fg(s),true);value.setSingleLine(true);
   value.setAutoSizeTextTypeUniformWithConfiguration(12,maxSize,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-  add(cell,value,dp(a,36));
+  add(cell,value,dp(a,23));
   return value;
  }
  private static void refreshNavigation(Activity a,State s,NatNavigationCard.RouteRead route){
