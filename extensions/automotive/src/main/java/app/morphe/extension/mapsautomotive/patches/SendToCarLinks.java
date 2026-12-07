@@ -281,6 +281,8 @@ public final class SendToCarLinks {
         }
         PendingRoute shown = pendingRoute;
         String place = NatSendToCarRoute.sentPlace(shown.result.url);
+        Uri destination = Uri.parse(shown.result.url);
+        boolean directDestination = !place.isEmpty() && destination.getQueryParameter("waypoints")==null;
         boolean hasNativeSession=!NatNativeGuidance.verifiedIdle();
         boolean hasActiveGuidance=FloatingMaps.guidanceText(screen)!=null || NatNativeGuidance.hasRouteIdentity();
         boolean dark=ColorScheme.nightColors(screen);
@@ -295,22 +297,22 @@ public final class SendToCarLinks {
             tripLabel(body,"มีเส้นทางอยู่ · เปิดเส้นทางใหม่เมื่อยืนยัน",15,NatCockpitStyle.secondary(dark),false);
         android.app.AlertDialog prompt=NatCockpitStyle.dialog(screen).setTitle("Send to Car").setView(body).create();
         int primary=NatBatteryColor.resolve(100,dark,0);
-        tripButton(body,place.isEmpty()?"เปิดใน Maps":"➤  START NAVIGATION",primary,
+        tripButton(body,directDestination?"➤  START NAVIGATION":"เปิดเส้นทางใน Maps",primary,
                 dark?0xff10241b:0xff0b2115,0,()->{
             if (!maySubmit(screen,shown)) return;
             Runnable start=()->{
                 if (!maySubmit(screen,shown)) return;
-                String uri=place.isEmpty()?shown.result.url:"google.navigation:q="+Uri.encode(place);
-                if (handOff(screen,shown,uri,!place.isEmpty(),true)) prompt.dismiss();
+                String uri=directDestination?"google.navigation:q="+Uri.encode(place):shown.result.url;
+                if (handOff(screen,shown,uri,directDestination,true)) prompt.dismiss();
             };
             if (hasNativeSession || !NatNativeGuidance.verifiedIdle())
                 confirmReplacement(screen,shown,prompt,start,"เริ่มนำทางไปปลายทางใหม่");
             else start.run();
         });
-        tripButton(body,"PREVIEW ROUTE",NatCockpitStyle.surface(dark),NatCockpitStyle.primary(dark),
+        if (directDestination) tripButton(body,"PREVIEW ROUTE",NatCockpitStyle.surface(dark),NatCockpitStyle.primary(dark),
                 NatCockpitStyle.divider(dark),()->{
             if (!maySubmit(screen,shown)) return;
-            String url=place.isEmpty()?shown.result.url:NatSendToCarRoute.destinationPreview(place);
+            String url=NatSendToCarRoute.destinationPreview(place);
             Runnable preview=()->{if (handOff(screen,shown,url,false,false)) prompt.dismiss();};
             if (hasNativeSession || !NatNativeGuidance.verifiedIdle())
                 confirmReplacement(screen,shown,prompt,preview,"ดูเส้นทางใหม่ใน Maps");
