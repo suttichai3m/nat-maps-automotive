@@ -120,7 +120,21 @@ final class NatTeslaCards {
             eta.addView(r3);
             addView(turn, new LayoutParams(dp(c, 310), -2, Gravity.TOP | Gravity.START));
             addView(eta, new LayoutParams(dp(c, 330), -2, Gravity.BOTTOM | Gravity.END));
+            // V5.5.7 (Claude): Maps hides its search box while navigating; owner asked for a search button here.
+            search = new TextView(c);
+            search.setText("🔍");
+            search.setTextSize(26);
+            search.setGravity(Gravity.CENTER);
+            search.setContentDescription("ค้นหาสถานที่");
+            android.graphics.drawable.GradientDrawable round = new android.graphics.drawable.GradientDrawable();
+            round.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            round.setColor(0xE6202A33);
+            search.setBackground(round);
+            search.setClickable(true);
+            search.setOnClickListener(v -> { if (c instanceof Activity) askSearch((Activity) c); });
+            addView(search, new LayoutParams(dp(c, 64), dp(c, 64), Gravity.TOP | Gravity.END));
         }
+        TextView search;
     }
 
     private static TextView text(Context c, int sp, boolean bold) {
@@ -164,6 +178,8 @@ final class NatTeslaCards {
             FrameLayout.LayoutParams e = (FrameLayout.LayoutParams) layer.eta.getLayoutParams();
             // V5.5.7 (Claude): trip card sits bottom-right of the map, so it no longer hides the route ahead.
             e.setMargins(0, 0, content.getWidth() - mapRight(content) + dp(a, 16), dp(a, 92));
+            FrameLayout.LayoutParams q = (FrameLayout.LayoutParams) layer.search.getLayoutParams();
+            q.setMargins(0, dp(a, 70), content.getWidth() - mapRight(content) + dp(a, 16), 0);
             layer.setElevation(dp(a, 6));
         } catch (RuntimeException display) {
             ReportLog.i("NatTeslaCards", "not drawn: " + display);
@@ -487,5 +503,30 @@ final class NatTeslaCards {
             ViewGroup g = (ViewGroup) view;
             for (int i = 0; i < g.getChildCount(); i++) controls(g.getChildAt(i), out, depth + 1, max);
         }
+    }
+
+    /** Opens a small search box; the text goes to this Maps app as a geo: search, never to another app. */
+    static void askSearch(Activity a) {
+        if (a.isFinishing() || a.isDestroyed()) return;
+        android.widget.EditText box = new android.widget.EditText(a);
+        box.setHint("ค้นหาสถานที่ / ที่อยู่");
+        box.setSingleLine(true);
+        box.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        android.app.AlertDialog d = NatCockpitStyle.dialog(a).setTitle("ค้นหา").setView(box)
+                .setNegativeButton("ยกเลิก", null).setPositiveButton("ค้นหา", null).create();
+        Runnable go = () -> {
+            String q = box.getText().toString().trim();
+            if (q.isEmpty()) return;
+            d.dismiss();
+            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("geo:0,0?q=" + android.net.Uri.encode(q))).setPackage(a.getPackageName());
+            try { a.startActivity(i); }
+            catch (RuntimeException e) { android.widget.Toast.makeText(a, "Maps เปิดการค้นหาไม่ได้", android.widget.Toast.LENGTH_LONG).show(); }
+        };
+        box.setOnEditorActionListener((v, id, ev) -> { go.run(); return true; });
+        d.show();
+        d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> go.run());
+        box.requestFocus();
+        d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
     }
 }
