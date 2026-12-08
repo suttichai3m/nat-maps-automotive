@@ -505,14 +505,65 @@ final class NatTeslaCards {
                 v.setTranslationX(target + clear - left);
                 MIRRORED.put(v, Boolean.TRUE);
             }
+            hitTargets(a, content, moving);
         } catch (RuntimeException e) {
             ReportLog.i("NatTeslaCards", "controls not moved: " + e);
         }
     }
 
+    private static final String HITS = "nat_mirror_hits";
+    /**
+     * V5.5.9 (Claude): a moved button is drawn on the left but Android still only sends it touches inside its old
+     * place, so it could not be pressed. An invisible tap area sits on each moved button and passes the tap on.
+     */
+    private static void hitTargets(Activity a, ViewGroup content, java.util.List<View> moving) {
+        FrameLayout hits = content.findViewWithTag(HITS);
+        if (hits == null) {
+            hits = new FrameLayout(a);
+            hits.setTag(HITS);
+            content.addView(hits, new FrameLayout.LayoutParams(-1, -1));
+        } else if (content.indexOfChild(hits) != content.getChildCount() - 1) {
+            hits.bringToFront();
+        }
+        java.util.List<View> buttons = new java.util.ArrayList<>();
+        for (View v : moving) clickablesIn(v, buttons, 0);
+        int[] at = new int[2]; content.getLocationOnScreen(at);
+        while (hits.getChildCount() > buttons.size()) hits.removeViewAt(hits.getChildCount() - 1);
+        for (int i = 0; i < buttons.size(); i++) {
+            final View target = buttons.get(i);
+            View hit = i < hits.getChildCount() ? hits.getChildAt(i) : null;
+            if (hit == null) {
+                hit = new View(a);
+                hit.setClickable(true);
+                hits.addView(hit, new FrameLayout.LayoutParams(0, 0));
+            }
+            hit.setContentDescription(target.getContentDescription());
+            hit.setOnClickListener(x -> target.performClick());
+            hit.setOnLongClickListener(x -> target.performLongClick());
+            int[] p = new int[2]; target.getLocationOnScreen(p);   // includes the translation
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) hit.getLayoutParams();
+            int l = p[0] - at[0], t = p[1] - at[1];
+            if (lp.width != target.getWidth() || lp.height != target.getHeight() || lp.leftMargin != l || lp.topMargin != t) {
+                lp.width = target.getWidth(); lp.height = target.getHeight(); lp.leftMargin = l; lp.topMargin = t;
+                hit.setLayoutParams(lp);
+            }
+            int vis = target.isShown() ? View.VISIBLE : View.GONE;
+            if (hit.getVisibility() != vis) hit.setVisibility(vis);
+        }
+    }
+
+    private static void clickablesIn(View v, java.util.List<View> out, int depth) {
+        if (depth > 12 || v.getVisibility() != View.VISIBLE) return;
+        if (v.isClickable()) { out.add(v); return; }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) clickablesIn(g.getChildAt(i), out, depth + 1);
+        }
+    }
+
     private static void controls(View view, java.util.List<View> out, int depth, int max) {
         if (depth > 30 || view.getVisibility() != View.VISIBLE) return;
-        if (view instanceof Layer || "nat_v201_overlay".equals(view.getTag())) return;
+        if (view instanceof Layer || "nat_v201_overlay".equals(view.getTag()) || HITS.equals(view.getTag())) return;
         if (view.isClickable() && view.getWidth() > 0 && view.getWidth() <= max && view.getHeight() <= max) {
             // V5.5.7 (Claude): the clickable part can be the icon inside a round frame. Moving only the icon pushed it
             // outside its frame (clipped away), leaving a black circle. Move the whole button: climb to the largest
