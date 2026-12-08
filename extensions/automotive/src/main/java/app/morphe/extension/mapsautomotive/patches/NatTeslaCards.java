@@ -184,8 +184,6 @@ final class NatTeslaCards {
             FrameLayout.LayoutParams e = (FrameLayout.LayoutParams) layer.eta.getLayoutParams();
             // V5.5.7 (Claude): trip card sits bottom-right of the map, so it no longer hides the route ahead.
             e.setMargins(0, 0, content.getWidth() - mapRight(content) + dp(a, 16), dp(a, 92));
-            FrameLayout.LayoutParams q = (FrameLayout.LayoutParams) layer.search.getLayoutParams();
-            q.setMargins(dp(a, 16), dp(a, 70), 0, 0);
             layer.setElevation(dp(a, 6));
         } catch (RuntimeException display) {
             ReportLog.i("NatTeslaCards", "not drawn: " + display);
@@ -272,6 +270,11 @@ final class NatTeslaCards {
 
     /** Maps' own lane arrows (which lane to take) copied from its view into this card, drawn in the card's ink. */
     private static boolean mirrorLanes(Activity a, Layer l, boolean dark) {
+        try { return mirrorLanesUnsafe(a, l, dark); }
+        catch (RuntimeException e) { ReportLog.i("NatTeslaCards", "mirrorLanes skipped: " + e); return false; }
+    }
+
+    private static boolean mirrorLanesUnsafe(Activity a, Layer l, boolean dark) {
         View root = a.getWindow().peekDecorView();
         View source = root == null ? null : findNative(root, "TurnCardLaneGuidanceListView", 0);
         if (source == null || source.getWidth() <= 0 || source.getHeight() <= 0) return false;
@@ -304,6 +307,11 @@ final class NatTeslaCards {
     private static android.graphics.Bitmap turnBitmap;
     /** Maps' own big turn arrow (slight left/right, keep lane, fork, U-turn, roundabout…) copied into this card. */
     private static boolean mirrorTurnIcon(Activity a, Layer l, boolean dark) {
+        try { return mirrorTurnIconUnsafe(a, l, dark); }
+        catch (RuntimeException e) { ReportLog.i("NatTeslaCards", "mirrorTurnIcon skipped: " + e); return false; }
+    }
+
+    private static boolean mirrorTurnIconUnsafe(Activity a, Layer l, boolean dark) {
         View root = a.getWindow().peekDecorView();
         View step = root == null ? null : findNative(root, "TurnCardStepContainerLayout", 0);
         ImageView best = step == null ? null : largestImage(step, null, 0);
@@ -549,6 +557,7 @@ final class NatTeslaCards {
                 MIRRORED.put(v, Boolean.TRUE);
             }
             hitTargets(a, content, moving);
+            placeSearch(a, content, moving);
         } catch (RuntimeException e) {
             ReportLog.i("NatTeslaCards", "controls not moved: " + e);
         }
@@ -595,6 +604,32 @@ final class NatTeslaCards {
             int vis = target.isShown() ? View.VISIBLE : View.GONE;
             if (hit.getVisibility() != vis) hit.setVisibility(vis);
         }
+    }
+
+    /** V5.6.0 (Claude): the 🔍 button goes top-left, moved down past any Maps button that would sit under it. */
+    private static void placeSearch(Activity a, ViewGroup content, java.util.List<View> moving) {
+        View found = content.findViewWithTag(TAG);
+        if (!(found instanceof Layer)) return;
+        View search = ((Layer) found).search;
+        int size = dp(a, 64), x = dp(a, 16), y = dp(a, 70), gap = dp(a, 8);
+        int[] at = new int[2]; content.getLocationOnScreen(at);
+        java.util.List<android.graphics.Rect> taken = new java.util.ArrayList<>();
+        for (View v : moving) {
+            if (!v.isShown()) continue;
+            int[] p = new int[2]; v.getLocationOnScreen(p);
+            taken.add(new android.graphics.Rect(p[0] - at[0], p[1] - at[1], p[0] - at[0] + v.getWidth(), p[1] - at[1] + v.getHeight()));
+        }
+        taken.sort((r1, r2) -> Integer.compare(r1.top, r2.top));
+        for (android.graphics.Rect r : taken) {
+            if (android.graphics.Rect.intersects(r, new android.graphics.Rect(x, y, x + size, y + size))) y = r.bottom + gap;
+        }
+        if (y + size > content.getHeight() - dp(a, 100)) {   // no room in the column: sit beside it instead
+            int right = x;
+            for (android.graphics.Rect r : taken) right = Math.max(right, r.right);
+            x = right + gap; y = dp(a, 70);
+        }
+        FrameLayout.LayoutParams q = (FrameLayout.LayoutParams) search.getLayoutParams();
+        if (q.leftMargin != x || q.topMargin != y || q.rightMargin != 0) { q.setMargins(x, y, 0, 0); search.setLayoutParams(q); }
     }
 
     private static void clickablesIn(View v, java.util.List<View> out, int depth) {
@@ -661,9 +696,13 @@ final class NatTeslaCards {
         MAIN.postDelayed(new Runnable() {
             @Override public void run() {
                 if (a.isFinishing() || a.isDestroyed()) return;
-                boolean idle = NatNativeGuidance.verifiedIdle() && !NatNativeGuidance.hasRouteIdentity();
+                View root = a.getWindow().peekDecorView();
+                boolean bannerGone = root == null || findNative(root, "TurnCardContainerLayout", 0) == null;
+                boolean idle = (NatNativeGuidance.verifiedIdle() && !NatNativeGuidance.hasRouteIdentity())
+                        || (bannerGone && android.os.SystemClock.elapsedRealtime() - start > 1500);
                 if (idle) { MAIN.postDelayed(openNew, 600); return; }
-                if (android.os.SystemClock.elapsedRealtime() - start < 8000) { MAIN.postDelayed(this, 500); return; }
+                // 15 s: enough to answer Maps' own "end trip?" question if it asks one
+                if (android.os.SystemClock.elapsedRealtime() - start < 15000) { MAIN.postDelayed(this, 500); return; }
                 android.widget.Toast.makeText(a, "จบเส้นทางเดิมไม่สำเร็จ · กด \"จบการเดินทาง\" แล้วลองใหม่",
                         android.widget.Toast.LENGTH_LONG).show();
             }

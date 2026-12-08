@@ -97,7 +97,7 @@ final class NatMinimalEv {
     }
     private static void toast(Activity a,String s){Toast.makeText(a,s,Toast.LENGTH_SHORT).show();}
     private static final String OWN="nat_v201_overlay";
-    static boolean owned(View v){return OWN.equals(v.getTag());}
+    static boolean owned(View v){return OWN.equals(v.getTag())||NatTeslaCards.mine(v);}
     private static void report(State s,String msg){if(!msg.equals(s.diagnostic)){s.diagnostic=msg;ReportLog.i("NatMinimalEv",msg);}}
     private static boolean ownedSearch(State s){return s.opened&&(s.confirmed||(s.openedAt>=0&&android.os.SystemClock.elapsedRealtime()-s.openedAt<=15000));}
     private static void resetSearch(State s){s.opened=false;s.confirmed=false;s.openedAt=-1;}

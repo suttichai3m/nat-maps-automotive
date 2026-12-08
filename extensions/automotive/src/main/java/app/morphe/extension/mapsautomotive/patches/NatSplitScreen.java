@@ -277,7 +277,7 @@ final class NatSplitScreen {
    }else{
     if(now<s.retryAt)return;
     View child=null;
-    for(int i=0;i<h.getChildCount();i++){View v=h.getChildAt(i);if(NatMinimalEv.owned(v)||NatTeslaCards.mine(v))continue;if(child!=null){s.reason="Full Map: multiple native children";return;}child=v;}
+    for(int i=0;i<h.getChildCount();i++){View v=h.getChildAt(i);if(NatMinimalEv.owned(v))continue;if(child!=null){s.reason="Full Map: multiple native children";return;}child=v;}
     if(child==null||!evidence(child,0,false)||!(child.getLayoutParams() instanceof FrameLayout.LayoutParams)){s.reason="Full Map: waiting for recognized native map";return;}
     if(s.blocked!=null&&s.blocked.get()==child&&s.blockedW==w&&s.blockedH==height)return;
     FrameLayout.LayoutParams old=(FrameLayout.LayoutParams)child.getLayoutParams();
