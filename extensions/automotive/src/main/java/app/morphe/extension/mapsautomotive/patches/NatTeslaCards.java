@@ -528,6 +528,12 @@ final class NatTeslaCards {
         }
         if (view instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) view;
+            // V5.5.9 (Claude): never reach into a panel/card (stop editor, route details, place sheet) — a drawn
+            // background narrower than the screen. Its ✕ / buttons were being moved away and could not be pressed.
+            View screen = view.getRootView();
+            android.graphics.drawable.Drawable bg = view.getBackground();
+            if (bg != null && view.getWidth() > max && view.getHeight() > max && screen != null
+                    && view.getWidth() < screen.getWidth() * 0.6f) return;
             for (int i = 0; i < g.getChildCount(); i++) controls(g.getChildAt(i), out, depth + 1, max);
         }
     }
