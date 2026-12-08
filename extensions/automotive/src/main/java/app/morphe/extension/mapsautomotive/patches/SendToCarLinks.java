@@ -297,7 +297,7 @@ public final class SendToCarLinks {
             tripLabel(body,"มีเส้นทางอยู่ · เปิดเส้นทางใหม่เมื่อยืนยัน",15,NatCockpitStyle.secondary(dark),false);
         android.app.AlertDialog prompt=NatCockpitStyle.dialog(screen).setTitle("Send to Car").setView(body).create();
         int primary=NatBatteryColor.resolve(100,dark,0);
-        tripButton(body,directDestination?"➤  START NAVIGATION":"เปิดเส้นทางใน Maps",primary,
+        tripButton(body,hasActiveGuidance?"➤  แทนที่ปลายทาง (ค่าเริ่มต้น)":directDestination?"➤  START NAVIGATION":"เปิดเส้นทางใน Maps",primary,
                 dark?0xff10241b:0xff0b2115,0,()->{
             if (!maySubmit(screen,shown)) return;
             Runnable start=()->{
@@ -305,9 +305,8 @@ public final class SendToCarLinks {
                 String uri=directDestination?"google.navigation:q="+Uri.encode(place):shown.result.url;
                 if (handOff(screen,shown,uri,directDestination,true)) prompt.dismiss();
             };
-            if (hasNativeSession || !NatNativeGuidance.verifiedIdle())
-                confirmReplacement(screen,shown,prompt,start,"เริ่มนำทางไปปลายทางใหม่");
-            else start.run();
+            // V5.5.9 (Claude): this popup already asks replace vs add stop; replace is the default, no second confirm.
+            start.run();
         });
         if (directDestination) tripButton(body,"PREVIEW ROUTE",NatCockpitStyle.surface(dark),NatCockpitStyle.primary(dark),
                 NatCockpitStyle.divider(dark),()->{

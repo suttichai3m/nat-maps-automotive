@@ -533,6 +533,15 @@ final class NatTeslaCards {
     }
 
     /** Opens a small search box; the text goes to this Maps app as a geo: search, never to another app. */
+    private static void open(Activity a, String uri) {
+        try {
+            a.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri))
+                    .setPackage(a.getPackageName()));
+        } catch (RuntimeException e) {
+            android.widget.Toast.makeText(a, "Maps เปิดการค้นหาไม่ได้", android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
     static void askSearch(Activity a) {
         if (a.isFinishing() || a.isDestroyed()) return;
         android.widget.EditText box = new android.widget.EditText(a);
@@ -545,10 +554,15 @@ final class NatTeslaCards {
             String q = box.getText().toString().trim();
             if (q.isEmpty()) return;
             d.dismiss();
-            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW,
-                    android.net.Uri.parse("geo:0,0?q=" + android.net.Uri.encode(q))).setPackage(a.getPackageName());
-            try { a.startActivity(i); }
-            catch (RuntimeException e) { android.widget.Toast.makeText(a, "Maps เปิดการค้นหาไม่ได้", android.widget.Toast.LENGTH_LONG).show(); }
+            // V5.5.9 (Claude): while a route is running, ask first. Default (big button) = replace the destination;
+            // the other choice opens Maps' search where its own "add stop" button adds it to the current route.
+            boolean guiding = NatNativeGuidance.hasRouteIdentity() || !NatNativeGuidance.verifiedIdle();
+            if (!guiding) { open(a, "geo:0,0?q=" + android.net.Uri.encode(q)); return; }
+            NatCockpitStyle.dialog(a).setTitle("มีเส้นทางอยู่แล้ว")
+                    .setMessage("\"" + q + "\"\n\nแทนที่ปลายทางเดิม หรือเพิ่มเป็นจุดแวะ?")
+                    .setPositiveButton("แทนที่ปลายทาง", (x, y) -> open(a, "google.navigation:q=" + android.net.Uri.encode(q)))
+                    .setNeutralButton("เพิ่มเป็นจุดแวะ", (x, y) -> open(a, "geo:0,0?q=" + android.net.Uri.encode(q)))
+                    .setNegativeButton("ยกเลิก", null).show();
         };
         box.setOnEditorActionListener((v, id, ev) -> { go.run(); return true; });
         d.show();
