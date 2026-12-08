@@ -97,7 +97,7 @@ final class NatSplitScreen {
   if(root!=null&&a.hasWindowFocus())refresh(a,root);
  }
  private static int dp(Context c,int n){return Math.round(n*c.getResources().getDisplayMetrics().density);}
- private static final class State {
+ private static final class State {int failStreak;long lastFail;
   FrameLayout host;View nativeView;FrameLayout.LayoutParams original,applied;
   LinearLayout panel,navigation,footer,detailsBody,header;TextView headerStatus,headerSoc,fullArrival,footerVoltage;ScrollView bydDetails;AlertDialog detailsDialog;TextView[] wheelValues;NatBatteryCardView navCurrent,navDestination,navZoomGauge,navZoomSource;TextView nextTurn,navDetail,navRoute,navDistance,navDuration,navPlan;TextView maneuverIcon;TextView[] stepIcon,stepText,stepDistance;LinearLayout[] stepRows;TextView stepsEmpty;String[] arrowKeys;TextView driverSummary;Button smartButton;TextView soc,arrival,arrivalLabel,speed,power,remaining,rate,distance,eta,gps,byd,heading;
   ImageView hero;FrameLayout heroFrame;LinearLayout zoomCard;TextView zoomTitle,zoomValue,zoomHint,zoomSource,zoomLabel;NatBatteryCardView zoomBattery;TextView todayDuration,todayRate,todayPerKm;TextView range,sdkRange,learnedRate,odo,acDriver,acPassenger,todayKm,todayEnergy,tariff,todayCost,dayNote,outside,battTemp,motorTemp,thermalStatus,soh,battery12v,tyreFront,tyreRear;
@@ -213,11 +213,14 @@ final class NatSplitScreen {
   finally{s.host=null;s.nativeView=null;s.original=s.applied=null;s.lastEvidence=-1;}
  }
  private static void fail(State s,String reason,boolean block,int w,int h){
-  if(block&&s.nativeView!=null){s.blocked=new WeakReference<>(s.nativeView);s.blockedW=w;s.blockedH=h;}
+  // V5.6.1: never leave the plain Google Maps screen up. Every failure (including geometry/exception)
+  // re-attaches the NAT dashboard automatically; repeated failures back off up to 10 s instead of blocking.
   restore(s);
-  // Reattach after ordinary layout transitions. A verified geometry failure still requires an explicit toggle.
-  s.requested=!block;
-  s.retryAt=block?0:SystemClock.elapsedRealtime()+1800;
+  s.blocked=null;
+  s.requested=true;
+  long now=SystemClock.elapsedRealtime();
+  s.failStreak=(now-s.lastFail<15000)?Math.min(s.failStreak+1,5):1;s.lastFail=now;
+  s.retryAt=now+(block?Math.min(10000,2000L*s.failStreak):1200);
   if(!reason.equals(s.reason))ReportLog.i("NatSplitScreen",reason);
   s.reason=reason;
  }

@@ -297,7 +297,7 @@ public final class SendToCarLinks {
             tripLabel(body,"มีเส้นทางอยู่ · เปิดเส้นทางใหม่เมื่อยืนยัน",15,NatCockpitStyle.secondary(dark),false);
         android.app.AlertDialog prompt=NatCockpitStyle.dialog(screen).setTitle("Send to Car").setView(body).create();
         int primary=NatBatteryColor.resolve(100,dark,0);
-        tripButton(body,hasActiveGuidance?"➤  แทนที่ปลายทาง (ค่าเริ่มต้น)":directDestination?"➤  START NAVIGATION":"เปิดเส้นทางใน Maps",primary,
+        tripButton(body,hasActiveGuidance?"➤  เริ่มการเดินทาง (แทนเส้นเดิม)":directDestination?"➤  START NAVIGATION":"เปิดเส้นทางใน Maps",primary,
                 dark?0xff10241b:0xff0b2115,0,()->{
             if (!maySubmit(screen,shown)) return;
             Runnable start=()->{

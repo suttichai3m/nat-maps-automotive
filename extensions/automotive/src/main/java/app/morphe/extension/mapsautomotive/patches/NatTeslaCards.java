@@ -528,6 +528,7 @@ final class NatTeslaCards {
      * left of the map. They are only translated, never re-parented or clicked, so Maps keeps full control of them.
      */
     static void mirrorControls(Activity a) {
+        guardAddStop(a);
         try {
             ViewGroup content = a.findViewById(android.R.id.content);
             if (content == null || content.getWidth() <= 0) return;
@@ -767,7 +768,7 @@ final class NatTeslaCards {
             if (!guiding) { open(a, "geo:0,0?q=" + android.net.Uri.encode(q)); return; }
             NatCockpitStyle.dialog(a).setTitle("มีเส้นทางอยู่แล้ว")
                     .setMessage("\"" + q + "\"\n\nแทนที่ปลายทางเดิม หรือเพิ่มเป็นจุดแวะ?")
-                    .setPositiveButton("แทนที่ปลายทาง", (x, y) -> replaceRoute(a, () -> open(a, "google.navigation:q=" + android.net.Uri.encode(q))))
+                    .setPositiveButton("➤ เริ่มการเดินทาง", (x, y) -> replaceRoute(a, () -> open(a, "google.navigation:q=" + android.net.Uri.encode(q))))
                     .setNeutralButton("เพิ่มเป็นจุดแวะ", (x, y) -> open(a, "google.navigation:q=" + android.net.Uri.encode(q)))
                     .setNegativeButton("ยกเลิก", null).show();
         };
@@ -776,5 +777,92 @@ final class NatTeslaCards {
         d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> go.run());
         box.requestFocus();
         d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+    }
+
+    // ---- V5.6.1 (Claude): Maps' own search / voice "add stop" asks first -------------------------------------
+    private static final java.util.WeakHashMap<View, Boolean> GUARDED = new java.util.WeakHashMap<>();
+    private static long lastAsk;
+
+    private static boolean addStopLabel(CharSequence c) {
+        if (c == null) return false;
+        String t = c.toString().trim().toLowerCase(Locale.ROOT);
+        if (t.length() == 0 || t.length() > 30) return false;
+        return t.contains("เพิ่มจุดแวะ") || t.contains("เพิ่มเป็นจุดแวะ") || t.contains("add stop") || t.contains("add a stop");
+    }
+
+    private static void findAddStop(View v, java.util.List<View> out, int depth) {
+        if (depth > 40 || !v.isShown() || NatMinimalEv.owned(v) || v instanceof Layer) return;
+        CharSequence label = v instanceof TextView ? ((TextView) v).getText() : null;
+        if (addStopLabel(label) || addStopLabel(v.getContentDescription())) {
+            View target = v;
+            for (int i = 0; i < 4 && !target.isClickable() && target.getParent() instanceof View; i++) target = (View) target.getParent();
+            if (target.isClickable() && !out.contains(target)) out.add(target);
+            return;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) findAddStop(g.getChildAt(i), out, depth + 1);
+        }
+    }
+
+    /** The place name shown on the same card as the add-stop button (the biggest text that is not a button). */
+    private static String placeName(View button) {
+        View card = button;
+        for (int i = 0; i < 6 && card.getParent() instanceof View; i++) card = (View) card.getParent();
+        TextView[] best = new TextView[1];
+        bestTitle(card, button, best, 0);
+        return best[0] == null ? null : best[0].getText().toString().trim();
+    }
+
+    private static void bestTitle(View v, View button, TextView[] best, int depth) {
+        if (depth > 25 || !v.isShown() || v == button) return;
+        if (v instanceof TextView) {
+            TextView t = (TextView) v;
+            CharSequence c = t.getText();
+            if (c != null && c.length() >= 2 && c.length() <= 80 && !t.isClickable() && !addStopLabel(c)
+                    && (best[0] == null || t.getTextSize() > best[0].getTextSize())) best[0] = t;
+            return;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) bestTitle(g.getChildAt(i), button, best, depth + 1);
+        }
+    }
+
+    /** Called on every layout pass: wraps Maps' own "add stop" buttons (search result / voice result cards). */
+    static void guardAddStop(Activity a) {
+        try {
+            View root = a.getWindow().peekDecorView();
+            if (root == null) return;
+            java.util.List<View> found = new java.util.ArrayList<>();
+            findAddStop(root, found, 0);
+            for (View b : found) {
+                if (GUARDED.containsKey(b)) continue;
+                GUARDED.put(b, Boolean.TRUE);
+                b.setOnTouchListener((view, e) -> {
+                    if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
+                        long now = android.os.SystemClock.elapsedRealtime();
+                        if (now - lastAsk > 800) { lastAsk = now; askAddOrReplace(a, view); }
+                    }
+                    return true; // Maps' own add-stop runs only through the dialog
+                });
+            }
+        } catch (RuntimeException e) {
+            ReportLog.w("NatTeslaCards", "guardAddStop", e);
+        }
+    }
+
+    private static void askAddOrReplace(Activity a, View addButton) {
+        if (a.isFinishing() || a.isDestroyed()) return;
+        final String name = placeName(addButton);
+        NatCockpitStyle.dialog(a).setTitle("ปลายทางใหม่")
+                .setMessage(name == null ? "เริ่มการเดินทางใหม่ หรือเพิ่มเป็นจุดแวะ?" : name + "\n\nเริ่มการเดินทางใหม่ หรือเพิ่มเป็นจุดแวะ?")
+                .setPositiveButton("➤ เริ่มการเดินทาง", (d, w) -> {
+                    if (name == null) { addButton.performClick(); return; }
+                    replaceRoute(a, () -> open(a, "google.navigation:q=" + android.net.Uri.encode(name)));
+                })
+                .setNeutralButton("＋ เพิ่มเป็นจุดแวะ", (d, w) -> addButton.performClick())
+                .setNegativeButton("ยกเลิก", null)
+                .show();
     }
 }
