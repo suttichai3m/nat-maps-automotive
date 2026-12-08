@@ -3,6 +3,7 @@ package app.morphe.extension.mapsautomotive.patches;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
@@ -31,7 +32,7 @@ final class NatTeslaCards {
         final LinearLayout turn, eta;
         final ImageView arrow, arrow2;
         final TextView dist, street, dist2, street2, laneLabel, etaTime, etaMeta, etaPlace, etaBattery;
-        final LaneStrip lanes;
+        final ImageView lanes;
         Layer(Context c) {
             super(c);
             setTag(TAG);
@@ -52,10 +53,14 @@ final class NatTeslaCards {
             text.addView(street);
             row1.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
             turn.addView(row1);
-            lanes = new LaneStrip(c);
-            laneLabel = text(c, 13, false);
-            turn.addView(lanes, new LinearLayout.LayoutParams(-1, dp(c, 34)));
-            turn.addView(laneLabel);
+            lanes = new ImageView(c);
+            lanes.setAdjustViewBounds(true);
+            lanes.setScaleType(ImageView.ScaleType.FIT_START);
+            laneLabel = null;
+            LinearLayout.LayoutParams laneParams = new LinearLayout.LayoutParams(-1, -2);
+            laneParams.topMargin = dp(c, 8);
+            laneParams.bottomMargin = dp(c, 8);
+            turn.addView(lanes, laneParams);
             LinearLayout row2 = new LinearLayout(c);
             row2.setGravity(Gravity.CENTER_VERTICAL);
             row2.setTag("then");
@@ -112,6 +117,7 @@ final class NatTeslaCards {
             boolean on = NatNavigationDisplay.read(a).tesla && (current != null || route != null);
             if (!on) {
                 if (found != null) found.setVisibility(View.GONE);
+                coverNative(a, false, route);
                 return;
             }
             Layer layer = found instanceof Layer ? (Layer) found : null;
@@ -124,6 +130,7 @@ final class NatTeslaCards {
             style(layer, dark);
             bindTurn(a, layer, current, then, dark);
             bindTrip(a, layer, route, dark);
+            coverNative(a, true, route);
             FrameLayout.LayoutParams t = (FrameLayout.LayoutParams) layer.turn.getLayoutParams();
             t.setMargins(dp(a, 16), dp(a, 70), 0, 0);
             FrameLayout.LayoutParams e = (FrameLayout.LayoutParams) layer.eta.getLayoutParams();
@@ -132,6 +139,87 @@ final class NatTeslaCards {
         } catch (RuntimeException display) {
             ReportLog.i("NatTeslaCards", "not drawn: " + display);
         }
+    }
+
+    private static final String NATIVE = "com.google.android.libraries.geo.navcore.turncard.views.";
+    private static final String[] COVERED = {"TurnCardStepContainerLayout", "TurnCardLaneGuidanceListView",
+            "TurnCardNextStepInstructionContainerLayout"};
+    private static final java.util.WeakHashMap<View, Boolean> COVERED_VIEWS = new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Drawable, Boolean> CLEARED = new java.util.WeakHashMap<>();
+    private static android.graphics.Bitmap laneBitmap;
+
+    /** First shown view whose class is the named navcore turn-card view. */
+    private static View findNative(View view, String simpleName, int depth) {
+        if (depth > 30) return null;
+        if ((NATIVE + simpleName).equals(view.getClass().getName()) && view.isShown()) return view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = findNative(group.getChildAt(i), simpleName, depth + 1);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static void collect(View view, int depth, java.util.List<View> out) {
+        if (depth > 30) return;
+        String name = view.getClass().getName();
+        if (name.startsWith(NATIVE)) {
+            for (String covered : COVERED) if (name.endsWith(covered)) out.add(view);
+            if (name.endsWith("TurnCardContainerLayout")) out.add(view);
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) collect(group.getChildAt(i), depth + 1, out);
+        }
+    }
+
+    /**
+     * Maps' own turn banner is made see-through (still laid out and bound, so its data keeps flowing), and its ETA card
+     * hidden, while the cards here are drawn. Undone when the cards are off or there is no route to show.
+     */
+    private static void coverNative(Activity a, boolean cover, NatNavigationCard.RouteRead route) {
+        View root = a.getWindow().peekDecorView();
+        if (root == null) return;
+        java.util.List<View> views = new java.util.ArrayList<>();
+        collect(root, 0, views);
+        for (View view : views) {
+            boolean container = view.getClass().getName().endsWith("TurnCardContainerLayout");
+            if (container) {
+                Drawable bg = view.getBackground();
+                if (bg != null) {
+                    if (cover && !CLEARED.containsKey(bg)) { bg.mutate().setAlpha(0); CLEARED.put(bg, Boolean.TRUE); }
+                    if (!cover && CLEARED.containsKey(bg)) { bg.setAlpha(255); CLEARED.remove(bg); }
+                }
+            } else {
+                view.setAlpha(cover ? 0f : 1f);
+            }
+            if (cover) COVERED_VIEWS.put(view, Boolean.TRUE);
+        }
+        View eta = route == null || route.panel == null ? null : route.panel.get();
+        if (eta != null) { eta.setAlpha(cover ? 0f : 1f); if (cover) COVERED_VIEWS.put(eta, Boolean.TRUE); }
+        if (!cover) {
+            for (View view : new java.util.ArrayList<>(COVERED_VIEWS.keySet())) if (view != null) view.setAlpha(1f);
+            COVERED_VIEWS.clear();
+        }
+    }
+
+    /** Maps' own lane arrows (which lane to take) copied from its view into this card, drawn in the card's ink. */
+    private static boolean mirrorLanes(Activity a, Layer l, boolean dark) {
+        View root = a.getWindow().peekDecorView();
+        View source = root == null ? null : findNative(root, "TurnCardLaneGuidanceListView", 0);
+        if (source == null || source.getWidth() <= 0 || source.getHeight() <= 0) return false;
+        int w = source.getWidth(), h = source.getHeight();
+        if (laneBitmap == null || laneBitmap.getWidth() != w || laneBitmap.getHeight() != h) {
+            laneBitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+        }
+        laneBitmap.eraseColor(0);
+        source.draw(new Canvas(laneBitmap));
+        l.lanes.setImageBitmap(laneBitmap);
+        l.lanes.invalidate();
+        l.lanes.setColorFilter(dark ? 0xffedf4fa : 0xff16222d, android.graphics.PorterDuff.Mode.SRC_IN);
+        return true;
     }
 
     private static void style(Layer l, boolean dark) {
@@ -145,13 +233,11 @@ final class NatTeslaCards {
         }
         l.dist.setTextColor(ink);
         l.street.setTextColor(sub);
-        l.laneLabel.setTextColor(sub);
         l.street2.setTextColor(sub);
         l.dist2.setTextColor(sub);
         l.etaTime.setTextColor(ink);
         l.etaMeta.setTextColor(ink);
         l.etaPlace.setTextColor(sub);
-        l.lanes.dark = dark;
     }
 
     private static void bindTurn(Activity a, Layer l, NatNativeGuidance.Maneuver cur, NatNativeGuidance.Maneuver then,
@@ -161,10 +247,8 @@ final class NatTeslaCards {
         l.arrow.setImageDrawable(new NatNavigationArrow(cur, dark, true));
         l.dist.setText(cur.distance());
         l.street.setText(cur.road.isEmpty() ? cur.label() : cur.road);
-        boolean hasLanes = l.lanes.set(cur.laneInformation);
+        boolean hasLanes = mirrorLanes(a, l, dark);
         l.lanes.setVisibility(hasLanes ? View.VISIBLE : View.GONE);
-        l.laneLabel.setVisibility(hasLanes ? View.VISIBLE : View.GONE);
-        if (hasLanes) l.laneLabel.setText(l.lanes.description());
         View row2 = l.turn.findViewWithTag("then");
         if (row2 != null) row2.setVisibility(then == null ? View.GONE : View.VISIBLE);
         if (then != null) {
@@ -185,72 +269,5 @@ final class NatTeslaCards {
         l.etaPlace.setText("แบตเตอรี่เมื่อถึง");
         l.etaBattery.setText(r.soc >= 0 ? r.soc + "%" : "—");
         l.etaBattery.setTextColor(NatBatteryColor.resolve(r.soc < 0 ? null : r.soc, dark, dark ? 0xffa9b8c5 : 0xff5a6b78));
-    }
-
-    /** Lanes from the left; the lanes to take are filled, the others dimmed. */
-    private static final class LaneStrip extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path path = new Path();
-        String[] lanes = new String[0];
-        boolean dark;
-        LaneStrip(Context c) { super(c); }
-
-        boolean set(String text) {
-            if (text == null || text.trim().isEmpty()) { lanes = new String[0]; return false; }
-            String[] parts = text.split(",");
-            lanes = parts.length > 8 ? java.util.Arrays.copyOf(parts, 8) : parts;
-            invalidate();
-            return lanes.length > 1;
-        }
-
-        String description() {
-            int count = lanes.length;
-            StringBuilder take = new StringBuilder();
-            for (int i = 0; i < count; i++) if (lanes[i].endsWith("*")) take.append(take.length() == 0 ? "" : ", ").append(i + 1);
-            return take.length() == 0 ? count + " ช่องทาง" : "ใช้ช่องทางที่ " + take + " จาก " + count + " (นับจากซ้าย)";
-        }
-
-        @Override protected void onDraw(Canvas canvas) {
-            int n = lanes.length;
-            if (n == 0) return;
-            float w = getWidth() / (float) n, h = getHeight();
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setStrokeJoin(Paint.Join.ROUND);
-            paint.setStrokeWidth(h * .09f);
-            for (int i = 0; i < n; i++) {
-                boolean take = lanes[i].endsWith("*");
-                String kinds = lanes[i].replace("*", "");
-                int on = dark ? 0xffedf4fa : 0xff16222d, off = dark ? 0x55a9b8c5 : 0x4d5a6b78;
-                paint.setColor(take ? on : off);
-                float cx = w * i + w / 2f;
-                path.reset();
-                path.moveTo(cx, h * .92f);
-                path.lineTo(cx, h * .22f);
-                canvas.drawPath(path, paint);
-                if (kinds.contains("L")) arm(canvas, cx, h, -1);
-                if (kinds.contains("R")) arm(canvas, cx, h, 1);
-                if (kinds.contains("S") || kinds.isEmpty()) head(canvas, cx, h);
-                if (i > 0) {
-                    paint.setColor(dark ? 0x33ffffff : 0x22000000);
-                    canvas.drawLine(w * i, h * .1f, w * i, h * .95f, paint);
-                }
-            }
-        }
-
-        private void arm(Canvas canvas, float cx, float h, int side) {
-            path.reset();
-            path.moveTo(cx, h * .55f);
-            path.lineTo(cx + side * h * .30f, h * .30f);
-            canvas.drawPath(path, paint);
-        }
-
-        private void head(Canvas canvas, float cx, float h) {
-            path.reset();
-            path.moveTo(cx - h * .16f, h * .38f);
-            path.lineTo(cx, h * .20f);
-            path.lineTo(cx + h * .16f, h * .38f);
-            canvas.drawPath(path, paint);
-        }
     }
 }
