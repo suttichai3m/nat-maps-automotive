@@ -257,8 +257,13 @@ private fun patchManifest(document: Document, appName: String, requestedCode: St
     // rather than producing a candidate with a lower version code.
     val inputCode = manifest.getAttribute("android:versionCode").toIntOrNull()
     require(inputCode == 1068833413) { "Unexpected Maps input version code: $inputCode" }
-    val versionCode = requestedCode?.toIntOrNull()
+    val requested = requestedCode?.toIntOrNull()
         ?: throw PatchException("Enter an integer NAT version code")
+    // V5.5.7 (Claude): Morphe Desktop remembers an old option value, so every patch came out with the same code
+    // and the car never saw an update. The code now also counts minutes since 8 Dec 2026, so each new patch is
+    // higher than the last one by itself. A higher value typed in the option still wins.
+    val minutes = ((System.currentTimeMillis() - 1796738400000L) / 60000L).coerceAtLeast(0L)
+    val versionCode = maxOf(requested.toLong(), 1068833460L + minutes).coerceAtMost(2100000000L).toInt()
     if (versionCode !in MIN_NAT_VERSION_CODE..2100000000) {
         throw PatchException("NAT version code must be at least $MIN_NAT_VERSION_CODE and at most 2100000000")
     }
