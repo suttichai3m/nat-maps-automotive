@@ -506,11 +506,26 @@ public final class BydBatteryPatch {
         worker.removeCallbacks(GUARDIAN_TRIP_LOG);
         if(tripLogAuto&&!tripLogReading){tripLogAuto=false;tripLogTried=false;}
         new Handler(Looper.getMainLooper()).post(NatSplitScreen::pauseForPower);
+        worker.removeCallbacks(WAKE_PROBE);
+        worker.postDelayed(WAKE_PROBE,WAKE_PROBE_MS);
+    }
+
+    /** V5.5.6: while asleep with the screen on, look at the power state alone so the card comes back when the car does. */
+    private static final long WAKE_PROBE_MS=15000;
+    private static final Runnable WAKE_PROBE=BydBatteryPatch::wakeProbe;
+    private static void wakeProbe(){
+        if(!NatBatteryGuardian.telemetryPaused()||context==null)return;
+        try{
+            NatReadOnlyVehicle.poll(context);
+            NatBatteryGuardian.observe(NatVehicleData.verifiedOff()&&!NatHistoryScreen.moving(),NatReadOnlyVehicle.voltageLevel());
+        }catch(RuntimeException ignored){}
+        if(NatBatteryGuardian.telemetryPaused()&&NatBatteryGuardian.interactive())worker.postDelayed(WAKE_PROBE,WAKE_PROBE_MS);
     }
 
     private static void resumeNatPolling(){
         worker.removeCallbacks(GUARDIAN_POLL);
         worker.removeCallbacks(GUARDIAN_FAST);
+        worker.removeCallbacks(WAKE_PROBE);
         worker.post(GUARDIAN_POLL);
         worker.postDelayed(GUARDIAN_FAST,500);
     }

@@ -67,7 +67,15 @@ final class NatBatteryGuardian {
         resume.run();
     }
 
-    static void observe(boolean off, String lowStatus) {
+    private static int offStreak;
+
+    static boolean interactive() { return interactive; }
+
+    static void observe(boolean offNow, String lowStatus) {
+        // V5.5.6: one OFF sample is not "off". Sleep only after OFF in 3 samples in a row, and wake as soon as one is not.
+        offStreak = offNow ? offStreak + 1 : 0;
+        boolean off = offNow && (verifiedOff || offStreak >= 3);
+        boolean wasSleep = telemetryPaused();
         // Keep an OEM Low warning latched across missing/stale frames until OEM Normal returns.
         boolean changed = off != verifiedOff;
         verifiedOff = off;
@@ -75,6 +83,10 @@ final class NatBatteryGuardian {
         if ("LOW".equals(lowStatus)) low = true;
         else if ("NORMAL".equals(lowStatus)) low = false;
         if (changed || wasLow != low) reconcile(off ? "ACC OFF and vehicle not READY" : low ? "OEM 12V LOW" : "Vehicle active");
+        if (wasSleep && interactive && !telemetryPaused()) {
+            NatVehicleData.resumeVehicleSources();
+            resume.run();
+        }
     }
 
     private static void reconcile(String status) {
