@@ -322,6 +322,12 @@ public final class SendToCarLinks {
         if (hasActiveGuidance) tripButton(body,"เพิ่มเป็นจุดแวะ",NatCockpitStyle.surface(dark),
                 NatCockpitStyle.primary(dark),NatCockpitStyle.divider(dark),()->{
             if (!maySubmit(screen,shown)) return;
+            // V5.6.0 (Claude): one tap adds the place as a stop (Maps adds a new destination to a running route);
+            // no form to fill in while driving. Multi-stop links still get the review screen.
+            if (directDestination) {
+                if (handOff(screen,shown,"google.navigation:q="+Uri.encode(place),false,true)) prompt.dismiss();
+                return;
+            }
             prompt.dismiss();
             mainHandler().post(()->openStopReview(screen,shown));
         });

@@ -690,8 +690,7 @@ final class NatTeslaCards {
      */
     static void replaceRoute(Activity a, Runnable openNew) {
         if (NatNativeGuidance.verifiedIdle() && !NatNativeGuidance.hasRouteIdentity()) { openNew.run(); return; }
-        View panel = LAST_PANEL == null ? null : LAST_PANEL.get();
-        forward(a, panel, true);
+        if (!pressEndTrip(a)) ReportLog.i("NatTeslaCards", "replace: no end-trip button found");
         final long start = android.os.SystemClock.elapsedRealtime();
         MAIN.postDelayed(new Runnable() {
             @Override public void run() {
@@ -707,6 +706,39 @@ final class NatTeslaCards {
                         android.widget.Toast.LENGTH_LONG).show();
             }
         }, 800);
+    }
+
+    /** Presses Maps' own end-trip / exit-navigation button, wherever it is on screen. */
+    private static boolean pressEndTrip(Activity a) {
+        View panel = LAST_PANEL == null ? null : LAST_PANEL.get();
+        View hit = panel == null ? null : endButton(panel, 0);
+        View root = a.getWindow().peekDecorView();
+        if (hit == null && root != null) hit = endButton(root, 0);
+        if (hit == null) return false;
+        hit.performClick();
+        return true;
+    }
+
+    private static View endButton(View v, int depth) {
+        if (depth > 40 || !v.isShown() || NatMinimalEv.owned(v)) return null;
+        CharSequence label = v instanceof TextView ? ((TextView) v).getText() : null;
+        CharSequence desc = v.getContentDescription();
+        for (CharSequence c : new CharSequence[]{desc, label}) {
+            if (c == null) continue;
+            String t = c.toString().trim().toLowerCase(Locale.ROOT);
+            if (t.length() == 0 || t.length() > 30) continue;
+            if (t.contains("จบการเดินทาง") || t.contains("ออกจากการนำทาง") || t.contains("สิ้นสุดการนำทาง")
+                    || t.equals("จบ") || t.contains("end trip") || t.contains("exit navigation") || t.equals("exit")) {
+                View target = v;
+                for (int i = 0; i < 4 && !target.isClickable() && target.getParent() instanceof View; i++) target = (View) target.getParent();
+                if (target.isClickable()) return target;
+            }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) { View f = endButton(g.getChildAt(i), depth + 1); if (f != null) return f; }
+        }
+        return null;
     }
 
     static void askSearch(Activity a) {
@@ -728,7 +760,7 @@ final class NatTeslaCards {
             NatCockpitStyle.dialog(a).setTitle("มีเส้นทางอยู่แล้ว")
                     .setMessage("\"" + q + "\"\n\nแทนที่ปลายทางเดิม หรือเพิ่มเป็นจุดแวะ?")
                     .setPositiveButton("แทนที่ปลายทาง", (x, y) -> replaceRoute(a, () -> open(a, "google.navigation:q=" + android.net.Uri.encode(q))))
-                    .setNeutralButton("เพิ่มเป็นจุดแวะ", (x, y) -> open(a, "geo:0,0?q=" + android.net.Uri.encode(q)))
+                    .setNeutralButton("เพิ่มเป็นจุดแวะ", (x, y) -> open(a, "google.navigation:q=" + android.net.Uri.encode(q)))
                     .setNegativeButton("ยกเลิก", null).show();
         };
         box.setOnEditorActionListener((v, id, ev) -> { go.run(); return true; });
