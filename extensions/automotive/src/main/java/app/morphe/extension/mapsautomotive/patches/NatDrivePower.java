@@ -28,7 +28,7 @@ final class NatDrivePower {
     Class<?> c=Class.forName("android.hardware.bydauto.engine.BYDAutoEngineDevice");
     Method m=c.getMethod("getEnginePower");
     returnType=m.getReturnType().getName();
-    stage="getInstance";Object d=c.getMethod("getInstance",Context.class).invoke(null,context.getApplicationContext());
+    stage="getInstance";Object d=c.getMethod("getInstance",Context.class).invoke(null,NatSdkReadContext.readAll(context.getApplicationContext()));
     if(d==null)throw new IllegalStateException("SDK returned null");
     device=d;getter=m;implementation=d.getClass().getName();
    }

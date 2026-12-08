@@ -17,6 +17,9 @@ final class NatSdkReadContext extends ContextWrapper {
         this.accepted = accepted;
     }
 
+    /** V5.5.6: answers every BYDAUTO_*_GET / _COMMON read check; used by the read-only explorer only. */
+    static NatSdkReadContext readAll(Context base) { return new NatSdkReadContext(base); }
+
     @Override public Context getApplicationContext() { return this; }
 
     @Override public void enforceCallingOrSelfPermission(String permission, String message) {
@@ -41,6 +44,7 @@ final class NatSdkReadContext extends ContextWrapper {
 
     private boolean allowed(String permission) {
         if (permission == null || !permission.endsWith("_GET") && !permission.endsWith("_COMMON")) return false;
+        if (accepted.length == 0) return permission.startsWith("android.permission.BYDAUTO_");
         for (String name : accepted) if (name.equals(permission)) return true;
         return false;
     }

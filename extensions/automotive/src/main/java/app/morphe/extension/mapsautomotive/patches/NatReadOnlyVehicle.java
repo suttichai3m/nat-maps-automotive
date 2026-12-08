@@ -36,7 +36,7 @@ final class NatReadOnlyVehicle {
   boolean missing=previous==null||"—".equals(previous.position)||!NatSplitMath.fresh(now,previous.at,1800);
   boolean retry=missing&&now-gearTry>=2000&&gearRetry.getAndSet(false);
   if(retry)gearbox=null;
-  if(gearbox==null&&(retry||now-gearTry>=30000)){gearTry=now;try{gc=Class.forName("android.hardware.bydauto.gearbox.BYDAutoGearboxDevice");gear=gc.getMethod("getGearboxAutoModeType");gearbox=gc.getMethod("getInstance",Context.class).invoke(null,c.getApplicationContext());}catch(Throwable e){gearbox=null;}}
+  if(gearbox==null&&(retry||now-gearTry>=30000)){gearTry=now;try{gc=Class.forName("android.hardware.bydauto.gearbox.BYDAutoGearboxDevice");gear=gc.getMethod("getGearboxAutoModeType");gearbox=gc.getMethod("getInstance",Context.class).invoke(null,new NatSdkReadContext(c.getApplicationContext(),"android.permission.BYDAUTO_GEARBOX_GET","android.permission.BYDAUTO_GEARBOX_COMMON"));}catch(Throwable e){gearbox=null;}}
   String position=gearbox==null?"—":match(gc,get(gear,gearbox),"GEARBOX_AUTO_MODE_",
       new String[]{"P","R","N","D","S","M"},new String[]{"P","R","N","D","S","M"});
   // V5.5.5 SI (Claude): the direct read fails on DiLink (no BYDAUTO_GEARBOX_GET in the manifest), which left

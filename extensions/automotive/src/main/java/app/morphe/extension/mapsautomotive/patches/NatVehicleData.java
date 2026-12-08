@@ -68,6 +68,11 @@ final class NatVehicleData {
         }
     }
 
+    /** V5.5.6: a value found by {@link NatSdkExplorer}; accepted by its caller's rule, shown like any SDK reading. */
+    static void recordExplored(String name, String id, String unit, Object value, String state) {
+        record(name, id, NATIVE, unit, value, value, state);
+    }
+
     static synchronized Reading get(String name) { return readings.get(name); }
 
     static synchronized String displayWithAge(String name){
@@ -261,6 +266,7 @@ final class NatVehicleData {
                 .put("firmware",Build.DISPLAY).put("sdk",Build.VERSION.SDK_INT)
                 .put("captured_wall_ms",System.currentTimeMillis())
                 .put("guardian",NatBatteryGuardian.status()).put("aaos",androidStatus)
+                .put("sdk_explorer",NatSdkExplorer.snapshot())
                 .put("vehicle_service","No permitted vendor contract validated")
                 .put("carbridge","No authorized read-only endpoint configured").put("signals",signals);
     }

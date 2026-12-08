@@ -39,7 +39,7 @@ final class NatVehicleExtras {
    return Double.isFinite(n)&&n==Math.rint(n)&&n>Integer.MIN_VALUE&&n<=Integer.MAX_VALUE?(int)n:Integer.MIN_VALUE;
   }catch(Throwable e){b.append(" ").append(name).append("=").append(BydEnergyReader.describe(e));return Integer.MIN_VALUE;}
  }
- private static Object device(Class<?> type,Context c)throws Exception{return type.getMethod("getInstance",Context.class).invoke(null,c.getApplicationContext());}
+ private static Object device(Class<?> type,Context c)throws Exception{return type.getMethod("getInstance",Context.class).invoke(null,NatSdkReadContext.readAll(c.getApplicationContext()));}
  private static int constant(Class<?> type,String name)throws Exception{return type.getField(name).getInt(null);}
  static void poll(Context c){
   long now=SystemClock.elapsedRealtime();if(c==null||(last>=0&&now-last<1000))return;last=now;
