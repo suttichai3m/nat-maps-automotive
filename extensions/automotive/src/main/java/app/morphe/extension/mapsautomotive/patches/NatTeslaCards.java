@@ -171,6 +171,11 @@ final class NatTeslaCards {
             boolean dark = ColorScheme.nightColors(a);
             style(layer, dark);
             bindTurn(a, layer, current, then, dark);
+            // V5.5.9 (Claude): turn card only while Maps itself is guiding (its turn banner is up), not on the
+            // route preview / stop editor where the last maneuver would show as a stale "0 m".
+            View root = a.getWindow().peekDecorView();
+            View banner = root == null ? null : findNative(root, "TurnCardContainerLayout", 0);
+            if (banner == null || banner.getWidth() <= 0 || banner.getHeight() <= 0) layer.turn.setVisibility(View.GONE);
             bindTrip(a, layer, route, dark);
             coverNative(a, true, route);
             FrameLayout.LayoutParams t = (FrameLayout.LayoutParams) layer.turn.getLayoutParams();
@@ -482,8 +487,14 @@ final class NatTeslaCards {
             for (View v : found) {
                 int[] p = new int[2]; v.getLocationOnScreen(p);
                 float left = p[0] - at[0] - v.getTranslationX(), cx = left + v.getWidth() / 2f;
-                if (cx > mapRight * 0.72f && cx < mapRight) moving.add(v);
-                else if (MIRRORED.containsKey(v) && cx >= mapRight * 0.72f) { v.setTranslationX(0); MIRRORED.remove(v); }
+                // V5.5.9 (Claude): only the floating buttons hugging the map's right edge. Buttons inside panels
+                // (e.g. the ✕ that removes a stop) stay where they are.
+                float gap = mapRight - (left + v.getWidth());
+                if (cx > mapRight * 0.72f && cx < mapRight && gap < dp(a, 72)) moving.add(v);
+            }
+            for (View v : new java.util.ArrayList<>(MIRRORED.keySet())) {
+                if (v != null && !moving.contains(v)) v.setTranslationX(0f);
+                if (v == null || !moving.contains(v)) MIRRORED.remove(v);
             }
             int clear = 0;
             for (View v : moving) {
@@ -508,7 +519,7 @@ final class NatTeslaCards {
             View button = view;
             while (button.getParent() instanceof ViewGroup) {
                 ViewGroup up = (ViewGroup) button.getParent();
-                if (up.getId() == android.R.id.content || up.getWidth() > max || up.getHeight() > max) break;
+                if (up.getId() == android.R.id.content || up.getWidth() > max) break;
                 button = up;
             }
             if (button != view && view.getTranslationX() != 0f && MIRRORED.containsKey(view)) { view.setTranslationX(0f); MIRRORED.remove(view); }
