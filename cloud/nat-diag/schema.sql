@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS diag (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at INTEGER NOT NULL,
+  release TEXT,
+  device TEXT,
+  json TEXT NOT NULL,
+  txt TEXT
+);

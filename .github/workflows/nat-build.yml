@@ -82,6 +82,8 @@ jobs:
         env:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.MORPHE_PACKAGES_TOKEN || github.token }}
+          NAT_DIAG_URL: ${{ secrets.NAT_DIAG_URL }}
+          NAT_DIAG_KEY: ${{ secrets.NAT_DIAG_KEY }}
         run: |
           bash gradlew --no-daemon :patches:generatePatchesList
           bash gradlew --no-daemon buildAndroid
@@ -99,6 +101,6 @@ jobs:
           tag="claude-v5.5.5-si"
           gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create "$tag" patches/build/libs/*.mpp --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --prerelease --title "NAT Maps V5.5.5 SI-Claude (MPP)" \
+            --prerelease --title "NAT Maps V5.5.6 SI-Claude (MPP)" \
             --notes "Claude edition patch bundle from ${GITHUB_SHA}. Patch the original Google Maps Automotive 26.10.120003.E in Morphe Desktop. Not tested on a BYD yet."
 

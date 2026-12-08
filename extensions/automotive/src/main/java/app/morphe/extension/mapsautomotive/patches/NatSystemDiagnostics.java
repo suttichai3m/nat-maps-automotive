@@ -215,7 +215,7 @@ final class NatSystemDiagnostics {
             final String json,txt;try{json=report().toString(2);txt="NAT "+NatBuildInfo.release()+" System Diagnostics\n"+resources.getText()+"\n"+gps.getText()+"\n"+byd.getText()+"\n"+notes.getText()+"\n\n"+json;}catch(Exception e){Toast.makeText(host,"Export unavailable",Toast.LENGTH_SHORT).show();return;}
             IO.execute(()->{String result;try{
                 File dir=app.getExternalFilesDir("nat_diagnostics");if(dir==null)dir=new File(app.getFilesDir(),"nat_diagnostics");if(!dir.isDirectory()&&!dir.mkdirs())throw new java.io.IOException();
-                String base="NAT-diagnostic-"+System.currentTimeMillis();write(new File(dir,base+".json"),json);write(new File(dir,base+".txt"),txt);result="Exported TXT + JSON: "+dir.getAbsolutePath()+"/"+base;
+                String base="NAT-diagnostic-"+System.currentTimeMillis();write(new File(dir,base+".json"),json);write(new File(dir,base+".txt"),txt);result="Exported TXT + JSON: "+dir.getAbsolutePath()+"/"+base;result+="\n"+NatDiagUpload.send(json,txt);
             }catch(Exception e){result="Export failed";}final String message=result;MAIN.post(()->{if(!closed){notes.setText(message);Toast.makeText(host,message,Toast.LENGTH_LONG).show();}});});
         }
     }
