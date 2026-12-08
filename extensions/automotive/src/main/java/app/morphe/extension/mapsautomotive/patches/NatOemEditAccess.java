@@ -49,8 +49,9 @@ final class NatOemEditAccess {
             if(availability==NatEditAccessRules.Oem.NO_FRAMEWORK)return availability;
             long now=SystemClock.elapsedRealtime();
             if(!binding&&now>=retryAt){
+                // V5.5.7 (Claude): keep the last known answer while retrying; only the first try is PENDING.
+                if(retryAt==0)availability=NatEditAccessRules.Oem.PENDING;
                 retryAt=now+3000;
-                availability=NatEditAccessRules.Oem.PENDING;
                 binding=true;
                 BIND.execute(()->{
                     try{bind(app,display);}
