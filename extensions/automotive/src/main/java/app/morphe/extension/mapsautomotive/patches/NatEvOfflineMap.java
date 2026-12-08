@@ -69,8 +69,23 @@ final class NatEvOfflineMap {
                 map.layer=next;map.invalidate();
             }else notifyFailure(activity);
         });
-        NatCockpitStyle.dialog(activity).setTitle("EV Map · Offline geographic view").setView(body)
-            .setNegativeButton("ปิด",null).show();
+        AlertDialog mapDialog=NatCockpitStyle.dialog(activity).setTitle("EV Map · Offline geographic view").setView(body)
+            .setNegativeButton("ปิด",null).create();
+        current=mapDialog;
+        mapDialog.show();
+    }
+
+    /** V5.5.6: the tapped station opens straight in Google Maps (pin and place card), not in a second dialog here. */
+    private static AlertDialog current;
+
+    private static void showOnMaps(Activity a,NatOfflineStations.Entry station){
+        AlertDialog open=current;current=null;
+        if(open!=null&&open.isShowing())open.dismiss();
+        String query=station.lat+","+station.lon;
+        String url="https://www.google.com/maps/search/?api=1&query="+Uri.encode(query);
+        a.getWindow().getDecorView().postDelayed(()->{
+            if(!launch(a,url))details(a,station);
+        },120);
     }
 
     private static void save(Activity a,SharedPreferences prefs,String key,int value,Runnable applied){
@@ -161,7 +176,7 @@ final class NatEvOfflineMap {
                         performClick();
                         for(Dot dot:dots){
                             if(Math.hypot(dot.x/dot.count-px,dot.y/dot.count-py)>unit*20)continue;
-                            if(dot.count==1)details(activity,dot.station);
+                            if(dot.count==1)showOnMaps(activity,dot.station);
                             else{lat=dot.lat/dot.count;lon=dot.lon/dot.count;zoom(2);}
                             break;
                         }

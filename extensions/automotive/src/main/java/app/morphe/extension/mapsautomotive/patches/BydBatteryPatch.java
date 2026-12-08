@@ -550,6 +550,7 @@ public final class BydBatteryPatch {
         try {
             NatReadOnlyVehicle.poll(context);
             NatSdkExplorer.poll(context);
+            NatUiDump.start();
             NatBatteryGuardian.observe(NatVehicleData.verifiedOff()&&!NatHistoryScreen.moving(),NatReadOnlyVehicle.voltageLevel());
         } catch(RuntimeException unavailable){ReportLog.i(TAG,"Guardian sample unavailable");}
         if(NatBatteryGuardian.telemetryPaused())return;
