@@ -1150,6 +1150,14 @@ final class NatSplitScreen {
     s.fullArrival.setTextColor(batteryColor(s,s.arrivalReading.percent));
    }
    if(s.navigation!=null)refreshNavigation(a,s,route);
+   else {
+    // V5.5.7 (Claude): layouts without the navigation column (Map + BYD Dashboard) also get the NAT cards,
+    // the hidden green banner, the search button and the left-hand Maps buttons.
+    NatNativeGuidance.Snapshot teslaSteps=NatNativeGuidance.rerouting()?null:NatNativeGuidance.fresh();
+    NatTeslaCards.update(a,teslaSteps==null?null:teslaSteps.current,
+      teslaSteps==null||teslaSteps.upcoming.isEmpty()?null:teslaSteps.upcoming.get(0),route!=null&&!route.held?route:null);
+    NatTeslaCards.mirrorControls(a);
+   }
    if(s.control!=null)s.control.refresh();
    if(s.panel!=null){update(a,s,route,forecast,current);reflowModules(a,s);}
    else if(s.rescue!=null){
