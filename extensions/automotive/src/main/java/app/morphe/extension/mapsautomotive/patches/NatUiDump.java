@@ -9,6 +9,7 @@ import android.widget.TextView;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.WeakHashMap;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -18,7 +19,7 @@ import org.json.JSONObject;
  * the trip card and the "new destination" popup can be restyled against their real structure. No view is changed.
  */
 final class NatUiDump {
-    private static final int MAX_NODES = 350, MAX_DEPTH = 14, WATCH_MS = 1500;
+    private static final int MAX_NODES = 350, MAX_DEPTH = 14, WATCH_MS = 400;
     private static final String[] POPUP_TEXT = {"ปลายทางใหม่", "new destination", "New destination", "อาจถูกแทนที่"};
     private static volatile JSONObject popup;
     private static volatile long popupAt;
@@ -55,9 +56,68 @@ final class NatUiDump {
             View card = hit;
             for (int i = 0; i < 4 && card.getParent() instanceof View; i++) card = (View) card.getParent();
             int[] budget = {MAX_NODES};
-            popup = node(card, 0, budget);
-            popupAt = System.currentTimeMillis();
+            if (popup == null || System.currentTimeMillis() - popupAt > 5000) {
+                popup = node(card, 0, budget);
+                popupAt = System.currentTimeMillis();
+            }
+            restyle(root, hit);
             return;
+        }
+    }
+
+    private static final WeakHashMap<View, Boolean> STYLED = new WeakHashMap<>();
+
+    /** The popup's own panel: the highest ancestor of the text that is still narrower than 90% of its window. */
+    private static View panel(View root, TextView hit) {
+        View card = hit;
+        int limit = Math.round(root.getWidth() * 0.9f);
+        for (int i = 0; i < 4 && card.getParent() instanceof View && card.getParent() != root; i++) {
+            View parent = (View) card.getParent();
+            if (parent.getWidth() > limit || parent.getWidth() <= 0) break;
+            card = parent;
+        }
+        return card;
+    }
+
+    /** Cosmetic only: a quiet rounded surface in the cockpit palette, day or night, with clear type. */
+    private static void restyle(View root, TextView hit) {
+        View card = panel(root, hit);
+        if (STYLED.containsKey(card)) return;
+        STYLED.put(card, Boolean.TRUE);
+        boolean dark = ColorScheme.nightColors(card.getContext());
+        android.content.Context c = card.getContext();
+        int radius = NatCockpitStyle.dp(c, 20);
+        android.graphics.drawable.GradientDrawable surface = new android.graphics.drawable.GradientDrawable();
+        surface.setColor(dark ? 0xf0141c24 : 0xf5ffffff);
+        surface.setCornerRadius(radius);
+        surface.setStroke(NatCockpitStyle.dp(c, 1), dark ? 0x40ffffff : 0x1a000000);
+        card.setBackground(surface);
+        card.setClipToOutline(true);
+        card.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+            }
+        });
+        card.setElevation(NatCockpitStyle.dp(c, 8));
+        int pad = NatCockpitStyle.dp(c, 18);
+        card.setPadding(Math.max(card.getPaddingLeft(), pad), Math.max(card.getPaddingTop(), NatCockpitStyle.dp(c, 12)),
+                Math.max(card.getPaddingRight(), pad), Math.max(card.getPaddingBottom(), NatCockpitStyle.dp(c, 12)));
+        style(card, hit, dark);
+    }
+
+    private static void style(View view, TextView title, boolean dark) {
+        if (view instanceof TextView) {
+            TextView text = (TextView) view;
+            boolean main = text == title;
+            text.setTextColor(main ? NatCockpitStyle.primary(dark) : NatCockpitStyle.secondary(dark));
+            text.setTypeface(android.graphics.Typeface.create("sans-serif", main ? android.graphics.Typeface.BOLD
+                    : android.graphics.Typeface.NORMAL));
+            text.setShadowLayer(0, 0, 0, 0);
+            text.setBackground(null);
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) style(group.getChildAt(i), title, dark);
         }
     }
 
