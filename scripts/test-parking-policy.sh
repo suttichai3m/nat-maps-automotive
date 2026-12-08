@@ -14,7 +14,9 @@ final class TestParkingPolicy {
   assert NatEditAccessRules.decide(RESTRICTED,true,true,true,"P",false)==OEM_RESTRICTED;
   assert NatEditAccessRules.decide(RESTRICTED,false,true,true,"P",false)==OEM_RESTRICTED;
   assert NatEditAccessRules.decide(PENDING,true,true,true,"P",false)==WAIT;
-  assert NatEditAccessRules.decide(UNAVAILABLE,true,true,true,"P",false)==OEM_UNAVAILABLE;
+  assert NatEditAccessRules.decide(UNAVAILABLE,true,false,true,"P",false)==OEM_UNAVAILABLE;
+  assert NatEditAccessRules.decide(UNAVAILABLE,true,true,true,"P",false)==ALLOW;
+  assert NatEditAccessRules.decide(RESTRICTED,true,true,true,"P",false)==OEM_RESTRICTED;
   assert NatEditAccessRules.decide(NO_FRAMEWORK,true,true,true,"P",false)==OEM_UNAVAILABLE;
   // V5.5.5 SI (Claude): DiLink without a working OEM UX service may edit, parked or driving.
   assert NatEditAccessRules.decide(UNAVAILABLE,false,true,true,"—",true)==ALLOW;

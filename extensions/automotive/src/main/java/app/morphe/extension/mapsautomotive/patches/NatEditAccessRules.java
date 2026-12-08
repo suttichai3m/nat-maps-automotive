@@ -13,6 +13,9 @@ final class NatEditAccessRules {
     static Decision decide(Oem oem,boolean aaos,boolean byd,boolean carMode,String gear,boolean moving){
         if(oem==Oem.RESTRICTED)return Decision.OEM_RESTRICTED;
         if(oem==Oem.ALLOWED)return Decision.ALLOW;
+        // V5.5.6 (Claude): a BYD DiLink reports Android Automotive, but its OEM UX service never answers, so
+        // UNAVAILABLE blocked every edit (Electricity Rate, Dashboard, Dock). Only a real restriction blocks now.
+        if(byd&&oem==Oem.UNAVAILABLE)return Decision.ALLOW;
         if(aaos){
             if(oem==Oem.PENDING)return Decision.WAIT;
             return Decision.OEM_UNAVAILABLE;
