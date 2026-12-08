@@ -118,7 +118,7 @@ final class NatTeslaCards {
             moreLabel.setGravity(Gravity.CENTER);
             r3.addView(moreLabel);
             eta.addView(r3);
-            addView(turn, new LayoutParams(dp(c, 310), -2, Gravity.TOP | Gravity.START));
+            addView(turn, new LayoutParams(dp(c, 310), -2, Gravity.TOP | Gravity.END));
             addView(eta, new LayoutParams(dp(c, 330), -2, Gravity.BOTTOM | Gravity.END));
             // V5.5.7 (Claude): Maps hides its search box while navigating; owner asked for a search button here.
             search = new TextView(c);
@@ -132,7 +132,7 @@ final class NatTeslaCards {
             search.setBackground(round);
             search.setClickable(true);
             search.setOnClickListener(v -> { if (c instanceof Activity) askSearch((Activity) c); });
-            addView(search, new LayoutParams(dp(c, 64), dp(c, 64), Gravity.TOP | Gravity.END));
+            addView(search, new LayoutParams(dp(c, 64), dp(c, 64), Gravity.TOP | Gravity.START));
         }
         TextView search;
     }
@@ -174,12 +174,13 @@ final class NatTeslaCards {
             bindTrip(a, layer, route, dark);
             coverNative(a, true, route);
             FrameLayout.LayoutParams t = (FrameLayout.LayoutParams) layer.turn.getLayoutParams();
-            t.setMargins(dp(a, 16), dp(a, 70), 0, 0);
+            // V5.5.8 (Claude): owner wants the turn arrow and trip card on the right, all round buttons on the left.
+            t.setMargins(0, dp(a, 70), content.getWidth() - mapRight(content) + dp(a, 16), 0);
             FrameLayout.LayoutParams e = (FrameLayout.LayoutParams) layer.eta.getLayoutParams();
             // V5.5.7 (Claude): trip card sits bottom-right of the map, so it no longer hides the route ahead.
             e.setMargins(0, 0, content.getWidth() - mapRight(content) + dp(a, 16), dp(a, 92));
             FrameLayout.LayoutParams q = (FrameLayout.LayoutParams) layer.search.getLayoutParams();
-            q.setMargins(0, dp(a, 70), content.getWidth() - mapRight(content) + dp(a, 16), 0);
+            q.setMargins(dp(a, 16), dp(a, 70), 0, 0);
             layer.setElevation(dp(a, 6));
         } catch (RuntimeException display) {
             ReportLog.i("NatTeslaCards", "not drawn: " + display);
@@ -232,11 +233,12 @@ final class NatTeslaCards {
         for (View view : views) {
             boolean container = view.getClass().getName().endsWith("TurnCardContainerLayout");
             if (container) {
-                // V5.5.7 (Claude): Maps re-tints/re-animates the green banner, so a cleared background came back.
-                // An empty clip hides the whole native frame every frame; it stays laid out so its data keeps flowing.
-                android.graphics.Rect none = new android.graphics.Rect(0, 0, 0, 0);
-                if (cover && !none.equals(view.getClipBounds())) view.setClipBounds(none);
-                if (!cover && view.getClipBounds() != null) view.setClipBounds(null);
+                // V5.5.7 (Claude): the whole green banner goes see-through. An empty clip hid it too, but then its text
+                // was no longer "visible" to the route reader and the turn card lost its arrow. Alpha keeps it readable;
+                // a pre-draw hook puts alpha back to 0 whenever Maps re-animates the banner.
+                if (view.getClipBounds() != null) view.setClipBounds(null);
+                if (view.getAlpha() != (cover ? 0f : 1f)) view.setAlpha(cover ? 0f : 1f);
+                if (cover) holdHidden(view);
             } else {
                 if (view.getAlpha() != (cover ? 0f : 1f)) view.setAlpha(cover ? 0f : 1f);
             }
@@ -248,6 +250,19 @@ final class NatTeslaCards {
             for (View view : new java.util.ArrayList<>(COVERED_VIEWS.keySet())) if (view != null) { view.setAlpha(1f); view.setClipBounds(null); }
             COVERED_VIEWS.clear();
         }
+    }
+
+    private static final java.util.WeakHashMap<View, Boolean> HELD = new java.util.WeakHashMap<>();
+    /** Keeps a covered native view at alpha 0 on every frame, even when Maps animates it back in. */
+    private static void holdHidden(View view) {
+        if (HELD.containsKey(view)) return;
+        HELD.put(view, Boolean.TRUE);
+        final java.lang.ref.WeakReference<View> ref = new java.lang.ref.WeakReference<>(view);
+        view.getViewTreeObserver().addOnPreDrawListener(() -> {
+            View v = ref.get();
+            if (v != null && COVERED_VIEWS.containsKey(v) && v.getAlpha() != 0f) v.setAlpha(0f);
+            return true;
+        });
     }
 
     /** Maps' own lane arrows (which lane to take) copied from its view into this card, drawn in the card's ink. */
@@ -470,17 +485,7 @@ final class NatTeslaCards {
                 if (cx > mapRight * 0.72f && cx < mapRight) moving.add(v);
                 else if (MIRRORED.containsKey(v) && cx >= mapRight * 0.72f) { v.setTranslationX(0); MIRRORED.remove(v); }
             }
-            // keep clear of the turn card in the top-left corner
-            View layer = content.findViewWithTag(TAG);
             int clear = 0;
-            if (layer instanceof Layer && layer.getVisibility() == View.VISIBLE && ((Layer) layer).turn.getVisibility() == View.VISIBLE) {
-                View t = ((Layer) layer).turn;
-                for (View v : moving) {
-                    int[] p = new int[2]; v.getLocationOnScreen(p);
-                    int top = p[1] - at[1] - (int) v.getTranslationY(), bottom = top + v.getHeight();
-                    if (bottom > t.getTop() && top < t.getBottom()) clear = t.getRight() + dp(a, 12) - dp(a, 16);
-                }
-            }
             for (View v : moving) {
                 int[] p = new int[2]; v.getLocationOnScreen(p);
                 float left = p[0] - at[0] - v.getTranslationX();
@@ -497,7 +502,18 @@ final class NatTeslaCards {
         if (depth > 30 || view.getVisibility() != View.VISIBLE) return;
         if (view instanceof Layer || "nat_v201_overlay".equals(view.getTag())) return;
         if (view.isClickable() && view.getWidth() > 0 && view.getWidth() <= max && view.getHeight() <= max) {
-            out.add(view); return;
+            // V5.5.7 (Claude): the clickable part can be the icon inside a round frame. Moving only the icon pushed it
+            // outside its frame (clipped away), leaving a black circle. Move the whole button: climb to the largest
+            // ancestor that is still button-sized.
+            View button = view;
+            while (button.getParent() instanceof ViewGroup) {
+                ViewGroup up = (ViewGroup) button.getParent();
+                if (up.getId() == android.R.id.content || up.getWidth() > max || up.getHeight() > max) break;
+                button = up;
+            }
+            if (button != view && view.getTranslationX() != 0f && MIRRORED.containsKey(view)) { view.setTranslationX(0f); MIRRORED.remove(view); }
+            if (!out.contains(button)) out.add(button);
+            return;
         }
         if (view instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) view;
