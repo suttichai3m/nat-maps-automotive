@@ -555,6 +555,8 @@ final class NatTeslaCards {
     }
 
     private static final String HITS = "nat_mirror_hits";
+    /** NAT's own overlays in the content frame; the split screen must not count them as Maps views. */
+    static boolean mine(View v) { Object t = v.getTag(); return TAG.equals(t) || HITS.equals(t); }
     /**
      * V5.5.9 (Claude): a moved button is drawn on the left but Android still only sends it touches inside its old
      * place, so it could not be pressed. An invisible tap area sits on each moved button and passes the tap on.
@@ -564,9 +566,8 @@ final class NatTeslaCards {
         if (hits == null) {
             hits = new FrameLayout(a);
             hits.setTag(HITS);
+            hits.setTranslationZ(10000f);   // above Maps for drawing and touch, without reordering the frame
             content.addView(hits, new FrameLayout.LayoutParams(-1, -1));
-        } else if (content.indexOfChild(hits) != content.getChildCount() - 1) {
-            hits.bringToFront();
         }
         java.util.List<View> buttons = new java.util.ArrayList<>();
         for (View v : moving) clickablesIn(v, buttons, 0);
@@ -585,11 +586,12 @@ final class NatTeslaCards {
             hit.setOnLongClickListener(x -> target.performLongClick());
             int[] p = new int[2]; target.getLocationOnScreen(p);   // includes the translation
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) hit.getLayoutParams();
-            int l = p[0] - at[0], t = p[1] - at[1];
-            if (lp.width != target.getWidth() || lp.height != target.getHeight() || lp.leftMargin != l || lp.topMargin != t) {
-                lp.width = target.getWidth(); lp.height = target.getHeight(); lp.leftMargin = l; lp.topMargin = t;
+            if (lp.width != target.getWidth() || lp.height != target.getHeight()) {
+                lp.width = target.getWidth(); lp.height = target.getHeight();
                 hit.setLayoutParams(lp);
             }
+            hit.setX(p[0] - at[0]);   // position without a new layout pass
+            hit.setY(p[1] - at[1]);
             int vis = target.isShown() ? View.VISIBLE : View.GONE;
             if (hit.getVisibility() != vis) hit.setVisibility(vis);
         }
