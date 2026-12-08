@@ -1119,7 +1119,10 @@ final class NatSplitScreen {
     boolean sdkKnown=ready!=null&&ready.fresh();
     boolean liveReady=sdkKnown?"YES".equals(ready.value):gearReady;
     set(s.headerReady,liveReady?"READY":sdkKnown?"NOT READY":"READY —");
-    s.headerReady.setTextColor(liveReady?NatBatteryColor.resolve(100,s.dark,muted(s)):muted(s));
+    // V5.5.6 (Claude): READY uses the same colour band as the current battery, so it matches the battery card.
+    NatSocHold.Value readyBattery=NatVehicleData.currentSoc();
+    Integer readyPercent=readyBattery==null?null:readyBattery.percent;
+    s.headerReady.setTextColor(liveReady&&readyBattery!=null&&readyBattery.live?batteryColor(s,readyPercent):muted(s));
     set(s.headerGear,"BYD SEAL · "+liveGear);
     set(s.headerSpeed,fmt(freshSpeed(NatV33Telemetry.fast(),SystemClock.elapsedRealtime()),"km/h"));
    }
