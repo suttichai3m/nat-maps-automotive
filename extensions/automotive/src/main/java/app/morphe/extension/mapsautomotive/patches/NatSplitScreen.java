@@ -879,7 +879,11 @@ final class NatSplitScreen {
   if(route==null){s.lastRoute=null;s.routeChangedAt=-1;}
   else if(!route.held&&!summary.equals(s.lastRoute)){s.lastRoute=summary;s.routeChangedAt=now;}
   set(s.navRoute,eta);
-  NatTeslaCards.update(a,current,nativeSteps==null||nativeSteps.upcoming.isEmpty()?null:nativeSteps.upcoming.get(0),route!=null&&!route.held?route:null);
+  {
+   NatNativeGuidance.Snapshot teslaSteps=NatNativeGuidance.rerouting()?null:NatNativeGuidance.fresh();
+   NatTeslaCards.update(a,teslaSteps==null?null:teslaSteps.current,
+     teslaSteps==null||teslaSteps.upcoming.isEmpty()?null:teslaSteps.upcoming.get(0),route!=null&&!route.held?route:null);
+  }
   if(s.navDestination!=null){
    Integer arrival=finalArrival(s),shown=s.arrivalReading.percent;
    s.navDestination.reading(shown,batteryColor(s,shown));
