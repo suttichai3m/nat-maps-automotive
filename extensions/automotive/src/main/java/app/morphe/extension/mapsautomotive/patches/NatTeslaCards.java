@@ -565,6 +565,14 @@ final class NatTeslaCards {
 
     private static final String HITS = "nat_mirror_hits";
     /** NAT's own overlays in the content frame; the split screen must not count them as Maps views. */
+    /** How far NAT moved this view (or one of its ancestors) sideways; 0 if NAT did not move it. */
+    static int movedBy(View v) {
+        float dx = 0;
+        for (View x = v; x != null; x = x.getParent() instanceof View ? (View) x.getParent() : null)
+            if (MIRRORED.containsKey(x)) dx += x.getTranslationX();
+        return Math.round(dx);
+    }
+
     static boolean mine(View v) { Object t = v.getTag(); return TAG.equals(t) || HITS.equals(t); }
     /**
      * V5.5.9 (Claude): a moved button is drawn on the left but Android still only sends it touches inside its old
