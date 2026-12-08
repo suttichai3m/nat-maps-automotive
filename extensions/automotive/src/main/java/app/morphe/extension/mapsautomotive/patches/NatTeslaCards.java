@@ -232,20 +232,20 @@ final class NatTeslaCards {
         for (View view : views) {
             boolean container = view.getClass().getName().endsWith("TurnCardContainerLayout");
             if (container) {
-                Drawable bg = view.getBackground();
-                if (bg != null) {
-                    if (cover && !CLEARED.containsKey(bg)) { bg.mutate().setAlpha(0); CLEARED.put(bg, Boolean.TRUE); }
-                    if (!cover && CLEARED.containsKey(bg)) { bg.setAlpha(255); CLEARED.remove(bg); }
-                }
+                // V5.5.7 (Claude): Maps re-tints/re-animates the green banner, so a cleared background came back.
+                // An empty clip hides the whole native frame every frame; it stays laid out so its data keeps flowing.
+                android.graphics.Rect none = new android.graphics.Rect(0, 0, 0, 0);
+                if (cover && !none.equals(view.getClipBounds())) view.setClipBounds(none);
+                if (!cover && view.getClipBounds() != null) view.setClipBounds(null);
             } else {
-                view.setAlpha(cover ? 0f : 1f);
+                if (view.getAlpha() != (cover ? 0f : 1f)) view.setAlpha(cover ? 0f : 1f);
             }
             if (cover) COVERED_VIEWS.put(view, Boolean.TRUE);
         }
         View eta = route == null || route.panel == null ? null : route.panel.get();
         if (eta != null) { eta.setAlpha(cover ? 0f : 1f); if (cover) COVERED_VIEWS.put(eta, Boolean.TRUE); }
         if (!cover) {
-            for (View view : new java.util.ArrayList<>(COVERED_VIEWS.keySet())) if (view != null) view.setAlpha(1f);
+            for (View view : new java.util.ArrayList<>(COVERED_VIEWS.keySet())) if (view != null) { view.setAlpha(1f); view.setClipBounds(null); }
             COVERED_VIEWS.clear();
         }
     }
