@@ -11,7 +11,7 @@ import android.widget.Spinner;
 import android.widget.TextView;
 
 final class NatNavigationDisplay {
-    final boolean bold,upcoming,street,lanes,notices,charging,diagnostic;
+    final boolean bold,upcoming,street,lanes,notices,charging,diagnostic,tesla;
     final int size,count;
 
     private NatNavigationDisplay(SharedPreferences p) {
@@ -24,6 +24,7 @@ final class NatNavigationDisplay {
         notices=p.getBoolean("notices",true);
         charging=p.getBoolean("charging",true);
         diagnostic=p.getBoolean("diagnostic",false);
+        tesla=p.getBoolean("tesla",true);
     }
 
     private static SharedPreferences prefs(Activity a) { return a.getSharedPreferences("nat_navigation_display",0); }
@@ -49,6 +50,7 @@ final class NatNavigationDisplay {
         CheckBox lanes=check(a,content,"แสดงข้อมูลเลนเมื่อ Native Maps ส่งมา",selected.lanes);
         CheckBox notices=check(a,content,"แสดงการแจ้งเตือนของ NAT",selected.notices);
         CheckBox charging=check(a,content,"แสดงจุดชาร์จตามแผน",selected.charging);
+        CheckBox tesla=check(a,content,"การ์ดนำทางแบบ Tesla บนแผนที่ (เลี้ยว/เลน/เวลาถึง)",selected.tesla);
         CheckBox diagnostic=check(a,content,"Navigation Diagnostic Mode",selected.diagnostic);
         ScrollView scroll=new ScrollView(a);scroll.addView(content);
         AlertDialog dialog=NatCockpitStyle.dialog(a).setTitle("Navigation Display").setView(scroll)
@@ -62,7 +64,7 @@ final class NatNavigationDisplay {
                     .putInt("size",size.getSelectedItemPosition()).putInt("count",limit.getSelectedItemPosition()+1)
                     .putBoolean("upcoming",upcoming.isChecked()).putBoolean("street",street.isChecked())
                     .putBoolean("lanes",lanes.isChecked()).putBoolean("notices",notices.isChecked())
-                    .putBoolean("charging",charging.isChecked()).putBoolean("diagnostic",diagnostic.isChecked()).apply();
+                    .putBoolean("charging",charging.isChecked()).putBoolean("diagnostic",diagnostic.isChecked()).putBoolean("tesla",tesla.isChecked()).apply();
             dialog.dismiss();saved.accept(panel.isChecked());
         }));
         dialog.show();
