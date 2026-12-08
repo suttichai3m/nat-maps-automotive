@@ -405,6 +405,7 @@ final class NatTeslaCards {
         if (r.routeVersion != tripVersion || !Double.isFinite(tripStartKm)) { tripVersion = r.routeVersion; tripStartKm = r.km; }
         else if (Double.isFinite(r.km)) tripStartKm = Math.max(tripStartKm, r.km);
         l.progress.set(Double.isFinite(r.km) && tripStartKm > 0 ? (float) (1 - r.km / tripStartKm) : 0f);
+        LAST_PANEL = r.panel;
         l.endLabel.setOnClickListener(v -> forward(a, r.panel == null ? null : r.panel.get(), true));
         l.moreLabel.setOnClickListener(v -> forward(a, r.panel == null ? null : r.panel.get(), false));
     }
@@ -548,6 +549,31 @@ final class NatTeslaCards {
         }
     }
 
+    private static java.lang.ref.WeakReference<View> LAST_PANEL;
+    private static final android.os.Handler MAIN = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    /**
+     * V5.5.9 (Claude): a real "replace". Maps adds any new destination as a stop while a route runs, so first press
+     * Maps' own end-trip button, wait until the old route is gone, then open the new one. If the old route does not
+     * end, nothing is sent (better than piling up stops).
+     */
+    static void replaceRoute(Activity a, Runnable openNew) {
+        if (NatNativeGuidance.verifiedIdle() && !NatNativeGuidance.hasRouteIdentity()) { openNew.run(); return; }
+        View panel = LAST_PANEL == null ? null : LAST_PANEL.get();
+        forward(a, panel, true);
+        final long start = android.os.SystemClock.elapsedRealtime();
+        MAIN.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (a.isFinishing() || a.isDestroyed()) return;
+                boolean idle = NatNativeGuidance.verifiedIdle() && !NatNativeGuidance.hasRouteIdentity();
+                if (idle) { MAIN.postDelayed(openNew, 600); return; }
+                if (android.os.SystemClock.elapsedRealtime() - start < 8000) { MAIN.postDelayed(this, 500); return; }
+                android.widget.Toast.makeText(a, "จบเส้นทางเดิมไม่สำเร็จ · กด \"จบการเดินทาง\" แล้วลองใหม่",
+                        android.widget.Toast.LENGTH_LONG).show();
+            }
+        }, 800);
+    }
+
     static void askSearch(Activity a) {
         if (a.isFinishing() || a.isDestroyed()) return;
         android.widget.EditText box = new android.widget.EditText(a);
@@ -566,7 +592,7 @@ final class NatTeslaCards {
             if (!guiding) { open(a, "geo:0,0?q=" + android.net.Uri.encode(q)); return; }
             NatCockpitStyle.dialog(a).setTitle("มีเส้นทางอยู่แล้ว")
                     .setMessage("\"" + q + "\"\n\nแทนที่ปลายทางเดิม หรือเพิ่มเป็นจุดแวะ?")
-                    .setPositiveButton("แทนที่ปลายทาง", (x, y) -> open(a, "google.navigation:q=" + android.net.Uri.encode(q)))
+                    .setPositiveButton("แทนที่ปลายทาง", (x, y) -> replaceRoute(a, () -> open(a, "google.navigation:q=" + android.net.Uri.encode(q))))
                     .setNeutralButton("เพิ่มเป็นจุดแวะ", (x, y) -> open(a, "geo:0,0?q=" + android.net.Uri.encode(q)))
                     .setNegativeButton("ยกเลิก", null).show();
         };

@@ -306,7 +306,9 @@ public final class SendToCarLinks {
                 if (handOff(screen,shown,uri,directDestination,true)) prompt.dismiss();
             };
             // V5.5.9 (Claude): this popup already asks replace vs add stop; replace is the default, no second confirm.
-            start.run();
+            // Replace really ends the old route first, otherwise Maps would add the place as one more stop.
+            if (hasActiveGuidance || hasNativeSession) NatTeslaCards.replaceRoute(screen,start);
+            else start.run();
         });
         if (directDestination) tripButton(body,"PREVIEW ROUTE",NatCockpitStyle.surface(dark),NatCockpitStyle.primary(dark),
                 NatCockpitStyle.divider(dark),()->{
