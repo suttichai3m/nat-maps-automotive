@@ -283,8 +283,51 @@ final class NatTeslaCards {
         source.draw(new Canvas(laneBitmap));
         l.lanes.setImageBitmap(laneBitmap);
         l.lanes.invalidate();
-        l.lanes.setColorFilter(dark ? 0xffedf4fa : 0xff16222d, android.graphics.PorterDuff.Mode.SRC_IN);
+        l.lanes.setColorFilter(inkFilter(dark));
         return true;
+    }
+
+    /**
+     * V5.5.9 (Claude): repaint Maps' artwork in the card's ink but keep its brightness differences, so the lanes to
+     * use stay bright and the other lanes dim (a flat one-colour fill made every lane look the same).
+     */
+    private static android.graphics.ColorMatrixColorFilter inkFilter(boolean dark) {
+        int ink = dark ? 0xffedf4fa : 0xff16222d;
+        float r = (ink >> 16) & 0xff, g = (ink >> 8) & 0xff, b = ink & 0xff;
+        return new android.graphics.ColorMatrixColorFilter(new float[]{
+                0, 0, 0, 0, r,
+                0, 0, 0, 0, g,
+                0, 0, 0, 0, b,
+                0.15f, 0.295f, 0.055f, 0.5f, -127.5f});
+    }
+
+    private static android.graphics.Bitmap turnBitmap;
+    /** Maps' own big turn arrow (slight left/right, keep lane, fork, U-turn, roundabout…) copied into this card. */
+    private static boolean mirrorTurnIcon(Activity a, Layer l, boolean dark) {
+        View root = a.getWindow().peekDecorView();
+        View step = root == null ? null : findNative(root, "TurnCardStepContainerLayout", 0);
+        ImageView best = step == null ? null : largestImage(step, null, 0);
+        if (best == null || best.getWidth() <= 0 || best.getHeight() <= 0) return false;
+        int w = best.getWidth(), h = best.getHeight();
+        if (turnBitmap == null || turnBitmap.getWidth() != w || turnBitmap.getHeight() != h)
+            turnBitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+        turnBitmap.eraseColor(0);
+        best.draw(new Canvas(turnBitmap));
+        l.arrow.setImageBitmap(turnBitmap);
+        l.arrow.setColorFilter(inkFilter(dark));
+        l.arrow.invalidate();
+        return true;
+    }
+
+    private static ImageView largestImage(View v, ImageView best, int depth) {
+        if (depth > 12 || v.getVisibility() != View.VISIBLE) return best;
+        if (v instanceof ImageView && ((ImageView) v).getDrawable() != null && v.getWidth() > 0
+                && (best == null || v.getWidth() * v.getHeight() > best.getWidth() * best.getHeight())) best = (ImageView) v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) best = largestImage(g.getChildAt(i), best, depth + 1);
+        }
+        return best;
     }
 
     private static void style(Layer l, boolean dark) {
@@ -313,7 +356,7 @@ final class NatTeslaCards {
                                  boolean dark) {
         l.turn.setVisibility(cur == null ? View.GONE : View.VISIBLE);
         if (cur == null) return;
-        l.arrow.setImageDrawable(new NatNavigationArrow(cur, dark, true));
+        if (!mirrorTurnIcon(a, l, dark)) { l.arrow.clearColorFilter(); l.arrow.setImageDrawable(new NatNavigationArrow(cur, dark, true)); }
         l.dist.setText(cur.distance());
         l.street.setText(cur.road.isEmpty() ? cur.label() : cur.road);
         boolean hasLanes = mirrorLanes(a, l, dark);
