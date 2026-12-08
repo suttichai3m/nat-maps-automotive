@@ -31,7 +31,10 @@ final class NatTeslaCards {
     private static final class Layer extends FrameLayout {
         final LinearLayout turn, eta;
         final ImageView arrow, arrow2;
-        final TextView dist, street, dist2, street2, laneLabel, etaTime, etaMeta, etaPlace, etaBattery;
+        final TextView dist, street, dist2, street2, laneLabel, etaTime, etaMeta, etaPlace, etaBattery, endLabel, moreLabel;
+        final BatteryIcon batteryIcon;
+        final TripBar progress;
+        final View divider;
         final ImageView lanes;
         Layer(Context c) {
             super(c);
@@ -84,12 +87,37 @@ final class NatTeslaCards {
             eta.addView(r1);
             LinearLayout r2 = new LinearLayout(c);
             r2.setGravity(Gravity.CENTER_VERTICAL);
-            r2.setPadding(0, dp(c, 4), 0, 0);
+            r2.setPadding(0, dp(c, 6), 0, 0);
             etaPlace = text(c, 14, false);
             r2.addView(etaPlace, new LinearLayout.LayoutParams(0, -2, 1));
-            etaBattery = text(c, 15, true);
+            batteryIcon = new BatteryIcon(c);
+            r2.addView(batteryIcon, new LinearLayout.LayoutParams(dp(c, 26), dp(c, 14)));
+            etaBattery = text(c, 15, false);
+            etaBattery.setPadding(dp(c, 6), 0, 0, 0);
             r2.addView(etaBattery);
             eta.addView(r2);
+            progress = new TripBar(c);
+            LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(-1, dp(c, 14));
+            barParams.topMargin = dp(c, 8);
+            eta.addView(progress, barParams);
+            divider = new View(c);
+            LinearLayout.LayoutParams lineParams = new LinearLayout.LayoutParams(-1, 1);
+            lineParams.topMargin = dp(c, 6);
+            eta.addView(divider, lineParams);
+            LinearLayout r3 = new LinearLayout(c);
+            r3.setGravity(Gravity.CENTER_VERTICAL);
+            endLabel = text(c, 15, false);
+            endLabel.setText("จบการเดินทาง");
+            endLabel.setMinHeight(dp(c, 44));
+            endLabel.setGravity(Gravity.CENTER_VERTICAL);
+            r3.addView(endLabel, new LinearLayout.LayoutParams(0, -2, 1));
+            moreLabel = text(c, 20, false);
+            moreLabel.setText("\u22EF");
+            moreLabel.setMinWidth(dp(c, 44));
+            moreLabel.setMinHeight(dp(c, 44));
+            moreLabel.setGravity(Gravity.CENTER);
+            r3.addView(moreLabel);
+            eta.addView(r3);
             addView(turn, new LayoutParams(dp(c, 310), -2, Gravity.TOP | Gravity.START));
             addView(eta, new LayoutParams(dp(c, 330), -2, Gravity.BOTTOM | Gravity.START));
         }
@@ -238,6 +266,10 @@ final class NatTeslaCards {
         l.etaTime.setTextColor(ink);
         l.etaMeta.setTextColor(ink);
         l.etaPlace.setTextColor(sub);
+        l.endLabel.setTextColor(sub);
+        l.moreLabel.setTextColor(sub);
+        l.divider.setBackgroundColor(edge);
+        l.progress.dark = dark;
     }
 
     private static void bindTurn(Activity a, Layer l, NatNativeGuidance.Maneuver cur, NatNativeGuidance.Maneuver then,
@@ -258,16 +290,134 @@ final class NatTeslaCards {
         }
     }
 
+    private static long tripVersion = -1;
+    private static double tripStartKm = Double.NaN;
+
+    private static void texts(View view, java.util.List<TextView> out, int depth) {
+        if (depth > 12) return;
+        if (view instanceof TextView) out.add((TextView) view);
+        if (view instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) view;
+            for (int i = 0; i < g.getChildCount(); i++) texts(g.getChildAt(i), out, depth + 1);
+        }
+    }
+
+    private static boolean isEndWord(String t) {
+        String v = t.toLowerCase(Locale.ROOT);
+        return v.contains("จบ") || v.contains("end") || v.contains("exit") || v.contains("ออก");
+    }
+
+    /** The place name on Maps' own trip card: the first text that is not a time, distance, percent or button. */
+    private static String place(View panel) {
+        if (panel == null) return "";
+        java.util.List<TextView> all = new java.util.ArrayList<>();
+        texts(panel, all, 0);
+        for (TextView t : all) {
+            String v = t.getText() == null ? "" : t.getText().toString().trim();
+            if (v.length() < 3 || isEndWord(v) || v.matches(".*[0-9]+\\s*(%|:|กม|km|mi|นาที|min|ชม|h).*")) continue;
+            return v;
+        }
+        return "";
+    }
+
+    /** A tap on this card's own "end trip" / "more" passes to Maps' button of the same name; never a new action. */
+    private static void forward(Activity a, View panel, boolean end) {
+        if (panel == null || !NatUiInteraction.canEdit(a)) return;
+        java.util.List<TextView> all = new java.util.ArrayList<>();
+        texts(panel, all, 0);
+        for (TextView t : all) {
+            CharSequence label = t.getText();
+            if (end ? label != null && isEndWord(label.toString()) : t.getContentDescription() != null) {
+                View target = t;
+                for (int i = 0; i < 3 && !target.isClickable() && target.getParent() instanceof View; i++) target = (View) target.getParent();
+                if (target.isClickable()) { target.performClick(); return; }
+            }
+        }
+        if (!end) {
+            java.util.List<View> clickable = new java.util.ArrayList<>();
+            clickables(panel, clickable, 0);
+            if (clickable.size() > 1) clickable.get(clickable.size() - 1).performClick();
+        }
+    }
+
+    private static void clickables(View view, java.util.List<View> out, int depth) {
+        if (depth > 12) return;
+        if (view.isClickable() && view.getWidth() > 0) out.add(view);
+        if (view instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) view;
+            for (int i = 0; i < g.getChildCount(); i++) clickables(g.getChildAt(i), out, depth + 1);
+        }
+    }
+
     private static void bindTrip(Activity a, Layer l, NatNavigationCard.RouteRead r, boolean dark) {
         boolean ok = r != null && !r.held;
         l.eta.setVisibility(ok ? View.VISIBLE : View.GONE);
         if (!ok) return;
+        View panel = r.panel == null ? null : r.panel.get();
         l.etaTime.setText(r.eta == null ? "—" : r.eta);
         String km = Double.isFinite(r.km) ? String.format(Locale.ROOT, "%.0f กม.", r.km) : "";
         String dur = r.duration == null ? "" : r.duration;
         l.etaMeta.setText((dur + (dur.isEmpty() || km.isEmpty() ? "" : " · ") + km).trim());
-        l.etaPlace.setText("แบตเตอรี่เมื่อถึง");
-        l.etaBattery.setText(r.soc >= 0 ? r.soc + "%" : "—");
-        l.etaBattery.setTextColor(NatBatteryColor.resolve(r.soc < 0 ? null : r.soc, dark, dark ? 0xffa9b8c5 : 0xff5a6b78));
+        String name = place(panel);
+        l.etaPlace.setText(name.isEmpty() ? "แบตเตอรี่เมื่อถึง" : name);
+        Integer soc = r.soc < 0 ? null : r.soc;
+        int ink = dark ? 0xffedf4fa : 0xff16222d;
+        l.etaBattery.setText(soc == null ? "—" : soc + "%");
+        l.etaBattery.setTextColor(ink);
+        l.batteryIcon.set(soc, ink);
+        if (r.routeVersion != tripVersion || !Double.isFinite(tripStartKm)) { tripVersion = r.routeVersion; tripStartKm = r.km; }
+        else if (Double.isFinite(r.km)) tripStartKm = Math.max(tripStartKm, r.km);
+        l.progress.set(Double.isFinite(r.km) && tripStartKm > 0 ? (float) (1 - r.km / tripStartKm) : 0f);
+        l.endLabel.setOnClickListener(v -> forward(a, r.panel == null ? null : r.panel.get(), true));
+        l.moreLabel.setOnClickListener(v -> forward(a, r.panel == null ? null : r.panel.get(), false));
+    }
+
+    private static final class BatteryIcon extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private Integer soc;
+        private int color = 0xff16222d;
+        BatteryIcon(Context c) { super(c); }
+        void set(Integer soc, int color) { this.soc = soc; this.color = color; invalidate(); }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), body = w * .88f;
+            p.setColor(color);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(h * .12f);
+            c.drawRoundRect(h * .06f, h * .06f, body, h - h * .06f, h * .28f, h * .28f, p);
+            p.setStyle(Paint.Style.FILL);
+            c.drawRect(body + h * .06f, h * .35f, w - 1, h * .65f, p);
+            if (soc != null) {
+                float inner = (body - h * .30f) * Math.max(0, Math.min(100, soc)) / 100f;
+                c.drawRoundRect(h * .22f, h * .24f, h * .22f + inner, h - h * .24f, h * .12f, h * .12f, p);
+            }
+        }
+    }
+
+    /** Distance travelled (grey), distance left (blue) and the car's marker. */
+    private static final class TripBar extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path tri = new Path();
+        private float done;
+        boolean dark;
+        TripBar(Context c) { super(c); }
+        void set(float fraction) { done = Math.max(0, Math.min(1, fraction)); invalidate(); }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), cy = getHeight() / 2f, t = Math.max(3, getHeight() * .22f), x = w * done;
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeWidth(t);
+            p.setColor(dark ? 0xff6f7d89 : 0xff5d6b77);
+            c.drawLine(t, cy, Math.max(t, x), cy, p);
+            p.setColor(dark ? 0xff4d9bff : 0xff2a7be4);
+            c.drawLine(x, cy, w - t, cy, p);
+            p.setColor(0xffff5a3c);
+            float s = getHeight() * .38f;
+            tri.reset();
+            tri.moveTo(x - s * .6f, cy - s);
+            tri.lineTo(x + s, cy);
+            tri.lineTo(x - s * .6f, cy + s);
+            tri.close();
+            p.setStyle(Paint.Style.FILL);
+            c.drawPath(tri, p);
+        }
     }
 }
