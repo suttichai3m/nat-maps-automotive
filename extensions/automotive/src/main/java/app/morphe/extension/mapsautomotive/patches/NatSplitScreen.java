@@ -883,6 +883,7 @@ final class NatSplitScreen {
    NatNativeGuidance.Snapshot teslaSteps=NatNativeGuidance.rerouting()?null:NatNativeGuidance.fresh();
    NatTeslaCards.update(a,teslaSteps==null?null:teslaSteps.current,
      teslaSteps==null||teslaSteps.upcoming.isEmpty()?null:teslaSteps.upcoming.get(0),route!=null&&!route.held?route:null);
+   NatTeslaCards.mirrorControls(a);
   }
   if(s.navDestination!=null){
    Integer arrival=finalArrival(s),shown=s.arrivalReading.percent;

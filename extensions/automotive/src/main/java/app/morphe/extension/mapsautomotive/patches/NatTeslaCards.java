@@ -119,7 +119,7 @@ final class NatTeslaCards {
             r3.addView(moreLabel);
             eta.addView(r3);
             addView(turn, new LayoutParams(dp(c, 310), -2, Gravity.TOP | Gravity.START));
-            addView(eta, new LayoutParams(dp(c, 330), -2, Gravity.BOTTOM | Gravity.START));
+            addView(eta, new LayoutParams(dp(c, 330), -2, Gravity.BOTTOM | Gravity.END));
         }
     }
 
@@ -162,7 +162,8 @@ final class NatTeslaCards {
             FrameLayout.LayoutParams t = (FrameLayout.LayoutParams) layer.turn.getLayoutParams();
             t.setMargins(dp(a, 16), dp(a, 70), 0, 0);
             FrameLayout.LayoutParams e = (FrameLayout.LayoutParams) layer.eta.getLayoutParams();
-            e.setMargins(dp(a, 16), 0, 0, dp(a, 92));
+            // V5.5.7 (Claude): trip card sits bottom-right of the map, so it no longer hides the route ahead.
+            e.setMargins(0, 0, content.getWidth() - mapRight(content) + dp(a, 16), dp(a, 92));
             layer.setElevation(dp(a, 6));
         } catch (RuntimeException display) {
             ReportLog.i("NatTeslaCards", "not drawn: " + display);
@@ -418,6 +419,73 @@ final class NatTeslaCards {
             tri.close();
             p.setStyle(Paint.Style.FILL);
             c.drawPath(tri, p);
+        }
+    }
+
+    /** Left edge of NAT's right-hand panels, i.e. the right edge of the visible map. */
+    static int mapRight(ViewGroup content) {
+        int w = content.getWidth(), right = w;
+        for (int i = 0; i < content.getChildCount(); i++) {
+            View v = content.getChildAt(i);
+            if (v.getVisibility() == View.VISIBLE && "nat_v201_overlay".equals(v.getTag()) && v.getLeft() > w / 3 && v.getLeft() < right)
+                right = v.getLeft();
+        }
+        return right;
+    }
+
+    private static final java.util.WeakHashMap<View, Boolean> MIRRORED = new java.util.WeakHashMap<>();
+
+    /**
+     * V5.5.7 (Claude): the owner wants Maps' own round buttons (settings, mute, compass, report, layers, zoom) on the
+     * left of the map. They are only translated, never re-parented or clicked, so Maps keeps full control of them.
+     */
+    static void mirrorControls(Activity a) {
+        try {
+            ViewGroup content = a.findViewById(android.R.id.content);
+            if (content == null || content.getWidth() <= 0) return;
+            int mapRight = mapRight(content), max = dp(a, 140);
+            int[] at = new int[2]; content.getLocationOnScreen(at);
+            java.util.List<View> found = new java.util.ArrayList<>();
+            controls(content, found, 0, max);
+            java.util.List<View> moving = new java.util.ArrayList<>();
+            for (View v : found) {
+                int[] p = new int[2]; v.getLocationOnScreen(p);
+                float left = p[0] - at[0] - v.getTranslationX(), cx = left + v.getWidth() / 2f;
+                if (cx > mapRight * 0.72f && cx < mapRight) moving.add(v);
+                else if (MIRRORED.containsKey(v) && cx >= mapRight * 0.72f) { v.setTranslationX(0); MIRRORED.remove(v); }
+            }
+            // keep clear of the turn card in the top-left corner
+            View layer = content.findViewWithTag(TAG);
+            int clear = 0;
+            if (layer instanceof Layer && layer.getVisibility() == View.VISIBLE && ((Layer) layer).turn.getVisibility() == View.VISIBLE) {
+                View t = ((Layer) layer).turn;
+                for (View v : moving) {
+                    int[] p = new int[2]; v.getLocationOnScreen(p);
+                    int top = p[1] - at[1] - (int) v.getTranslationY(), bottom = top + v.getHeight();
+                    if (bottom > t.getTop() && top < t.getBottom()) clear = t.getRight() + dp(a, 12) - dp(a, 16);
+                }
+            }
+            for (View v : moving) {
+                int[] p = new int[2]; v.getLocationOnScreen(p);
+                float left = p[0] - at[0] - v.getTranslationX();
+                float target = mapRight - (left + v.getWidth());   // same gap from the left edge as it had from the right
+                v.setTranslationX(target + clear - left);
+                MIRRORED.put(v, Boolean.TRUE);
+            }
+        } catch (RuntimeException e) {
+            ReportLog.i("NatTeslaCards", "controls not moved: " + e);
+        }
+    }
+
+    private static void controls(View view, java.util.List<View> out, int depth, int max) {
+        if (depth > 30 || view.getVisibility() != View.VISIBLE) return;
+        if (view instanceof Layer || "nat_v201_overlay".equals(view.getTag())) return;
+        if (view.isClickable() && view.getWidth() > 0 && view.getWidth() <= max && view.getHeight() <= max) {
+            out.add(view); return;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) view;
+            for (int i = 0; i < g.getChildCount(); i++) controls(g.getChildAt(i), out, depth + 1, max);
         }
     }
 }
