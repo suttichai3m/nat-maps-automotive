@@ -31,7 +31,7 @@ final class NatTeslaCards {
     private static final class Layer extends FrameLayout {
         final LinearLayout turn, eta;
         final GlowImage arrow, arrow2;
-        final LinearLayout actions;
+        final LinearLayout actions, steps;
         final TextView toggle;
         final TextView dist, street, dist2, street2, laneLabel, etaTime, etaMeta, etaPlace, etaBattery, endLabel, moreLabel;
         final BatteryIcon batteryIcon;
@@ -77,6 +77,12 @@ final class NatTeslaCards {
             dist2 = text(c, 14, false);
             row2.addView(dist2);
             turn.addView(row2);
+            // V5.7.1 (Claude): tap the turn card -> every upcoming turn, Tesla style
+            steps = new LinearLayout(c);
+            steps.setOrientation(LinearLayout.VERTICAL);
+            steps.setVisibility(View.GONE);
+            turn.addView(steps, new LinearLayout.LayoutParams(-1, -2));
+            turn.setClickable(true);
 
             eta = new LinearLayout(c);
             eta.setOrientation(LinearLayout.VERTICAL);
@@ -145,7 +151,7 @@ final class NatTeslaCards {
             search.setSingleLine(true);
             search.setContentDescription("ค้นหาสถานที่");
             search.setClickable(true);
-            search.setOnClickListener(v -> { if (c instanceof Activity) askSearch((Activity) c); });
+            search.setOnClickListener(v -> { if (c instanceof Activity) teslaSearch((Activity) c); });
             addView(search, new LayoutParams(dp(c, 310), dp(c, 50), Gravity.TOP | Gravity.END));
         }
         TextView search;
@@ -404,6 +410,7 @@ final class NatTeslaCards {
         l.lanes.setVisibility(hasLanes ? View.VISIBLE : View.GONE);
         View row2 = l.turn.findViewWithTag("then");
         if (row2 != null) row2.setVisibility(then == null ? View.GONE : View.VISIBLE);
+        bindSteps(a, l, cur, then, dark);
         if (then != null) {
             l.arrow2.setImageDrawable(new NatNavigationArrow(then, dark, false));
             l.street2.setText(then.road.isEmpty() ? then.label() : then.road);
@@ -1165,5 +1172,170 @@ final class NatTeslaCards {
             b.setOnLongClickListener(v -> target.isAttachedToWindow() && target.performLongClick());
             rail.addView(b, new LinearLayout.LayoutParams(-1, dp(a, 54)));
         }
+    }
+
+    // ---- V5.7.1 (Claude): round 2 — turn list, search along route, charging stations ------------------------
+    private static boolean stepsOpen;
+
+    private static void bindSteps(Activity a, Layer l, NatNativeGuidance.Maneuver cur, NatNativeGuidance.Maneuver then, boolean dark) {
+        l.turn.setOnClickListener(v -> {
+            stepsOpen = !stepsOpen;
+            // Maps builds its step list only when its own turn card is opened; open/close it in step with ours.
+            View root = a.getWindow().peekDecorView();
+            View nativeCard = root == null ? null : findNative(root, "TurnCardContainerLayout", 0);
+            if (nativeCard != null) {
+                View click = nativeCard;
+                for (int i = 0; i < 3 && !click.isClickable() && click.getParent() instanceof View; i++) click = (View) click.getParent();
+                if (click.isClickable()) click.performClick();
+            }
+            l.steps.setTag(null);
+            bindSteps(a, l, cur, then, dark);
+        });
+        View row2 = l.turn.findViewWithTag("then");
+        if (!stepsOpen) {
+            l.steps.setVisibility(View.GONE);
+            return;
+        }
+        if (row2 != null) row2.setVisibility(View.GONE);
+        l.steps.setVisibility(View.VISIBLE);
+        View root = a.getWindow().peekDecorView();
+        java.util.List<String> rows = NatUpcomingTurns.read(root, new String[]{cur.distance(), cur.road});
+        if (rows.isEmpty() && then != null)
+            rows = java.util.Collections.singletonList(then.distance() + " · " + (then.road.isEmpty() ? then.label() : then.road));
+        String key = dark + rows.toString();
+        if (key.equals(l.steps.getTag())) return;
+        l.steps.setTag(key);
+        l.steps.removeAllViews();
+        int ink = dark ? 0xffedf4fa : 0xff16222d, sub = dark ? 0xffa9b8c5 : 0xff5a6b78, line = dark ? 0x22ffffff : 0x14000000;
+        if (rows.isEmpty()) {
+            TextView t = text(a, 14, false);
+            t.setText("กำลังโหลดรายการเลี้ยว…");
+            t.setTextColor(sub);
+            t.setPadding(0, dp(a, 10), 0, dp(a, 4));
+            l.steps.addView(t);
+            return;
+        }
+        for (String r : rows) {
+            View div = new View(a);
+            div.setBackgroundColor(line);
+            l.steps.addView(div, new LinearLayout.LayoutParams(-1, 1));
+            String[] parts = r.split(" · ", 2);
+            LinearLayout row = new LinearLayout(a);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(dp(a, 46));
+            TextView road = text(a, 15, false);
+            road.setText(parts.length > 1 ? parts[1].replace(" · ", " ") : r);
+            road.setTextColor(ink);
+            row.addView(road, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView dist = text(a, 14, false);
+            dist.setText(parts.length > 1 ? parts[0] : "");
+            dist.setTextColor(sub);
+            dist.setPadding(dp(a, 10), 0, 0, 0);
+            row.addView(dist);
+            l.steps.addView(row);
+        }
+    }
+
+    private static final String[][] CATEGORIES = {
+            {"\u26A1 สถานีชาร์จ EV", null},
+            {"\u2615 ร้านกาแฟ", "ร้านกาแฟ"},
+            {"\uD83C\uDF5C ร้านอาหาร", "ร้านอาหาร"},
+            {"\uD83D\uDEBB ห้องน้ำ", "ห้องน้ำ"},
+            {"\uD83C\uDFEA ร้านสะดวกซื้อ", "ร้านสะดวกซื้อ"},
+            {"\uD83C\uDD7F ที่จอดรถ", "ที่จอดรถ"}};
+
+    /** Tesla-style search: one box plus quick categories; EV chargers come as NAT's own list with distances. */
+    static void teslaSearch(Activity a) {
+        if (a.isFinishing() || a.isDestroyed()) return;
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(a, 20), dp(a, 8), dp(a, 20), 0);
+        android.widget.EditText q = new android.widget.EditText(a);
+        q.setHint("\uD83D\uDD0D  ค้นหาสถานที่ / ที่อยู่");
+        q.setSingleLine(true);
+        q.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        box.addView(q, new LinearLayout.LayoutParams(-1, -2));
+        android.widget.GridLayout grid = new android.widget.GridLayout(a);
+        grid.setColumnCount(2);
+        box.addView(grid, new LinearLayout.LayoutParams(-1, -2));
+        android.app.AlertDialog d = NatCockpitStyle.dialog(a).setTitle("ค้นหาตามเส้นทาง").setView(box)
+                .setNegativeButton("ปิด", null).setPositiveButton("ค้นหา", null).create();
+        for (String[] cat : CATEGORIES) {
+            TextView chip = text(a, 15, false);
+            chip.setText(cat[0]);
+            chip.setGravity(Gravity.CENTER_VERTICAL);
+            chip.setPadding(dp(a, 14), 0, dp(a, 14), 0);
+            chip.setMinHeight(dp(a, 52));
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(dp(a, 12));
+            bg.setColor(0x14808080);
+            chip.setBackground(bg);
+            chip.setClickable(true);
+            chip.setOnClickListener(v -> {
+                d.dismiss();
+                if (cat[1] == null) chargers(a); else searchMaps(a, cat[1]);
+            });
+            android.widget.GridLayout.LayoutParams gp = new android.widget.GridLayout.LayoutParams(
+                    android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED),
+                    android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f));
+            gp.width = 0;
+            gp.setMargins(dp(a, 4), dp(a, 6), dp(a, 4), 0);
+            grid.addView(chip, gp);
+        }
+        Runnable go = () -> {
+            String t = q.getText().toString().trim();
+            if (t.isEmpty()) return;
+            d.dismiss();
+            searchMaps(a, t);
+        };
+        q.setOnEditorActionListener((v, id, ev) -> { go.run(); return true; });
+        d.show();
+        d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> go.run());
+    }
+
+    /** Maps' own result list (names, distance, open hours). Its "add stop" button then asks start/add (V5.6.1). */
+    private static void searchMaps(Activity a, String query) {
+        open(a, "geo:0,0?q=" + android.net.Uri.encode(query));
+    }
+
+    /** Chargers near the car from NAT's offline station database, nearest first, with distance and power. */
+    private static void chargers(Activity a) {
+        android.location.Location here = NatNearbyStations.location(a);
+        if (here == null) { searchMaps(a, "สถานีชาร์จรถยนต์ไฟฟ้า"); return; }
+        android.widget.Toast.makeText(a, "กำลังค้นหาสถานีชาร์จ…", android.widget.Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            java.util.List<NatNearbyStations.Station> rows;
+            try { rows = NatOfflineStations.nearby(a, here, "ALL"); }
+            catch (Exception e) { rows = java.util.Collections.emptyList(); }
+            final java.util.List<NatNearbyStations.Station> found = rows.size() > 30 ? rows.subList(0, 30) : rows;
+            a.runOnUiThread(() -> {
+                if (a.isFinishing() || a.isDestroyed()) return;
+                if (found.isEmpty()) { searchMaps(a, "สถานีชาร์จรถยนต์ไฟฟ้า"); return; }
+                String[] labels = new String[found.size()];
+                for (int i = 0; i < labels.length; i++) {
+                    NatNearbyStations.Station st = found.get(i);
+                    org.json.JSONObject pw = st.data.optJSONObject("maxPowerKwByType");
+                    double kw = pw == null ? 0 : Math.max(pw.optDouble("DC", 0), pw.optDouble("AC", 0));
+                    String kind = pw == null ? "" : (pw.has("DC") ? "DC" : pw.has("AC") ? "AC" : "");
+                    labels[i] = st.name + "\n" + String.format(Locale.ROOT, "%.1f กม.", st.meters / 1000f)
+                            + (kw > 0 ? String.format(Locale.ROOT, "  ·  %s สูงสุด %.0f kW", kind, kw) : "");
+                }
+                NatCockpitStyle.dialog(a).setTitle("\u26A1 สถานีชาร์จใกล้รถ • " + found.size() + " แห่ง")
+                        .setItems(labels, (dd, i) -> goTo(a, found.get(i).name, found.get(i).lat, found.get(i).lon))
+                        .setNegativeButton("ปิด", null).show();
+            });
+        }, "nat-chargers").start();
+    }
+
+    /** Start / add-stop choice for a place NAT knows the coordinates of. */
+    private static void goTo(Activity a, String name, double lat, double lon) {
+        String uri = "google.navigation:q=" + lat + "," + lon;
+        boolean guiding = NatNativeGuidance.hasRouteIdentity() || !NatNativeGuidance.verifiedIdle();
+        if (!guiding) { open(a, uri); return; }
+        NatCockpitStyle.dialog(a).setTitle("ปลายทางใหม่")
+                .setMessage(name + "\n\nเริ่มการเดินทางใหม่ หรือเพิ่มเป็นจุดแวะ?")
+                .setPositiveButton("\u27A4 เริ่มการเดินทาง", (x, y) -> replaceRoute(a, () -> open(a, uri)))
+                .setNeutralButton("\uFF0B เพิ่มเป็นจุดแวะ", (x, y) -> open(a, uri))
+                .setNegativeButton("ยกเลิก", null).show();
     }
 }

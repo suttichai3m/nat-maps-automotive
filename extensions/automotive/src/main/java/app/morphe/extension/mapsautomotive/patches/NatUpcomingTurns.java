@@ -132,7 +132,7 @@ final class NatUpcomingTurns {
                     return;
                 }
                 matched = true;
-            } else if (matched && following.size() < 4) {
+            } else if (matched && following.size() < 12) {
                 following.add(row.distance + " · " + row.top
                         + (row.bottom.isEmpty() ? "" : " · " + row.bottom));
             }
