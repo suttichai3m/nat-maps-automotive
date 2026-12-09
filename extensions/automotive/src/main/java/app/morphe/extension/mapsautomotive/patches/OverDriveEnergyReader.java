@@ -12,7 +12,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
-import java.net.URL;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -232,7 +232,7 @@ final class OverDriveEnergyReader implements BydBatterySource {
      */
     private Response request(String method, String path, String authorization, String bodyJson)
             throws Exception {
-        URL url = new URL(baseUrl);
+        URI url = URI.create(baseUrl);
         int port = url.getPort() > 0 ? url.getPort() : 80;
         byte[] payload = bodyJson == null ? null : bodyJson.getBytes(StandardCharsets.UTF_8);
 
@@ -290,7 +290,7 @@ final class OverDriveEnergyReader implements BydBatterySource {
     /** Only the head unit itself: the device token must not leave the car. */
     private static boolean isLocal(String url) {
         try {
-            String host = new URL(url).getHost();
+            String host = URI.create(url).getHost();
             return "127.0.0.1".equals(host) || "localhost".equals(host) || "[::1]".equals(host)
                     || "::1".equals(host);
         } catch (Throwable ignored) {
