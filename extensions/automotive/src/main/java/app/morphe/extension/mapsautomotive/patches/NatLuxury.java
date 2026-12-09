@@ -306,7 +306,7 @@ final class NatLuxury {
     }
 
     // ---------------------------------------------------------------- arrival summary
-    static void arrival(Activity a, String place, long tookMs, double km, int soc, boolean dark) {
+    static void arrival(Activity a, String place, long tookMs, double km, int used, int soc, boolean dark) {
         try {
             ViewGroup content = a.findViewById(android.R.id.content);
             if (content == null) return;
@@ -332,6 +332,7 @@ final class NatLuxury {
             long min = Math.max(1, Math.round(tookMs / 60000.0));
             stat(a, row, "เวลา", min + " นาที", ink, sub);
             if (km > 0) stat(a, row, "ระยะ", String.format(Locale.ROOT, km < 10 ? "%.1f กม." : "%.0f กม.", km), ink, sub);
+            if (used >= 0) stat(a, row, "ใช้แบต", used + "%", ink, sub);
             if (soc >= 0) stat(a, row, "แบตเหลือ", soc + "%", soc < 20 ? AMBER : GREEN, sub);
             box.addView(row);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER);
@@ -390,7 +391,18 @@ final class NatLuxury {
             if (root == null) return;
             java.util.List<View> rows = new java.util.ArrayList<>();
             findRows(root, rows, 0);
+            // V5.8.1 (Claude): gold "➤ ไป" pill drawn on each row (overlay: Maps' own row layout is untouched)
+            for (java.util.Map.Entry<View, GoPill> en : PILLS.entrySet()) {
+                View r = en.getKey();
+                if (r != null && !rows.contains(r)) { r.getOverlay().remove(en.getValue()); }
+            }
             for (View row : rows) {
+                GoPill pill = PILLS.get(row);
+                if (pill == null) { pill = new GoPill(a); PILLS.put(row, pill); }
+                row.getOverlay().remove(pill);
+                row.getOverlay().add(pill);
+                int pw = dp(a, 78), ph = dp(a, 36), right = row.getWidth() - dp(a, 14), cy = row.getHeight() / 2;
+                pill.setBounds(right - pw, cy - ph / 2, right, cy + ph / 2);
                 if (ROWS.containsKey(row)) continue;
                 ROWS.put(row, Boolean.TRUE);
                 final float[] down = new float[2];
@@ -413,6 +425,27 @@ final class NatLuxury {
         } catch (RuntimeException e) {
             ReportLog.w("NatLuxury", "guardRouteRows", e);
         }
+    }
+
+    private static final java.util.WeakHashMap<View, GoPill> PILLS = new java.util.WeakHashMap<>();
+
+    static final class GoPill extends android.graphics.drawable.Drawable {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float r, text;
+        GoPill(Context c) { r = dp(c, 18); text = dp(c, 15); }
+        @Override public void draw(Canvas c) {
+            android.graphics.Rect b = getBounds();
+            p.setShader(new android.graphics.LinearGradient(b.left, b.top, b.right, b.bottom, GOLD, GOLD_LIGHT, android.graphics.Shader.TileMode.CLAMP));
+            c.drawRoundRect(b.left, b.top, b.right, b.bottom, r, r, p);
+            p.setShader(null);
+            p.setColor(0xff1a1408);
+            p.setTextSize(text);
+            p.setTextAlign(Paint.Align.CENTER);
+            c.drawText("\u27A4 ไป", b.exactCenterX(), b.exactCenterY() - (p.descent() + p.ascent()) / 2, p);
+        }
+        @Override public void setAlpha(int alpha) { p.setAlpha(alpha); }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) { p.setColorFilter(cf); }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
     private static void askRow(Activity a, View row) {

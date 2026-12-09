@@ -234,6 +234,7 @@ final class NatTeslaCards {
             boolean panelOpen = mr < W - dp(a, 120);
             boolean col = panelOpen && NatLuxury.column(a) && (layer.turn.getVisibility() == View.VISIBLE || layer.eta.getVisibility() == View.VISIBLE);
             String mode = !panelOpen ? "m1" : col ? "m3" : "m4";
+            if (columnNow != col) { columnNow = col; layer.steps.setTag(null); }
             int[] cAt = new int[2]; content.getLocationOnScreen(cAt);
             int head = Math.max(0, NatSplitScreen.headerBottom(a) - cAt[1]);
             int top = head + dp(a, 12);
@@ -470,6 +471,11 @@ final class NatTeslaCards {
         l.street.setText(cur.road.isEmpty() ? cur.label() : cur.road);
         boolean hasLanes = mirrorLanes(a, l, dark);
         l.lanes.setVisibility(hasLanes ? View.VISIBLE : View.GONE);
+        // V5.8.1 (Claude): lane picture grows when the turn is under 300 m
+        double left = NatNavigationSummary.routeKm(cur.distance());
+        int laneH = dp(a, Double.isFinite(left) && left < 0.3 ? 72 : 44);
+        ViewGroup.LayoutParams lp = l.lanes.getLayoutParams();
+        if (hasLanes && lp != null && lp.height != laneH) { lp.height = laneH; l.lanes.setLayoutParams(lp); }
         View row2 = l.turn.findViewWithTag("then");
         if (row2 != null) row2.setVisibility(then == null ? View.GONE : View.VISIBLE);
         bindSteps(a, l, cur, then, dark);
@@ -485,6 +491,8 @@ final class NatTeslaCards {
     private static int tripStartMin = -1, tripSoc = -1;
     private static long tripStartedAt, tripSeenAt;
     private static float tripDone;
+    private static boolean columnNow;
+    private static double tripStartSoc = Double.NaN;
     private static String tripPlace;
     private static boolean tripDark = true;
 
@@ -493,7 +501,9 @@ final class NatTeslaCards {
         long now = android.os.SystemClock.elapsedRealtime();
         if (tripVersion == -1 || tripDone < .85f || now - tripSeenAt > 15000) return;
         if (found instanceof Layer) ((Layer) found).progress.set(1f);
-        NatLuxury.arrival(a, tripPlace, now - tripStartedAt, tripKm, tripSoc, tripDark);
+        double endSoc = BydBatteryPatch.modelSoc();
+        int used = Double.isFinite(tripStartSoc) && Double.isFinite(endSoc) && tripStartSoc >= endSoc ? (int) Math.round(tripStartSoc - endSoc) : -1;
+        NatLuxury.arrival(a, tripPlace, now - tripStartedAt, tripKm, used, Double.isFinite(endSoc) ? (int) Math.round(endSoc) : tripSoc, tripDark);
         tripVersion = -1; tripDone = 0; tripStartKm = Double.NaN;
     }
 
@@ -504,9 +514,17 @@ final class NatTeslaCards {
         boolean over = limit > 0 && kmh > limit + 2;
         l.sign.setVisibility(limit > 0 ? View.VISIBLE : View.GONE);
         l.sign.set(limit, over);
-        l.speedText.setText(kmh < 0 ? "" : kmh + " กม/ชม");
+        double soc = BydBatteryPatch.modelSoc();
+        String bat = Double.isFinite(soc) ? "   \u25CF " + Math.round(soc) + "%" : "";
+        android.text.SpannableString st = new android.text.SpannableString((kmh < 0 ? "" : kmh + " กม/ชม") + bat);
+        if (!bat.isEmpty()) {
+            int from = st.length() - bat.length();
+            st.setSpan(new android.text.style.ForegroundColorSpan(soc >= 20 ? NatLuxury.GREEN : NatLuxury.AMBER), from, st.length(), 0);
+            st.setSpan(new android.text.style.RelativeSizeSpan(.7f), from, st.length(), 0);
+        }
+        l.speedText.setText(st);
         l.speedText.setTextColor(over ? NatLuxury.RED : (dark ? 0xffeef1f4 : 0xff1c1f24));
-        l.speed.setVisibility(limit > 0 || kmh >= 0 ? View.VISIBLE : View.GONE);
+        l.speed.setVisibility(limit > 0 || kmh >= 0 || (columnNow && !bat.isEmpty()) ? View.VISIBLE : View.GONE);
     }
 
     private static void texts(View view, java.util.List<TextView> out, int depth) {
@@ -591,7 +609,7 @@ final class NatTeslaCards {
         if (r.routeVersion != tripVersion || !Double.isFinite(tripStartKm)) {
             boolean reroute = tripVersion != -1 && now - tripSeenAt < 60000 && tripDone > 0 && tripDone < .97f;
             tripVersion = r.routeVersion; tripStartKm = r.km; tripStartMin = mins;
-            if (!reroute) { tripStartedAt = now; tripDone = 0; }
+            if (!reroute) { tripStartedAt = now; tripDone = 0; tripStartSoc = BydBatteryPatch.modelSoc(); }
             else tripDone = 0;
         } else {
             if (Double.isFinite(r.km)) tripStartKm = Math.max(tripStartKm, r.km);
@@ -1315,14 +1333,16 @@ final class NatTeslaCards {
             bindSteps(a, l, cur, then, dark);
         });
         View row2 = l.turn.findViewWithTag("then");
+        View root = a.getWindow().peekDecorView();
+        java.util.List<String> rows;
         if (!stepsOpen) {
-            l.steps.setVisibility(View.GONE);
-            return;
-        }
+            // V5.8.1 (Claude): Tesla column always lists the next three turns when Maps has them laid out
+            rows = columnNow ? NatUpcomingTurns.read(root, new String[]{cur.distance(), cur.road}) : java.util.Collections.emptyList();
+            if (rows.isEmpty()) { l.steps.setVisibility(View.GONE); return; }
+            if (rows.size() > 3) rows = rows.subList(0, 3);
+        } else rows = NatUpcomingTurns.read(root, new String[]{cur.distance(), cur.road});
         if (row2 != null) row2.setVisibility(View.GONE);
         l.steps.setVisibility(View.VISIBLE);
-        View root = a.getWindow().peekDecorView();
-        java.util.List<String> rows = NatUpcomingTurns.read(root, new String[]{cur.distance(), cur.road});
         if (rows.isEmpty() && then != null)
             rows = java.util.Collections.singletonList(then.distance() + " · " + (then.road.isEmpty() ? then.label() : then.road));
         String key = dark + rows.toString();
@@ -1436,6 +1456,9 @@ final class NatTeslaCards {
             try { rows = NatOfflineStations.nearby(a, here, "ALL"); }
             catch (Exception e) { rows = java.util.Collections.emptyList(); }
             final java.util.List<NatNearbyStations.Station> found = rows.size() > 30 ? rows.subList(0, 30) : rows;
+            String[] named;
+            try { named = NatStationNames.resolve(a, here, found); } catch (RuntimeException e) { named = null; }
+            final String[] names = named;
             a.runOnUiThread(() -> {
                 if (a.isFinishing() || a.isDestroyed()) return;
                 if (found.isEmpty()) { searchMaps(a, "สถานีชาร์จรถยนต์ไฟฟ้า"); return; }
@@ -1445,18 +1468,15 @@ final class NatTeslaCards {
                     org.json.JSONObject pw = st.data.optJSONObject("maxPowerKwByType");
                     double kw = pw == null ? 0 : Math.max(pw.optDouble("DC", 0), pw.optDouble("AC", 0));
                     String kind = pw == null ? "" : (pw.has("DC") ? "DC" : pw.has("AC") ? "AC" : "");
-                    String nm = st.name.startsWith("Unknown") ? "สถานีชาร์จ" + (kind.isEmpty() ? "" : " " + kind)
-                            + (st.data.optString("dataSource", "").isEmpty() ? "" : " · " + st.data.optString("dataSource")) : st.name;
+                    String nm = names != null && names[i] != null ? names[i] : st.name.startsWith("Unknown") ? "สถานีชาร์จ" : st.name;
                     if (nm.length() > 40) nm = nm.substring(0, 38) + "…";
-                    labels[i] = String.format(Locale.ROOT, "%.1f กม.   ", st.meters / 1000f) + nm
-                            + (kw > 0 ? String.format(Locale.ROOT, "\n%s สูงสุด %.0f kW", kind, kw) : "");
+                    labels[i] = nm + "   \u27A4 ไป\n" + String.format(Locale.ROOT, "%.1f กม.", st.meters / 1000f)
+                            + (kw > 0 ? String.format(Locale.ROOT, " · %s สูงสุด %.0f kW", kind, kw) : "");
                 }
                 NatCockpitStyle.dialog(a).setTitle("\u26A1 สถานีชาร์จใกล้รถ • " + found.size() + " แห่ง")
                         .setItems(labels, (dd, i) -> {
                             NatNearbyStations.Station st = found.get(i);
-                            if (st.name.startsWith("Unknown"))   // no name in NAT data: let Maps show its real place card
-                                open(a, "geo:" + st.lat + "," + st.lon + "?q=" + st.lat + "," + st.lon + "(สถานีชาร์จ)");
-                            else goTo(a, st.name, st.lat, st.lon);
+                            goTo(a, names != null && names[i] != null ? names[i] : st.name, st.lat, st.lon);
                         })
                         .setNegativeButton("ปิด", null).show();
             });
