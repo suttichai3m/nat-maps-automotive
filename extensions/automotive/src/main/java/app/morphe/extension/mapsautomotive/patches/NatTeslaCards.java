@@ -30,7 +30,7 @@ final class NatTeslaCards {
 
     private static final class Layer extends FrameLayout {
         final LinearLayout turn, eta;
-        final ImageView arrow, arrow2;
+        final GlowImage arrow, arrow2;
         final TextView dist, street, dist2, street2, laneLabel, etaTime, etaMeta, etaPlace, etaBattery, endLabel, moreLabel;
         final BatteryIcon batteryIcon;
         final TripBar progress;
@@ -45,8 +45,8 @@ final class NatTeslaCards {
             turn.setOrientation(LinearLayout.VERTICAL);
             LinearLayout row1 = new LinearLayout(c);
             row1.setGravity(Gravity.CENTER_VERTICAL);
-            arrow = new ImageView(c);
-            row1.addView(arrow, new LinearLayout.LayoutParams(dp(c, 46), dp(c, 52)));
+            arrow = new GlowImage(c);
+            row1.addView(arrow, new LinearLayout.LayoutParams(dp(c, 58), dp(c, 64)));
             LinearLayout text = new LinearLayout(c);
             text.setOrientation(LinearLayout.VERTICAL);
             text.setPadding(dp(c, 14), 0, 0, 0);
@@ -67,7 +67,7 @@ final class NatTeslaCards {
             LinearLayout row2 = new LinearLayout(c);
             row2.setGravity(Gravity.CENTER_VERTICAL);
             row2.setTag("then");
-            arrow2 = new ImageView(c);
+            arrow2 = new GlowImage(c);
             row2.addView(arrow2, new LinearLayout.LayoutParams(dp(c, 26), dp(c, 28)));
             street2 = text(c, 14, false);
             street2.setPadding(dp(c, 12), 0, 0, 0);
@@ -343,7 +343,13 @@ final class NatTeslaCards {
         int bg = dark ? 0xf2141c24 : 0xf7ffffff, edge = dark ? 0x33ffffff : 0x18000000;
         int ink = dark ? 0xffedf4fa : 0xff16222d, sub = dark ? 0xffa9b8c5 : 0xff5a6b78;
         for (LinearLayout card : new LinearLayout[]{l.turn, l.eta}) {
-            card.setBackground(NatCockpitStyle.rounded(c, bg, edge, 18));
+            // V5.6.2 (Claude): glassy gradient card with a soft accent edge
+            android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                    dark ? new int[]{0xf51b2735, 0xf20e151d} : new int[]{0xfaffffff, 0xf2eef4fa});
+            g.setCornerRadius(dp(c, 22));
+            g.setStroke(Math.max(1, dp(c, 1)), dark ? 0x553dd6ff : 0x332a7be4);
+            card.setBackground(g);
             card.setPadding(dp(c, 18), dp(c, 14), dp(c, 18), dp(c, 14));
             card.setElevation(dp(c, 8));
         }
@@ -358,6 +364,9 @@ final class NatTeslaCards {
         l.moreLabel.setTextColor(sub);
         l.divider.setBackgroundColor(edge);
         l.progress.dark = dark;
+        int glow = dark ? 0xff3dd6ff : 0xff2a7be4;
+        l.arrow.glow(glow, 1f);
+        l.arrow2.glow(glow, .55f);
     }
 
     private static void bindTurn(Activity a, Layer l, NatNativeGuidance.Maneuver cur, NatNativeGuidance.Maneuver then,
@@ -451,8 +460,10 @@ final class NatTeslaCards {
         Integer soc = r.soc < 0 ? null : r.soc;
         int ink = dark ? 0xffedf4fa : 0xff16222d;
         l.etaBattery.setText(soc == null ? "—" : soc + "%");
-        l.etaBattery.setTextColor(ink);
-        l.batteryIcon.set(soc, ink);
+        int level = soc == null ? ink : soc >= 40 ? 0xff34d399 : soc >= 20 ? 0xfffbbf24 : 0xffff5a5a;
+        l.etaBattery.setTextColor(level);
+        l.etaBattery.setTypeface(Typeface.DEFAULT_BOLD);
+        l.batteryIcon.set(soc, level);
         if (r.routeVersion != tripVersion || !Double.isFinite(tripStartKm)) { tripVersion = r.routeVersion; tripStartKm = r.km; }
         else if (Double.isFinite(r.km)) tripStartKm = Math.max(tripStartKm, r.km);
         l.progress.set(Double.isFinite(r.km) && tripStartKm > 0 ? (float) (1 - r.km / tripStartKm) : 0f);
@@ -465,7 +476,7 @@ final class NatTeslaCards {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private Integer soc;
         private int color = 0xff16222d;
-        BatteryIcon(Context c) { super(c); }
+        BatteryIcon(Context c) { super(c); setLayerType(LAYER_TYPE_SOFTWARE, null); }
         void set(Integer soc, int color) { this.soc = soc; this.color = color; invalidate(); }
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight(), body = w * .88f;
@@ -477,27 +488,45 @@ final class NatTeslaCards {
             c.drawRect(body + h * .06f, h * .35f, w - 1, h * .65f, p);
             if (soc != null) {
                 float inner = (body - h * .30f) * Math.max(0, Math.min(100, soc)) / 100f;
+                p.setShadowLayer(h * .45f, 0, 0, color);
                 c.drawRoundRect(h * .22f, h * .24f, h * .22f + inner, h - h * .24f, h * .12f, h * .12f, p);
+                p.clearShadowLayer();
             }
         }
     }
 
-    /** Distance travelled (grey), distance left (blue) and the car's marker. */
+    /** Distance travelled (dim), distance left (glowing gradient with a moving shine) and a pulsing car marker. */
     private static final class TripBar extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path tri = new Path();
         private float done;
         boolean dark;
-        TripBar(Context c) { super(c); }
+        TripBar(Context c) { super(c); setLayerType(LAYER_TYPE_SOFTWARE, null); }
         void set(float fraction) { done = Math.max(0, Math.min(1, fraction)); invalidate(); }
         @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), cy = getHeight() / 2f, t = Math.max(3, getHeight() * .22f), x = w * done;
+            float w = getWidth(), cy = getHeight() / 2f, t = Math.max(3, getHeight() * .26f), x = Math.max(t, w * done);
+            long now = android.os.SystemClock.uptimeMillis();
+            float phase = (now % 2400) / 2400f, pulse = (float) (0.5 + 0.5 * Math.sin(now / 380.0));
             p.setStrokeCap(Paint.Cap.ROUND);
             p.setStrokeWidth(t);
-            p.setColor(dark ? 0xff6f7d89 : 0xff5d6b77);
-            c.drawLine(t, cy, Math.max(t, x), cy, p);
-            p.setColor(dark ? 0xff4d9bff : 0xff2a7be4);
+            p.setShader(null);
+            p.setColor(dark ? 0x556f7d89 : 0x555d6b77);
+            c.drawLine(t, cy, x, cy, p);
+            int a = dark ? 0xff3dd6ff : 0xff2a7be4, b = dark ? 0xff4d6bff : 0xff1f5fd0;
+            p.setShader(new android.graphics.LinearGradient(x, 0, w, 0, a, b, android.graphics.Shader.TileMode.CLAMP));
+            p.setShadowLayer(t * 1.4f, 0, 0, a);
             c.drawLine(x, cy, w - t, cy, p);
+            p.clearShadowLayer();
+            // moving shine along the remaining route
+            float sx = x + (w - t - x) * phase, sw = Math.max(t * 4, w * .10f);
+            p.setShader(new android.graphics.LinearGradient(sx - sw, 0, sx + sw, 0,
+                    new int[]{0x00ffffff, 0xaaffffff, 0x00ffffff}, null, android.graphics.Shader.TileMode.CLAMP));
+            c.save(); c.clipRect(x, 0, w - t / 2, getHeight()); c.drawLine(x, cy, w - t, cy, p); c.restore();
+            p.setShader(null);
+            // pulsing car marker
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0x55ff5a3c);
+            c.drawCircle(x, cy, getHeight() * (.30f + .20f * pulse), p);
             p.setColor(0xffff5a3c);
             float s = getHeight() * .38f;
             tri.reset();
@@ -505,9 +534,55 @@ final class NatTeslaCards {
             tri.lineTo(x + s, cy);
             tri.lineTo(x - s * .6f, cy + s);
             tri.close();
-            p.setStyle(Paint.Style.FILL);
+            p.setShadowLayer(s, 0, 0, 0xffff5a3c);
             c.drawPath(tri, p);
+            p.clearShadowLayer();
+            if (isShown()) postInvalidateDelayed(40);
         }
+    }
+
+    /** Turn arrow with a soft breathing glow of colour around its shape. */
+    static final class GlowImage extends ImageView {
+        private final Paint blur = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private android.graphics.Bitmap halo;
+        private Object haloKey;
+        private int haloW, haloH, color = 0xff3dd6ff;
+        private float strength = 1f;
+        GlowImage(Context c) { super(c); setLayerType(LAYER_TYPE_SOFTWARE, null); }
+        void glow(int color, float strength) { this.color = color; this.strength = strength; invalidate(); }
+        @Override public void setImageDrawable(android.graphics.drawable.Drawable d) { super.setImageDrawable(d); haloKey = null; }
+        @Override public void setImageBitmap(android.graphics.Bitmap b) { super.setImageBitmap(b); haloKey = null; }
+        @Override protected void onDraw(Canvas c) {
+            android.graphics.drawable.Drawable d = getDrawable();
+            int w = getWidth(), h = getHeight();
+            if (d != null && w > 0 && h > 0) {
+                try {
+                    if (halo == null || haloKey != d || haloW != w || haloH != h) {
+                        android.graphics.Bitmap shape = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+                        Canvas sc = new Canvas(shape);
+                        sc.concat(getImageMatrix());
+                        d.draw(sc);
+                        Paint bp = new Paint();
+                        bp.setMaskFilter(new android.graphics.BlurMaskFilter(Math.max(4, w * .14f), android.graphics.BlurMaskFilter.Blur.NORMAL));
+                        int[] off = new int[2];
+                        halo = shape.extractAlpha(bp, off);
+                        haloOff = off;
+                        shape.recycle();
+                        haloKey = d; haloW = w; haloH = h;
+                    }
+                    long now = android.os.SystemClock.uptimeMillis();
+                    float pulse = (float) (0.55 + 0.45 * Math.sin(now / 420.0));
+                    blur.setColor(color);
+                    blur.setAlpha((int) (255 * strength * (0.45f + 0.55f * pulse)));
+                    c.drawBitmap(halo, haloOff[0], haloOff[1], blur);
+                    if (isShown()) postInvalidateDelayed(50);
+                } catch (RuntimeException | OutOfMemoryError e) {
+                    halo = null;
+                }
+            }
+            super.onDraw(c);
+        }
+        private int[] haloOff = new int[2];
     }
 
     /** Left edge of NAT's right-hand panels, i.e. the right edge of the visible map. */
