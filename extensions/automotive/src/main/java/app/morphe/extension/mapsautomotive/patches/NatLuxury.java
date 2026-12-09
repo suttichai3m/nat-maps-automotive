@@ -226,7 +226,7 @@ final class NatLuxury {
             }
             if (best == null || !best.hasSpeed() || System.currentTimeMillis() - best.getTime() > 6000) return -1;
             return Math.round(best.getSpeed() * 3.6f);
-        } catch (SecurityException | RuntimeException e) {
+        } catch (RuntimeException e) {
             return -1;
         }
     }
