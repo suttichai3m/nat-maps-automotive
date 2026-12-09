@@ -201,9 +201,11 @@ final class NatTeslaCards {
             FrameLayout.LayoutParams t = (FrameLayout.LayoutParams) layer.turn.getLayoutParams();
             // V5.5.8 (Claude): owner wants the turn arrow and trip card on the right, all round buttons on the left.
             int rightGap = content.getWidth() - mapRight(content) + dp(a, 16);
-            t.setMargins(0, dp(a, 76), rightGap, 0);
+            int[] cAt = new int[2]; content.getLocationOnScreen(cAt);
+            int top = Math.max(0, NatSplitScreen.headerBottom(a) - cAt[1]) + dp(a, 12);
+            t.setMargins(0, top + dp(a, 60), rightGap, 0);
             FrameLayout.LayoutParams sq = (FrameLayout.LayoutParams) layer.search.getLayoutParams();
-            if (sq.topMargin != dp(a, 16) || sq.rightMargin != rightGap) { sq.setMargins(0, dp(a, 16), rightGap, 0); layer.search.setLayoutParams(sq); }
+            if (sq.topMargin != top || sq.rightMargin != rightGap) { sq.setMargins(0, top, rightGap, 0); layer.search.setLayoutParams(sq); }
             FrameLayout.LayoutParams e = (FrameLayout.LayoutParams) layer.eta.getLayoutParams();
             // V5.5.7 (Claude): trip card sits bottom-right of the map, so it no longer hides the route ahead.
             e.setMargins(0, 0, content.getWidth() - mapRight(content) + dp(a, 16), dp(a, 92));
@@ -1128,8 +1130,8 @@ final class NatTeslaCards {
             rail.setTag(RAIL);
             rail.setOrientation(LinearLayout.VERTICAL);
             rail.setTranslationZ(10001f);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(a, 58), -2, Gravity.TOP | Gravity.START);
-            lp.setMargins(dp(a, 14), dp(a, 16), 0, 0);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(a, 58), -2, Gravity.CENTER_VERTICAL | Gravity.START);
+            lp.setMargins(dp(a, 14), 0, 0, 0);
             content.addView(rail, lp);
         }
         rail.setVisibility(View.VISIBLE);
@@ -1250,8 +1252,12 @@ final class NatTeslaCards {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(a, 20), dp(a, 8), dp(a, 20), 0);
+        boolean night = ColorScheme.nightColors(a);
+        int chipInk = night ? 0xffedf4fa : 0xff16222d, chipBg = night ? 0x26ffffff : 0xffe8eef4;
         android.widget.EditText q = new android.widget.EditText(a);
         q.setHint("\uD83D\uDD0D  ค้นหาสถานที่ / ที่อยู่");
+        q.setTextColor(chipInk);
+        q.setHintTextColor(night ? 0xffa9b8c5 : 0xff5a6b78);
         q.setSingleLine(true);
         q.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         box.addView(q, new LinearLayout.LayoutParams(-1, -2));
@@ -1263,12 +1269,13 @@ final class NatTeslaCards {
         for (String[] cat : CATEGORIES) {
             TextView chip = text(a, 15, false);
             chip.setText(cat[0]);
+            chip.setTextColor(chipInk);
             chip.setGravity(Gravity.CENTER_VERTICAL);
             chip.setPadding(dp(a, 14), 0, dp(a, 14), 0);
             chip.setMinHeight(dp(a, 52));
             android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
             bg.setCornerRadius(dp(a, 12));
-            bg.setColor(0x14808080);
+            bg.setColor(chipBg);
             chip.setBackground(bg);
             chip.setClickable(true);
             chip.setOnClickListener(v -> {
@@ -1317,11 +1324,19 @@ final class NatTeslaCards {
                     org.json.JSONObject pw = st.data.optJSONObject("maxPowerKwByType");
                     double kw = pw == null ? 0 : Math.max(pw.optDouble("DC", 0), pw.optDouble("AC", 0));
                     String kind = pw == null ? "" : (pw.has("DC") ? "DC" : pw.has("AC") ? "AC" : "");
-                    labels[i] = st.name + "\n" + String.format(Locale.ROOT, "%.1f กม.", st.meters / 1000f)
-                            + (kw > 0 ? String.format(Locale.ROOT, "  ·  %s สูงสุด %.0f kW", kind, kw) : "");
+                    String nm = st.name.startsWith("Unknown") ? "สถานีชาร์จ" + (kind.isEmpty() ? "" : " " + kind)
+                            + (st.data.optString("dataSource", "").isEmpty() ? "" : " · " + st.data.optString("dataSource")) : st.name;
+                    if (nm.length() > 40) nm = nm.substring(0, 38) + "…";
+                    labels[i] = String.format(Locale.ROOT, "%.1f กม.   ", st.meters / 1000f) + nm
+                            + (kw > 0 ? String.format(Locale.ROOT, "\n%s สูงสุด %.0f kW", kind, kw) : "");
                 }
                 NatCockpitStyle.dialog(a).setTitle("\u26A1 สถานีชาร์จใกล้รถ • " + found.size() + " แห่ง")
-                        .setItems(labels, (dd, i) -> goTo(a, found.get(i).name, found.get(i).lat, found.get(i).lon))
+                        .setItems(labels, (dd, i) -> {
+                            NatNearbyStations.Station st = found.get(i);
+                            if (st.name.startsWith("Unknown"))   // no name in NAT data: let Maps show its real place card
+                                open(a, "geo:" + st.lat + "," + st.lon + "?q=" + st.lat + "," + st.lon + "(สถานีชาร์จ)");
+                            else goTo(a, st.name, st.lat, st.lon);
+                        })
                         .setNegativeButton("ปิด", null).show();
             });
         }, "nat-chargers").start();

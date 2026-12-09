@@ -983,11 +983,17 @@ final class NatSplitScreen {
    for(int i=0;i<g.getChildCount();i++){String r=renderer(g.getChildAt(i),depth+1);if(!"?".equals(r))return r;}}
   return "?";
  }
+ /** V5.7.3 (Claude): bottom of NAT's header bar on screen (0 if none), so Tesla cards stay inside the map. */
+ static int headerBottom(Activity a){
+  State s=states.get(a);
+  if(s==null||s.header==null||!s.header.isShown())return 0;
+  int[] p=new int[2];s.header.getLocationOnScreen(p);return p[1]+s.header.getHeight();
+ }
  private static void buildHeader(Activity a,State s,int height){
   LinearLayout header=row(a);s.header=header;header.setTag(OWN);
   header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(a,12),0,dp(a,12),0);
   header.setBackgroundColor(NatCockpitStyle.background(s.dark));
-  TextView brand=text(a,"Map Version "+NatBuildInfo.release().replaceFirst("^V","")+" | Copyright by Nat\nAndroid "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+") · Map: "+renderer(s.nativeView,0),14,fg(s),true);
+  TextView brand=text(a,"Map Version "+NatBuildInfo.release().replaceFirst("^V","")+" | Copyright by Nat",14,fg(s),true);
   brand.setMaxLines(2);brand.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
   header.addView(brand,new LinearLayout.LayoutParams(Math.min(dp(a,320),s.host.getWidth()/3),-1));
   header.addView(new View(a),new LinearLayout.LayoutParams(0,1,1));
