@@ -171,6 +171,7 @@ final class NatTeslaCards {
             search.setContentDescription("ค้นหาสถานที่");
             search.setClickable(true);
             search.setOnClickListener(v -> { if (c instanceof Activity) teslaSearch((Activity) c); });
+            search.setOnTouchListener(searchMove);
             addView(search, new LayoutParams(dp(c, 310), dp(c, 50), Gravity.TOP | Gravity.END));
             // V5.8.0 (Claude): speed limit sign + current speed
             speed = new NatLuxury.DragCard(c, "speed");
@@ -184,6 +185,7 @@ final class NatTeslaCards {
             addView(speed, new LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
         }
         TextView search;
+        final NatLuxury.Mover searchMove = new NatLuxury.Mover("search");
     }
 
     private static TextView text(Context c, int sp, boolean bold) {
@@ -234,6 +236,15 @@ final class NatTeslaCards {
             boolean panelOpen = mr < W - dp(a, 120);
             boolean col = panelOpen && NatLuxury.column(a) && (layer.turn.getVisibility() == View.VISIBLE || layer.eta.getVisibility() == View.VISIBLE);
             String mode = !panelOpen ? "m1" : col ? "m3" : "m4";
+            // V5.8.2: debounce — a layout must read the same 3 updates in a row before the cards move, so a single
+            // odd reading of the panel position can never make the frames jump or flash.
+            if (stableMode == null) { stableMode = mode; stableMr = mr; }
+            else if (mode.equals(stableMode)) { pendingMode = null; stableMr = mr; }
+            else {
+                if (mode.equals(pendingMode)) pendingCount++; else { pendingMode = mode; pendingCount = 1; }
+                if (pendingCount >= 3) { stableMode = mode; stableMr = mr; pendingMode = null; }
+                else { mode = stableMode; mr = stableMr; panelOpen = !"m1".equals(mode); col = "m3".equals(mode); }
+            }
             if (columnNow != col) { columnNow = col; layer.steps.setTag(null); }
             int[] cAt = new int[2]; content.getLocationOnScreen(cAt);
             int head = Math.max(0, NatSplitScreen.headerBottom(a) - cAt[1]);
@@ -264,7 +275,13 @@ final class NatTeslaCards {
             layer.speed.setLayoutParams(sp);
             layer.turn.setLayoutParams(t);
             layer.eta.setLayoutParams(e);
-            int railClear = dp(a, 14 + 58 + 12), minL = Math.max(mapLeft(content) + dp(a, 8), railClear);
+            modeNow = mode; headNow = head;
+            int railClear = dp(a, 14 + 58 + 12);
+            View railV = content.findViewWithTag(RAIL);
+            if (railV != null && railV.getVisibility() == View.VISIBLE && railV.getWidth() > 0 && railV.getLeft() + railV.getTranslationX() < W / 3f)
+                railClear = (int) (railV.getLeft() + railV.getTranslationX() + railV.getWidth()) + dp(a, 12);
+            int minL = Math.max(mapLeft(content) + dp(a, 8), railClear);
+            layer.searchMove.place(layer.search, mode, head, minL, mr);
             layer.turn.place(mode, head, minL, mr);
             layer.eta.place(mode, head, minL, mr);
             layer.speed.place(mode, head, minL, mr);
@@ -493,6 +510,10 @@ final class NatTeslaCards {
     private static long tripStartedAt, tripSeenAt;
     private static float tripDone;
     private static boolean columnNow;
+    private static String stableMode, pendingMode;
+    private static int stableMr, pendingCount;
+    private static String modeNow = "m1";
+    private static int headNow;
     private static double tripStartSoc = Double.NaN;
     private static String tripPlace;
     private static boolean tripDark = true;
@@ -1162,6 +1183,7 @@ final class NatTeslaCards {
         menuRow(a, l.actions, "\u21BA   รีเซ็ตตำแหน่งการ์ด", ink, v -> {
             NatLuxury.resetPositions(a);
             for (NatLuxury.DragCard d : new NatLuxury.DragCard[]{l.turn, l.eta, l.speed}) d.place(d.mode, d.topLimit, d.minLeft, d.maxRight);
+            l.searchMove.place(l.search, l.searchMove.mode, l.searchMove.topLimit, l.searchMove.minLeft, l.searchMove.maxRight);
         });
         menuRow(a, l.actions, (NatLuxury.locked(a) ? "\uD83D\uDD12   ล็อกตำแหน่งอยู่ (แตะเพื่อปลด)" : "\uD83D\uDD13   ล็อกตำแหน่งการ์ด"), ink,
                 v -> { NatLuxury.toggle(a, "lock", false); l.actions.setTag(null); bindActions(a, l, panel, dark); });
@@ -1277,7 +1299,7 @@ final class NatTeslaCards {
         }
         boolean dark = ColorScheme.nightColors(a);
         if (rail == null) {
-            rail = new LinearLayout(a);
+            rail = new NatLuxury.DragCard(a, "rail");
             rail.setTag(RAIL);
             rail.setOrientation(LinearLayout.VERTICAL);
             rail.setTranslationZ(10001f);
@@ -1286,6 +1308,7 @@ final class NatTeslaCards {
             content.addView(rail, lp);
         }
         rail.setVisibility(View.VISIBLE);
+        if (rail instanceof NatLuxury.DragCard) ((NatLuxury.DragCard) rail).place(modeNow, Math.max(0, NatSplitScreen.headerBottom(a) - at[1]), 0, -1);
         View hits = content.findViewWithTag(HITS);
         if (hits != null && hits.getVisibility() != View.GONE) hits.setVisibility(View.GONE);   // the rail takes the taps
         for (View old : new java.util.ArrayList<>(RAIL_HIDDEN.keySet()))

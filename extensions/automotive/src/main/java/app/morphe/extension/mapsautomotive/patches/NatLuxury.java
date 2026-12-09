@@ -151,6 +151,56 @@ final class NatLuxury {
         }
     }
 
+    /** V5.8.2: lets any plain view (search box...) be dragged by moving the finger; a plain tap still clicks. */
+    static class Mover implements View.OnTouchListener {
+        final String id; String mode = "m1"; int topLimit, minLeft, maxRight = -1;
+        private float downX, downY, startX, startY; private boolean drag;
+        Mover(String id) { this.id = id; }
+        void place(View v, String mode, int topLimit, int minLeft, int maxRight) {
+            this.topLimit = topLimit; this.minLeft = minLeft; this.maxRight = maxRight;
+            if (drag) return;
+            this.mode = mode;
+            SharedPreferences p = prefs(v.getContext());
+            v.setTranslationX(p.getFloat("pos_" + mode + "_" + id + "_x", 0f));
+            v.setTranslationY(p.getFloat("pos_" + mode + "_" + id + "_y", 0f));
+            v.post(() -> clamp(v));
+        }
+        void clamp(View v) {
+            if (!(v.getParent() instanceof View)) return;
+            View p = (View) v.getParent();
+            float minX = minLeft - v.getLeft(), maxX = (maxRight > 0 ? maxRight : p.getWidth()) - v.getRight();
+            float minY = topLimit - v.getTop(), maxY = p.getHeight() - v.getBottom();
+            v.setTranslationX(Math.max(Math.min(minX, maxX), Math.min(maxX, v.getTranslationX())));
+            v.setTranslationY(Math.max(Math.min(minY, maxY), Math.min(maxY, v.getTranslationY())));
+        }
+        @Override public boolean onTouch(View v, MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = e.getRawX(); downY = e.getRawY(); startX = v.getTranslationX(); startY = v.getTranslationY(); drag = false;
+                    return false;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                    if (!drag && !locked(v.getContext()) && Math.hypot(dx, dy) > ViewConfiguration.get(v.getContext()).getScaledTouchSlop() * 1.5f) {
+                        drag = true; v.setPressed(false);
+                        if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    if (drag) { v.setTranslationX(startX + dx); v.setTranslationY(startY + dy); clamp(v); return true; }
+                    return false;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (drag) {
+                        drag = false;
+                        prefs(v.getContext()).edit().putFloat("pos_" + mode + "_" + id + "_x", v.getTranslationX())
+                                .putFloat("pos_" + mode + "_" + id + "_y", v.getTranslationY()).apply();
+                        return true;
+                    }
+                    return false;
+                default: return false;
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- card look
     static android.graphics.drawable.GradientDrawable card(Context c, boolean dark, int radiusDp) {
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
