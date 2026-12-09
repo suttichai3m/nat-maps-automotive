@@ -29,7 +29,10 @@ final class NatTeslaCards {
     private NatTeslaCards() {}
 
     private static final class Layer extends FrameLayout {
-        final LinearLayout turn, eta;
+        final NatLuxury.DragCard turn, eta, speed;
+        final NatLuxury.Sign sign;
+        final TextView speedText, chargeBtn;
+        final View backdrop;
         final GlowImage arrow, arrow2;
         final LinearLayout actions, steps;
         final TextView toggle;
@@ -43,7 +46,12 @@ final class NatTeslaCards {
             setTag(TAG);
             setClickable(false);
             setFocusable(false);
-            turn = new LinearLayout(c);
+            // V5.8.0 (Claude): right-hand column backdrop (Tesla layout when the BYD dashboard is open)
+            backdrop = new View(c);
+            backdrop.setClickable(true);
+            backdrop.setVisibility(View.GONE);
+            addView(backdrop, new LayoutParams(0, -1, Gravity.TOP | Gravity.END));
+            turn = new NatLuxury.DragCard(c, "turn");
             turn.setOrientation(LinearLayout.VERTICAL);
             LinearLayout row1 = new LinearLayout(c);
             row1.setGravity(Gravity.CENTER_VERTICAL);
@@ -60,7 +68,8 @@ final class NatTeslaCards {
             turn.addView(row1);
             lanes = new ImageView(c);
             lanes.setAdjustViewBounds(true);
-            lanes.setScaleType(ImageView.ScaleType.FIT_START);
+            lanes.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            lanes.setMinimumHeight(dp(c, 44));
             laneLabel = null;
             LinearLayout.LayoutParams laneParams = new LinearLayout.LayoutParams(-1, -2);
             laneParams.topMargin = dp(c, 8);
@@ -84,7 +93,7 @@ final class NatTeslaCards {
             turn.addView(steps, new LinearLayout.LayoutParams(-1, -2));
             turn.setClickable(true);
 
-            eta = new LinearLayout(c);
+            eta = new NatLuxury.DragCard(c, "eta");
             eta.setOrientation(LinearLayout.VERTICAL);
             LinearLayout r1 = new LinearLayout(c);
             r1.setGravity(Gravity.CENTER_VERTICAL);
@@ -108,6 +117,16 @@ final class NatTeslaCards {
             LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(-1, dp(c, 14));
             barParams.topMargin = dp(c, 8);
             eta.addView(progress, barParams);
+            chargeBtn = text(c, 15, false);
+            chargeBtn.setText("\u26A1  แวะชาร์จ");
+            chargeBtn.setGravity(Gravity.CENTER);
+            chargeBtn.setMinHeight(dp(c, 42));
+            chargeBtn.setVisibility(View.GONE);
+            chargeBtn.setClickable(true);
+            chargeBtn.setOnClickListener(v -> { if (c instanceof Activity) chargers((Activity) c); });
+            LinearLayout.LayoutParams cbp = new LinearLayout.LayoutParams(-1, -2);
+            cbp.topMargin = dp(c, 8);
+            eta.addView(chargeBtn, cbp);
             divider = new View(c);
             LinearLayout.LayoutParams lineParams = new LinearLayout.LayoutParams(-1, 1);
             lineParams.topMargin = dp(c, 6);
@@ -153,6 +172,16 @@ final class NatTeslaCards {
             search.setClickable(true);
             search.setOnClickListener(v -> { if (c instanceof Activity) teslaSearch((Activity) c); });
             addView(search, new LayoutParams(dp(c, 310), dp(c, 50), Gravity.TOP | Gravity.END));
+            // V5.8.0 (Claude): speed limit sign + current speed
+            speed = new NatLuxury.DragCard(c, "speed");
+            speed.setGravity(Gravity.CENTER_VERTICAL);
+            sign = new NatLuxury.Sign(c);
+            speed.addView(sign, new LinearLayout.LayoutParams(dp(c, 56), dp(c, 56)));
+            speedText = text(c, 30, false);
+            speedText.setPadding(dp(c, 12), 0, dp(c, 4), 0);
+            speed.addView(speedText);
+            speed.setVisibility(View.GONE);
+            addView(speed, new LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
         }
         TextView search;
     }
@@ -178,6 +207,7 @@ final class NatTeslaCards {
             View found = content.findViewWithTag(TAG);
             boolean on = NatNavigationDisplay.read(a).tesla && (current != null || route != null);
             if (!on) {
+                arrived(a, found);
                 if (found != null) found.setVisibility(View.GONE);
                 coverNative(a, false, route);
                 return;
@@ -198,17 +228,46 @@ final class NatTeslaCards {
             if (banner == null || banner.getWidth() <= 0 || banner.getHeight() <= 0) layer.turn.setVisibility(View.GONE);
             bindTrip(a, layer, route, dark);
             coverNative(a, true, route);
-            FrameLayout.LayoutParams t = (FrameLayout.LayoutParams) layer.turn.getLayoutParams();
-            // V5.5.8 (Claude): owner wants the turn arrow and trip card on the right, all round buttons on the left.
-            int rightGap = content.getWidth() - mapRight(content) + dp(a, 16);
+            bindSpeed(a, layer, dark);
+            // V5.8.0 (Claude): three layouts — m1 map only, m3 Tesla column over the BYD panel, m4 cards beside it
+            int W = content.getWidth(), mr = mapRight(content);
+            boolean panelOpen = mr < W - dp(a, 120);
+            boolean col = panelOpen && NatLuxury.column(a) && (layer.turn.getVisibility() == View.VISIBLE || layer.eta.getVisibility() == View.VISIBLE);
+            String mode = !panelOpen ? "m1" : col ? "m3" : "m4";
             int[] cAt = new int[2]; content.getLocationOnScreen(cAt);
-            int top = Math.max(0, NatSplitScreen.headerBottom(a) - cAt[1]) + dp(a, 12);
-            t.setMargins(0, top + dp(a, 60), rightGap, 0);
+            int head = Math.max(0, NatSplitScreen.headerBottom(a) - cAt[1]);
+            int top = head + dp(a, 12);
+            int rightGap = W - mr + dp(a, 16);
+            FrameLayout.LayoutParams t = (FrameLayout.LayoutParams) layer.turn.getLayoutParams();
+            FrameLayout.LayoutParams e = (FrameLayout.LayoutParams) layer.eta.getLayoutParams();
+            FrameLayout.LayoutParams sp = (FrameLayout.LayoutParams) layer.speed.getLayoutParams();
+            FrameLayout.LayoutParams bd = (FrameLayout.LayoutParams) layer.backdrop.getLayoutParams();
+            layer.backdrop.setVisibility(col ? View.VISIBLE : View.GONE);
+            if (col) {
+                int colW = W - mr, inner = colW - dp(a, 20);
+                bd.width = colW; bd.setMargins(0, head, 0, 0);
+                layer.backdrop.setBackground(new android.graphics.drawable.ColorDrawable(dark ? 0xff0a0c0f : 0xfff7f3ea));
+                sp.gravity = Gravity.TOP | Gravity.END; sp.width = inner;
+                sp.setMargins(0, top, dp(a, 10), 0);
+                t.width = inner; t.setMargins(0, top + dp(a, 76), dp(a, 10), 0);
+                e.width = inner; e.setMargins(0, 0, dp(a, 10), dp(a, 14));
+                layer.setTranslationZ(9000);
+            } else {
+                sp.gravity = Gravity.TOP | Gravity.START; sp.width = -2;
+                sp.setMargins(dp(a, 16), top, 0, 0);
+                t.width = dp(a, 310); t.setMargins(0, top + dp(a, 60), rightGap, 0);
+                e.width = dp(a, 330); e.setMargins(0, 0, rightGap, dp(a, 92));
+                layer.setTranslationZ(0);
+            }
+            layer.backdrop.setLayoutParams(bd);
+            layer.speed.setLayoutParams(sp);
+            layer.turn.setLayoutParams(t);
+            layer.eta.setLayoutParams(e);
+            layer.turn.place(mode, head);
+            layer.eta.place(mode, head);
+            layer.speed.place(mode, head);
             FrameLayout.LayoutParams sq = (FrameLayout.LayoutParams) layer.search.getLayoutParams();
             if (sq.topMargin != top || sq.rightMargin != rightGap) { sq.setMargins(0, top, rightGap, 0); layer.search.setLayoutParams(sq); }
-            FrameLayout.LayoutParams e = (FrameLayout.LayoutParams) layer.eta.getLayoutParams();
-            // V5.5.7 (Claude): trip card sits bottom-right of the map, so it no longer hides the route ahead.
-            e.setMargins(0, 0, content.getWidth() - mapRight(content) + dp(a, 16), dp(a, 92));
             layer.setElevation(dp(a, 6));
         } catch (RuntimeException display) {
             ReportLog.i("NatTeslaCards", "not drawn: " + display);
@@ -320,7 +379,7 @@ final class NatTeslaCards {
      * use stay bright and the other lanes dim (a flat one-colour fill made every lane look the same).
      */
     private static android.graphics.ColorMatrixColorFilter inkFilter(boolean dark) {
-        int ink = dark ? 0xffedf4fa : 0xff16222d;
+        int ink = dark ? NatLuxury.GOLD_LIGHT : 0xff8a6a2e; // V5.8.0: champagne gold; unused lanes stay dim
         float r = (ink >> 16) & 0xff, g = (ink >> 8) & 0xff, b = ink & 0xff;
         return new android.graphics.ColorMatrixColorFilter(new float[]{
                 0, 0, 0, 0, r,
@@ -365,16 +424,11 @@ final class NatTeslaCards {
 
     private static void style(Layer l, boolean dark) {
         Context c = l.getContext();
-        int bg = dark ? 0xf2141c24 : 0xf7ffffff, edge = dark ? 0x33ffffff : 0x18000000;
-        int ink = dark ? 0xffedf4fa : 0xff16222d, sub = dark ? 0xffa9b8c5 : 0xff5a6b78;
-        for (LinearLayout card : new LinearLayout[]{l.turn, l.eta}) {
-            // V5.6.2 (Claude): glassy gradient card with a soft accent edge
-            android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
-                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                    dark ? new int[]{0xf51b2735, 0xf20e151d} : new int[]{0xfaffffff, 0xf2eef4fa});
-            g.setCornerRadius(dp(c, 22));
-            g.setStroke(Math.max(1, dp(c, 1)), dark ? 0x553dd6ff : 0x332a7be4);
-            card.setBackground(g);
+        int edge = dark ? 0x33d9b779 : 0x40d9b779;
+        int ink = dark ? 0xffeef1f4 : 0xff1c1f24, sub = dark ? 0xff8b95a1 : 0xff7a6f5c;
+        for (LinearLayout card : new LinearLayout[]{l.turn, l.eta, l.speed}) {
+            // V5.8.0 (Claude): Minimal Luxury — matte glass, thin champagne-gold edge
+            card.setBackground(NatLuxury.card(c, dark, 20));
             card.setPadding(dp(c, 18), dp(c, 14), dp(c, 18), dp(c, 14));
             card.setElevation(dp(c, 8));
         }
@@ -391,12 +445,18 @@ final class NatTeslaCards {
         l.progress.dark = dark;
         android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
         pill.setCornerRadius(dp(c, 14));
-        pill.setColor(dark ? 0xf21b2735 : 0xf7ffffff);
-        pill.setStroke(Math.max(1, dp(c, 1)), dark ? 0x333dd6ff : 0x14000000);
+        pill.setColor(dark ? 0xf2121519 : 0xfcfaf6ee);
+        pill.setStroke(Math.max(1, dp(c, 1)), dark ? 0x52d9b779 : 0x80d9b779);
         l.search.setBackground(pill);
         l.search.setTextColor(sub);
         l.search.setElevation(dp(c, 8));
-        int glow = dark ? 0xff3dd6ff : 0xff2a7be4;
+        l.speedText.setTextColor(ink);
+        l.chargeBtn.setTextColor(dark ? NatLuxury.GOLD_LIGHT : NatLuxury.GOLD_DAY);
+        android.graphics.drawable.GradientDrawable cb = new android.graphics.drawable.GradientDrawable();
+        cb.setCornerRadius(dp(c, 14));
+        cb.setStroke(Math.max(1, dp(c, 1)), NatLuxury.GOLD);
+        l.chargeBtn.setBackground(cb);
+        int glow = dark ? NatLuxury.GOLD : NatLuxury.GOLD_DAY;
         l.arrow.glow(glow, 1f);
         l.arrow2.glow(glow, .55f);
     }
@@ -421,7 +481,33 @@ final class NatTeslaCards {
     }
 
     private static long tripVersion = -1;
-    private static double tripStartKm = Double.NaN;
+    private static double tripStartKm = Double.NaN, tripKm = -1;
+    private static int tripStartMin = -1, tripSoc = -1;
+    private static long tripStartedAt, tripSeenAt;
+    private static float tripDone;
+    private static String tripPlace;
+    private static boolean tripDark = true;
+
+    /** V5.8.0 (Claude): guidance ended right after the bar was nearly full -> fill it and show the summary card. */
+    private static void arrived(Activity a, View found) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (tripVersion == -1 || tripDone < .85f || now - tripSeenAt > 15000) return;
+        if (found instanceof Layer) ((Layer) found).progress.set(1f);
+        NatLuxury.arrival(a, tripPlace, now - tripStartedAt, tripKm, tripSoc, tripDark);
+        tripVersion = -1; tripDone = 0; tripStartKm = Double.NaN;
+    }
+
+    /** V5.8.0 (Claude): Maps' speed limit as a road sign, with the car's speed; red and pulsing when over. */
+    private static void bindSpeed(Activity a, Layer l, boolean dark) {
+        int limit = -1, kmh = NatLuxury.speedKmh(a);
+        try { limit = NatLuxury.speedLimit(a); } catch (RuntimeException ignored) { }
+        boolean over = limit > 0 && kmh > limit + 2;
+        l.sign.setVisibility(limit > 0 ? View.VISIBLE : View.GONE);
+        l.sign.set(limit, over);
+        l.speedText.setText(kmh < 0 ? "" : kmh + " กม/ชม");
+        l.speedText.setTextColor(over ? NatLuxury.RED : (dark ? 0xffeef1f4 : 0xff1c1f24));
+        l.speed.setVisibility(limit > 0 || kmh >= 0 ? View.VISIBLE : View.GONE);
+    }
 
     private static void texts(View view, java.util.List<TextView> out, int depth) {
         if (depth > 12) return;
@@ -493,13 +579,33 @@ final class NatTeslaCards {
         Integer soc = r.soc < 0 ? null : r.soc;
         int ink = dark ? 0xffedf4fa : 0xff16222d;
         l.etaBattery.setText(soc == null ? "—" : soc + "%");
-        int level = soc == null ? ink : soc >= 40 ? 0xff34d399 : soc >= 20 ? 0xfffbbf24 : 0xffff5a5a;
+        int level = soc == null ? ink : soc >= 20 ? NatLuxury.GREEN : soc >= 10 ? NatLuxury.AMBER : NatLuxury.RED;
+        l.chargeBtn.setVisibility(soc != null && soc < 20 ? View.VISIBLE : View.GONE);
         l.etaBattery.setTextColor(level);
         l.etaBattery.setTypeface(Typeface.DEFAULT_BOLD);
         l.batteryIcon.set(soc, level);
-        if (r.routeVersion != tripVersion || !Double.isFinite(tripStartKm)) { tripVersion = r.routeVersion; tripStartKm = r.km; }
-        else if (Double.isFinite(r.km)) tripStartKm = Math.max(tripStartKm, r.km);
-        l.progress.set(Double.isFinite(r.km) && tripStartKm > 0 ? (float) (1 - r.km / tripStartKm) : 0f);
+        // V5.8.0 (Claude): the bar used to stop near 80 % because Maps' last readings before arrival were missing;
+        // it now also follows the minutes left, never goes backwards, and finishes at 100 % on arrival.
+        int mins = NatLuxury.minutes(r.duration);
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (r.routeVersion != tripVersion || !Double.isFinite(tripStartKm)) {
+            boolean reroute = tripVersion != -1 && now - tripSeenAt < 60000 && tripDone > 0 && tripDone < .97f;
+            tripVersion = r.routeVersion; tripStartKm = r.km; tripStartMin = mins;
+            if (!reroute) { tripStartedAt = now; tripDone = 0; }
+            else tripDone = 0;
+        } else {
+            if (Double.isFinite(r.km)) tripStartKm = Math.max(tripStartKm, r.km);
+            if (mins > tripStartMin) tripStartMin = mins;
+        }
+        float f = -1;
+        if (Double.isFinite(r.km) && tripStartKm > 0) f = (float) (1 - r.km / tripStartKm);
+        else if (mins >= 0 && tripStartMin > 0) f = 1 - mins / (float) tripStartMin;
+        if (Double.isFinite(r.km) && r.km < 0.06) f = 1;
+        if (f >= 0) tripDone = Math.max(tripDone, Math.min(1, f));
+        tripSeenAt = now; tripKm = Double.isFinite(tripStartKm) ? tripStartKm : tripKm; tripSoc = r.soc;
+        tripPlace = name; tripDark = dark;
+        l.progress.set(tripDone);
+        l.progress.accent = NatLuxury.traffic(panel, r.duration, r.eta);
         LAST_PANEL = r.panel;
         l.endLabel.setOnClickListener(v -> forward(a, r.panel == null ? null : r.panel.get(), true));
         l.moreLabel.setOnClickListener(v -> {
@@ -538,6 +644,7 @@ final class NatTeslaCards {
         private final Path tri = new Path();
         private float done;
         boolean dark;
+        int accent; // V5.8.0: Maps' traffic colour (green / orange / red); 0 = gold
         TripBar(Context c) { super(c); setLayerType(LAYER_TYPE_SOFTWARE, null); }
         void set(float fraction) { done = Math.max(0, Math.min(1, fraction)); invalidate(); }
         @Override protected void onDraw(Canvas c) {
@@ -549,7 +656,8 @@ final class NatTeslaCards {
             p.setShader(null);
             p.setColor(dark ? 0x556f7d89 : 0x555d6b77);
             c.drawLine(t, cy, x, cy, p);
-            int a = dark ? 0xff3dd6ff : 0xff2a7be4, b = dark ? 0xff4d6bff : 0xff1f5fd0;
+            int a = accent != 0 ? accent : (dark ? NatLuxury.GOLD : NatLuxury.GOLD_DAY);
+            int b = accent != 0 ? accent : (dark ? NatLuxury.GOLD_LIGHT : 0xffd9b779);
             p.setShader(new android.graphics.LinearGradient(x, 0, w, 0, a, b, android.graphics.Shader.TileMode.CLAMP));
             p.setShadowLayer(t * 1.4f, 0, 0, a);
             c.drawLine(x, cy, w - t, cy, p);
@@ -562,16 +670,17 @@ final class NatTeslaCards {
             p.setShader(null);
             // pulsing car marker
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0x55ff5a3c);
+            int car = dark ? NatLuxury.GOLD_LIGHT : NatLuxury.GOLD_DAY;
+            p.setColor(car & 0x55ffffff);
             c.drawCircle(x, cy, getHeight() * (.30f + .20f * pulse), p);
-            p.setColor(0xffff5a3c);
+            p.setColor(car);
             float s = getHeight() * .38f;
             tri.reset();
             tri.moveTo(x - s * .6f, cy - s);
             tri.lineTo(x + s, cy);
             tri.lineTo(x - s * .6f, cy + s);
             tri.close();
-            p.setShadowLayer(s, 0, 0, 0xffff5a3c);
+            p.setShadowLayer(s, 0, 0, car);
             c.drawPath(tri, p);
             p.clearShadowLayer();
             if (isShown()) postInvalidateDelayed(40);
@@ -641,6 +750,7 @@ final class NatTeslaCards {
      */
     static void mirrorControls(Activity a) {
         guardAddStop(a);
+        NatLuxury.guardRouteRows(a);
         try {
             ViewGroup content = a.findViewById(android.R.id.content);
             if (content == null || content.getWidth() <= 0) return;
@@ -686,7 +796,9 @@ final class NatTeslaCards {
         return Math.round(dx);
     }
 
-    static boolean mine(View v) { Object t = v.getTag(); return TAG.equals(t) || HITS.equals(t) || RAIL.equals(t); }
+    static boolean mine(View v) { Object t = v.getTag(); return TAG.equals(t) || HITS.equals(t) || RAIL.equals(t) || NatLuxury.ARRIVAL.equals(t); }
+
+    static void openUri(Activity a, String uri) { open(a, uri); }
     /**
      * V5.5.9 (Claude): a moved button is drawn on the left but Android still only sends it touches inside its old
      * place, so it could not be pressed. An invisible tap area sits on each moved button and passes the tap on.
@@ -996,7 +1108,7 @@ final class NatTeslaCards {
     private static void bindActions(Activity a, Layer l, View panel, boolean dark) {
         boolean folded = actionsFolded(a);
         int ink = dark ? 0xffedf4fa : 0xff16222d, sub = dark ? 0xffa9b8c5 : 0xff5a6b78;
-        l.moreLabel.setTextColor(folded ? sub : (dark ? 0xff3dd6ff : 0xff2a7be4));
+        l.moreLabel.setTextColor(folded ? sub : (dark ? NatLuxury.GOLD : NatLuxury.GOLD_DAY));
         l.actions.setVisibility(folded ? View.GONE : View.VISIBLE);
         if (folded) return;
         java.util.List<View> native_ = new java.util.ArrayList<>();
@@ -1005,7 +1117,7 @@ final class NatTeslaCards {
             int[] px = new int[2], py = new int[2]; x.getLocationOnScreen(px); y.getLocationOnScreen(py);
             return Integer.compare(px[0], py[0]);
         });
-        String key = dark + ":" + native_.size();
+        String key = dark + ":" + native_.size() + ":" + NatLuxury.column(a) + NatLuxury.locked(a);
         for (View t : native_) key += ":" + System.identityHashCode(t);
         if (key.equals(l.actions.getTag())) return;
         l.actions.setTag(key);
@@ -1014,6 +1126,15 @@ final class NatTeslaCards {
         menuRow(a, l.actions, "\uFF0B   เพิ่มจุดแวะ", ink, v -> askStop(a));
         menuRow(a, l.actions, "\u270E   แก้ไขทริปเดินทาง", ink, v -> forward(a, panel, false));
         menuRow(a, l.actions, "\u2699   ตัวเลือกเส้นทาง (ทางด่วน/ถนนปกติ)", ink, v -> pressSettings(a));
+        // V5.8.0 (Claude): layout switch, card positions
+        menuRow(a, l.actions, "\u21C4   รูปแบบเมื่อเปิด Dashboard: " + (NatLuxury.column(a) ? "คอลัมน์ขวา" : "การ์ดบนแผนที่"), ink,
+                v -> { NatLuxury.toggle(a, "column", true); l.actions.setTag(null); bindActions(a, l, panel, dark); });
+        menuRow(a, l.actions, "\u21BA   รีเซ็ตตำแหน่งการ์ด", ink, v -> {
+            NatLuxury.resetPositions(a);
+            for (NatLuxury.DragCard d : new NatLuxury.DragCard[]{l.turn, l.eta, l.speed}) d.place(d.mode, d.topLimit);
+        });
+        menuRow(a, l.actions, (NatLuxury.locked(a) ? "\uD83D\uDD12   ล็อกตำแหน่งอยู่ (แตะเพื่อปลด)" : "\uD83D\uDD13   ล็อกตำแหน่งการ์ด"), ink,
+                v -> { NatLuxury.toggle(a, "lock", false); l.actions.setTag(null); bindActions(a, l, panel, dark); });
         if (native_.isEmpty()) return;
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
