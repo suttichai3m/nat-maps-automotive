@@ -31,6 +31,8 @@ final class NatTeslaCards {
     private static final class Layer extends FrameLayout {
         final LinearLayout turn, eta;
         final GlowImage arrow, arrow2;
+        final LinearLayout actions;
+        final TextView toggle;
         final TextView dist, street, dist2, street2, laneLabel, etaTime, etaMeta, etaPlace, etaBattery, endLabel, moreLabel;
         final BatteryIcon batteryIcon;
         final TripBar progress;
@@ -117,7 +119,19 @@ final class NatTeslaCards {
             moreLabel.setMinHeight(dp(c, 44));
             moreLabel.setGravity(Gravity.CENTER);
             r3.addView(moreLabel);
+            // V5.6.3 (Claude): fold/unfold Maps' own action row
+            toggle = text(c, 18, false);
+            toggle.setMinWidth(dp(c, 44));
+            toggle.setMinHeight(dp(c, 44));
+            toggle.setGravity(Gravity.CENTER);
+            toggle.setContentDescription("แสดง/ซ่อนปุ่ม");
+            r3.addView(toggle);
             eta.addView(r3);
+            actions = new LinearLayout(c);
+            actions.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-1, dp(c, 56));
+            ap.topMargin = dp(c, 4);
+            eta.addView(actions, ap);
             addView(turn, new LayoutParams(dp(c, 310), -2, Gravity.TOP | Gravity.END));
             addView(eta, new LayoutParams(dp(c, 330), -2, Gravity.BOTTOM | Gravity.END));
             // V5.5.7 (Claude): Maps hides its search box while navigating; owner asked for a search button here.
@@ -470,6 +484,7 @@ final class NatTeslaCards {
         LAST_PANEL = r.panel;
         l.endLabel.setOnClickListener(v -> forward(a, r.panel == null ? null : r.panel.get(), true));
         l.moreLabel.setOnClickListener(v -> forward(a, r.panel == null ? null : r.panel.get(), false));
+        bindActions(a, l, panel, dark);
     }
 
     private static final class BatteryIcon extends View {
@@ -939,5 +954,60 @@ final class NatTeslaCards {
                 .setNeutralButton("＋ เพิ่มเป็นจุดแวะ", (d, w) -> addButton.performClick())
                 .setNegativeButton("ยกเลิก", null)
                 .show();
+    }
+
+    // ---- V5.6.3 (Claude): Maps' own trip buttons (end, routes, add stop, overview) under the ETA card --------------
+    private static boolean actionsFolded(Context c) {
+        return c.getSharedPreferences("nat_tesla_cards", 0).getBoolean("actions_folded", false);
+    }
+
+    private static void iconButtons(View v, java.util.List<View> out, int depth, int max) {
+        if (depth > 20 || !v.isShown()) return;
+        if (v.isClickable() && v.getWidth() > 0 && v.getWidth() <= max && v.getHeight() <= max
+                && largestImage(v, null, 0) != null) { out.add(v); return; }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) iconButtons(g.getChildAt(i), out, depth + 1, max);
+        }
+    }
+
+    private static void bindActions(Activity a, Layer l, View panel, boolean dark) {
+        boolean folded = actionsFolded(a);
+        l.toggle.setText(folded ? "\u25B4" : "\u25BE");
+        l.toggle.setTextColor(dark ? 0xffa9b8c5 : 0xff5a6b78);
+        l.toggle.setOnClickListener(v -> {
+            a.getSharedPreferences("nat_tesla_cards", 0).edit().putBoolean("actions_folded", !actionsFolded(a)).apply();
+            bindActions(a, l, panel, dark);
+        });
+        java.util.List<View> native_ = new java.util.ArrayList<>();
+        if (panel != null) iconButtons(panel, native_, 0, dp(a, 110));
+        java.util.Collections.sort(native_, (x, y) -> {
+            int[] px = new int[2], py = new int[2]; x.getLocationOnScreen(px); y.getLocationOnScreen(py);
+            return Integer.compare(px[0], py[0]);
+        });
+        l.actions.setVisibility(folded || native_.isEmpty() ? View.GONE : View.VISIBLE);
+        if (folded || native_.isEmpty()) return;
+        int ink = dark ? 0xffedf4fa : 0xff16222d;
+        l.actions.removeAllViews();
+        for (View target : native_) {
+            ImageView src = largestImage(target, null, 0);
+            ImageView b = new ImageView(a);
+            android.graphics.drawable.Drawable d = src == null ? null : src.getDrawable();
+            if (d != null && d.getConstantState() != null) d = d.getConstantState().newDrawable(a.getResources()).mutate();
+            b.setImageDrawable(d);
+            b.setColorFilter(ink);
+            b.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            b.setPadding(dp(a, 12), dp(a, 12), dp(a, 12), dp(a, 12));
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(dp(a, 26));
+            bg.setColor(dark ? 0x22ffffff : 0x14000000);
+            b.setBackground(bg);
+            b.setContentDescription(target.getContentDescription());
+            b.setOnClickListener(v -> { if (target.isAttachedToWindow()) target.performClick(); });
+            b.setOnLongClickListener(v -> target.isAttachedToWindow() && target.performLongClick());
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
+            lp.setMargins(dp(a, 4), 0, dp(a, 4), 0);
+            l.actions.addView(b, lp);
+        }
     }
 }
