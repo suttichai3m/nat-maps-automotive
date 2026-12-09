@@ -299,8 +299,11 @@ public final class BydBatteryPatch {
             if (active || base == null || !SafeMode.on(base, SafeMode.BYD_BATTERY) || !isEnabled(base) || !isByd()) return;
             if (!base.getPackageName().equals(Application.getProcessName())) return;
             // DiLink 3: the BYD SDK. DiLink 5 has none: the TS car adapter. Neither: not started.
-            boolean sdk = hasBydSdk();
-            if (!sdk) Class.forName(TsEnergyReader.ADAPTER_CLASS);
+            // Before either, OverDrive's local API when the owner has configured it: it already
+            // reads this car, and asking it avoids a second consumer of the vehicle SDK.
+            boolean overdrive = OverDriveEnergyReader.configured(base);
+            boolean sdk = !overdrive && hasBydSdk();
+            if (!overdrive && !sdk) Class.forName(TsEnergyReader.ADAPTER_CLASS);
             context = base;
             loadKg = storedLoad(base);
             restoreSocStep(base);
@@ -310,7 +313,7 @@ public final class BydBatteryPatch {
             BydSpeedBands.initialize(base);
             savedGuided = base.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getString(KEY_GUIDED, "");
             guided = BydForecast.Tracker.load(savedGuided);
-            reader = sdk ? new BydEnergyReader() : new TsEnergyReader();
+            reader = overdrive ? new OverDriveEnergyReader() : sdk ? new BydEnergyReader() : new TsEnergyReader();
             HandlerThread thread = new HandlerThread(TAG, Process.THREAD_PRIORITY_BACKGROUND);
             thread.start();
             worker = new Handler(thread.getLooper());
@@ -318,7 +321,8 @@ public final class BydBatteryPatch {
             worker.post(() -> BydDriveLog.initialize(base));
             // The BYD SDK needs the application context, which exists once the Application is created.
             worker.postDelayed(BydBatteryPatch::poll, START_DELAY_MS);
-            ReportLog.i(TAG, "BYD battery on" + (sdk ? "" : " (TS car adapter)") + ": " + modelUri);
+            ReportLog.i(TAG, "BYD battery on" + (overdrive ? " (OverDrive)" : sdk ? "" : " (TS car adapter)")
+                    + ": " + modelUri);
         } catch (Throwable error) {
             active = false;
             ReportLog.w(TAG, "BYD battery not started", error);
@@ -3012,7 +3016,9 @@ public final class BydBatteryPatch {
                 .put("enabled", isEnabled(context))
                 .put("enabled_source", stored ? "stored" : "default")
                 .put("active", on)
-                .put("source", source == null ? JSONObject.NULL : source instanceof TsEnergyReader ? "ts_car_adapter" : "byd_sdk")
+                .put("source", source == null ? JSONObject.NULL
+                        : source instanceof OverDriveEnergyReader ? "overdrive"
+                        : source instanceof TsEnergyReader ? "ts_car_adapter" : "byd_sdk")
                 .put("ts_raw", tsRaw != null ? tsRaw : JSONObject.NULL)
                 .put("soc", sampled ? sampleSoc : JSONObject.NULL)
                 .put("energy_wh", sampled ? sampleEnergyWh : JSONObject.NULL)
