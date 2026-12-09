@@ -36,7 +36,7 @@ final class NatLuxury {
     private NatLuxury() {}
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences(PREFS, 0); }
-    static boolean column(Context c) { return prefs(c).getBoolean("column", true); }
+    static boolean column(Context c) { return prefs(c).getBoolean("column_v582", false); }
     static boolean locked(Context c) { return prefs(c).getBoolean("lock", false); }
     static void toggle(Context c, String key, boolean def) { prefs(c).edit().putBoolean(key, !prefs(c).getBoolean(key, def)).apply(); }
 
@@ -54,6 +54,7 @@ final class NatLuxury {
         final String id;
         String mode = "m1";
         int topLimit;
+        int minLeft = 0, maxRight = -1;   // V5.8.2: horizontal bounds (clear of the left rail / panels)
         private float downX, downY, startX, startY;
         private boolean armed;
         private final int slop;
@@ -96,7 +97,10 @@ final class NatLuxury {
                     break;
                 case MotionEvent.ACTION_MOVE: {
                     float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
-                    if (!armed) { if (Math.hypot(dx, dy) > slop) removeCallbacks(arm); }
+                    if (!armed) {
+                        if (Math.hypot(dx, dy) > slop * 1.5f) { removeCallbacks(arm); if (!locked(getContext())) { armed = true; setPressed(false); cancelLongPress(); animate().scaleX(1.04f).scaleY(1.04f).setDuration(100).start(); } }
+                        if (armed) { setTranslationX(startX + dx); setTranslationY(startY + dy); clamp(); }
+                    }
                     else { setTranslationX(startX + dx); setTranslationY(startY + dy); clamp(); }
                     break;
                 }
@@ -113,7 +117,7 @@ final class NatLuxury {
         void clamp() {
             if (!(getParent() instanceof View)) return;
             View p = (View) getParent();
-            float minX = -getLeft(), maxX = p.getWidth() - getRight();
+            float minX = minLeft - getLeft(), maxX = (maxRight > 0 ? maxRight : p.getWidth()) - getRight();
             float minY = topLimit - getTop(), maxY = p.getHeight() - getBottom();
             setTranslationX(Math.max(minX, Math.min(maxX, getTranslationX())));
             setTranslationY(Math.max(Math.min(minY, maxY), Math.min(maxY, getTranslationY())));
@@ -124,8 +128,9 @@ final class NatLuxury {
             View p = (View) getParent();
             int edge = dp(getContext(), 14), near = dp(getContext(), 70);
             float left = getLeft() + getTranslationX(), right = left + getWidth();
-            if (left < near) setTranslationX(edge - getLeft());
-            else if (p.getWidth() - right < near) setTranslationX(p.getWidth() - edge - getRight());
+            int rb = maxRight > 0 ? maxRight : p.getWidth();
+            if (left - minLeft < near) setTranslationX(minLeft + edge - getLeft());
+            else if (rb - right < near) setTranslationX(rb - edge - getRight());
             clamp();
         }
 
@@ -135,8 +140,8 @@ final class NatLuxury {
         }
 
         /** Put the card where the owner left it for this layout. */
-        void place(String mode, int topLimit) {
-            this.topLimit = topLimit;
+        void place(String mode, int topLimit, int minLeft, int maxRight) {
+            this.topLimit = topLimit; this.minLeft = minLeft; this.maxRight = maxRight;
             if (armed) return;
             this.mode = mode;
             SharedPreferences p = prefs(getContext());

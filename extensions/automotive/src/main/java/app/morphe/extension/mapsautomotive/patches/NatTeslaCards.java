@@ -255,7 +255,7 @@ final class NatTeslaCards {
                 layer.setTranslationZ(9000);
             } else {
                 sp.gravity = Gravity.TOP | Gravity.START; sp.width = -2;
-                sp.setMargins(dp(a, 16), top, 0, 0);
+                sp.setMargins(Math.max(mapLeft(content) + dp(a, 8), dp(a, 14 + 58 + 12)), top, 0, 0);
                 t.width = dp(a, 310); t.setMargins(0, top + dp(a, 60), rightGap, 0);
                 e.width = dp(a, 330); e.setMargins(0, 0, rightGap, dp(a, 92));
                 layer.setTranslationZ(0);
@@ -264,9 +264,10 @@ final class NatTeslaCards {
             layer.speed.setLayoutParams(sp);
             layer.turn.setLayoutParams(t);
             layer.eta.setLayoutParams(e);
-            layer.turn.place(mode, head);
-            layer.eta.place(mode, head);
-            layer.speed.place(mode, head);
+            int railClear = dp(a, 14 + 58 + 12), minL = Math.max(mapLeft(content) + dp(a, 8), railClear);
+            layer.turn.place(mode, head, minL, mr);
+            layer.eta.place(mode, head, minL, mr);
+            layer.speed.place(mode, head, minL, mr);
             FrameLayout.LayoutParams sq = (FrameLayout.LayoutParams) layer.search.getLayoutParams();
             if (sq.topMargin != top || sq.rightMargin != rightGap) { sq.setMargins(0, top, rightGap, 0); layer.search.setLayoutParams(sq); }
             layer.setElevation(dp(a, 6));
@@ -760,6 +761,17 @@ final class NatTeslaCards {
         return right;
     }
 
+    /** Right edge of a NAT panel standing on the left of the map (0 when none). */
+    static int mapLeft(ViewGroup content) {
+        int w = content.getWidth(), left = 0;
+        for (int i = 0; i < content.getChildCount(); i++) {
+            View v = content.getChildAt(i);
+            if (v.getVisibility() == View.VISIBLE && "nat_v201_overlay".equals(v.getTag()) && v.getRight() < w * 2 / 3 && v.getRight() > left)
+                left = v.getRight();
+        }
+        return left;
+    }
+
     private static final java.util.WeakHashMap<View, Boolean> MIRRORED = new java.util.WeakHashMap<>();
 
     /**
@@ -1146,10 +1158,10 @@ final class NatTeslaCards {
         menuRow(a, l.actions, "\u2699   ตัวเลือกเส้นทาง (ทางด่วน/ถนนปกติ)", ink, v -> pressSettings(a));
         // V5.8.0 (Claude): layout switch, card positions
         menuRow(a, l.actions, "\u21C4   รูปแบบเมื่อเปิด Dashboard: " + (NatLuxury.column(a) ? "คอลัมน์ขวา" : "การ์ดบนแผนที่"), ink,
-                v -> { NatLuxury.toggle(a, "column", true); l.actions.setTag(null); bindActions(a, l, panel, dark); });
+                v -> { NatLuxury.toggle(a, "column_v582", false); l.actions.setTag(null); bindActions(a, l, panel, dark); });
         menuRow(a, l.actions, "\u21BA   รีเซ็ตตำแหน่งการ์ด", ink, v -> {
             NatLuxury.resetPositions(a);
-            for (NatLuxury.DragCard d : new NatLuxury.DragCard[]{l.turn, l.eta, l.speed}) d.place(d.mode, d.topLimit);
+            for (NatLuxury.DragCard d : new NatLuxury.DragCard[]{l.turn, l.eta, l.speed}) d.place(d.mode, d.topLimit, d.minLeft, d.maxRight);
         });
         menuRow(a, l.actions, (NatLuxury.locked(a) ? "\uD83D\uDD12   ล็อกตำแหน่งอยู่ (แตะเพื่อปลด)" : "\uD83D\uDD13   ล็อกตำแหน่งการ์ด"), ink,
                 v -> { NatLuxury.toggle(a, "lock", false); l.actions.setTag(null); bindActions(a, l, panel, dark); });
