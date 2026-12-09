@@ -988,6 +988,10 @@ final class NatTeslaCards {
         l.actions.setVisibility(folded || native_.isEmpty() ? View.GONE : View.VISIBLE);
         if (folded || native_.isEmpty()) return;
         int ink = dark ? 0xffedf4fa : 0xff16222d;
+        String key = dark + ":" + native_.size();
+        for (View t : native_) key += ":" + System.identityHashCode(t);
+        if (key.equals(l.actions.getTag())) return;
+        l.actions.setTag(key);
         l.actions.removeAllViews();
         for (View target : native_) {
             ImageView src = largestImage(target, null, 0);
