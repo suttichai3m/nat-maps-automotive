@@ -974,11 +974,20 @@ final class NatSplitScreen {
  private static String routeDistance(double km){
   return km<1 ? String.format(Locale.US,"%.0f ม.",km*1000) : fmt(km,"กม.");
  }
+ /** V5.7.2 (Claude): how Maps draws the map (decides whether a Tesla-style colour filter can work). */
+ static String renderer(View v,int depth){
+  if(v==null||depth>25)return "?";
+  if(v instanceof android.view.TextureView)return "TextureView";
+  if(v instanceof android.view.SurfaceView)return "SurfaceView";
+  if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;
+   for(int i=0;i<g.getChildCount();i++){String r=renderer(g.getChildAt(i),depth+1);if(!"?".equals(r))return r;}}
+  return "?";
+ }
  private static void buildHeader(Activity a,State s,int height){
   LinearLayout header=row(a);s.header=header;header.setTag(OWN);
   header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(a,12),0,dp(a,12),0);
   header.setBackgroundColor(NatCockpitStyle.background(s.dark));
-  TextView brand=text(a,"Map Version "+NatBuildInfo.release().replaceFirst("^V","")+" | Copyright by Nat",14,fg(s),true);
+  TextView brand=text(a,"Map Version "+NatBuildInfo.release().replaceFirst("^V","")+" | Copyright by Nat\nAndroid "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+") · Map: "+renderer(s.nativeView,0),14,fg(s),true);
   brand.setMaxLines(2);brand.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
   header.addView(brand,new LinearLayout.LayoutParams(Math.min(dp(a,320),s.host.getWidth()/3),-1));
   header.addView(new View(a),new LinearLayout.LayoutParams(0,1,1));
