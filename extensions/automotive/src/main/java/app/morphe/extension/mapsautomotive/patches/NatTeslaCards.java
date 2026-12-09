@@ -1308,7 +1308,7 @@ final class NatTeslaCards {
             content.addView(rail, lp);
         }
         rail.setVisibility(View.VISIBLE);
-        if (rail instanceof NatLuxury.DragCard) ((NatLuxury.DragCard) rail).place(modeNow, Math.max(0, NatSplitScreen.headerBottom(a) - at[1]), 0, -1);
+        if (rail instanceof NatLuxury.DragCard) { int[] cAt = new int[2]; content.getLocationOnScreen(cAt); ((NatLuxury.DragCard) rail).place(modeNow, Math.max(0, NatSplitScreen.headerBottom(a) - cAt[1]), 0, -1); }
         View hits = content.findViewWithTag(HITS);
         if (hits != null && hits.getVisibility() != View.GONE) hits.setVisibility(View.GONE);   // the rail takes the taps
         for (View old : new java.util.ArrayList<>(RAIL_HIDDEN.keySet()))
