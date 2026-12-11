@@ -201,13 +201,27 @@ async function tariff(request,db,device) {
     return json({error:"Tariff revision conflict"},409);
   return new Response(null,{status:204,headers:{...baseHeaders,"X-NAT-Tariff-Revision":String(row.revision)}});
 }
+async function trips(request,url,db,device){
+  if(request.method==="GET"){
+    const after=url.searchParams.get("after")||"0";
+    if(!/^[0-9]{1,15}$/.test(after))return json({error:"Invalid cursor"},400);
+    const {results}=await db.prepare("SELECT started_ms,place,km,minutes,battery_used FROM trip_log WHERE device_id=? AND started_ms>? ORDER BY started_ms LIMIT 200").bind(device,Number(after)).all();
+    return json({trips:results});
+  }
+  const body=await payload(request);
+  if(body instanceof Response)return body;
+  const r=body.row;
+  if(!r||!integer(r.t,1,32503680000000)||typeof r.p!=="string"||r.p.length>200||!numeric(r.km,0,6000)||!integer(r.min,0,10000)||!integer(r.used,-1,100))return json({error:"Invalid trip"},422);
+  await db.prepare("INSERT OR IGNORE INTO trip_log(device_id,started_ms,place,km,minutes,battery_used) VALUES(?,?,?,?,?,?)").bind(device,r.t,r.p,r.km,r.min,r.used).run();
+  return new Response(null,{status:204,headers:baseHeaders});
+}
 async function route(request,env) {
   const url=new URL(request.url),path=url.pathname,method=request.method;
   if(path==="/"&&method==="GET") return new Response(dashboard,{headers:{...baseHeaders,"Content-Type":"text/html; charset=utf-8",
     "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}});
   if(path==="/dashboard.js"&&method==="GET")return new Response(dashboardScript,{headers:{...baseHeaders,"Content-Type":"text/javascript; charset=utf-8"}});
   if(path==="/health"&&method==="GET")return json({service:"nat-maps-cloud-api",version:"4.1"});
-  if(!["/v1/day","/v1/history","/v1/stations","/v1/backup","/v1/live","/v1/thermal","/v1/thermal/backup","/v1/charging","/v1/device","/v1/tariff"].includes(path))return json({error:"Not found"},404);
+  if(!["/v1/day","/v1/history","/v1/stations","/v1/backup","/v1/live","/v1/thermal","/v1/thermal/backup","/v1/charging","/v1/device","/v1/tariff","/v1/trips"].includes(path))return json({error:"Not found"},404);
   const origin=request.headers.get("Origin");
   if(origin && origin!==url.origin)return json({error:"Origin denied"},403);
   const bearer=/^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(request.headers.get("Authorization")||"");
@@ -224,6 +238,7 @@ async function route(request,env) {
     const device=await env.DB.prepare("SELECT device_id,label FROM devices WHERE device_id=?").bind(auth.device_id).first();
     return json({device,scope:auth.scope});
   }
+  if(path==="/v1/trips"&&(method==="GET"||method==="PUT"))return trips(request,url,env.DB,auth.device_id);
   if(path==="/v1/tariff"&&(method==="GET"||method==="PUT"))return tariff(request,env.DB,auth.device_id);
   if(path==="/v1/charging"&&(method==="GET"||method==="PUT"))return charging(request,url,env.DB,auth.device_id);
   if(path==="/v1/thermal/backup"&&method==="GET"){

@@ -138,6 +138,26 @@ final class NatCloudSync {
         });
     }
 
+    /** V5.9.1: one finished trip to the owner's own Cloudflare Worker (/v1/trips). Silent when no car code is set. */
+    static void sendTrip(Context c,JSONObject trip){
+        Context app=c.getApplicationContext();
+        IO.execute(()->{
+            try{
+                String token=token(app,"sync_token");
+                if(token.isEmpty())return;
+                HttpsURLConnection con=openBackground("/v1/trips");
+                try{
+                    con.setInstanceFollowRedirects(false);con.setConnectTimeout(6000);con.setReadTimeout(8000);
+                    con.setRequestMethod("PUT");con.setDoOutput(true);
+                    con.setRequestProperty("Authorization","Bearer "+token);
+                    con.setRequestProperty("Content-Type","application/json");
+                    try(OutputStream out=con.getOutputStream()){out.write(trip.toString().getBytes(StandardCharsets.UTF_8));}
+                    con.getResponseCode();
+                }finally{closeBackground(con);}
+            }catch(Exception ignored){}
+        });
+    }
+
     private static JSONObject tariffRequest(String token,JSONObject row) throws Exception {
         HttpsURLConnection connection=openBackground("/v1/tariff");
         try {

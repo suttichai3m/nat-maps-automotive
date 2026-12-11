@@ -1412,6 +1412,7 @@ final class NatTeslaCards {
             o.put("t", System.currentTimeMillis()); o.put("p", place == null ? "" : place);
             o.put("km", Math.round(km * 10) / 10.0); o.put("min", ms / 60000); o.put("used", used);
             all.put(o);
+            NatCloudSync.sendTrip(c, o);
             org.json.JSONArray keep = new org.json.JSONArray();
             for (int i = Math.max(0, all.length() - 300); i < all.length(); i++) keep.put(all.get(i));
             p.edit().putString("trips", keep.toString()).apply();
