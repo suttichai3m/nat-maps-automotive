@@ -201,6 +201,8 @@ final class NatTeslaCards {
 
     private static int dp(Context c, int v) { return NatCockpitStyle.dp(c, v); }
 
+    private static long offSince = 0L;
+
     /** Called from the navigation update on the main thread. */
     static void update(Activity a, NatNativeGuidance.Maneuver current, NatNativeGuidance.Maneuver then,
                        NatNavigationCard.RouteRead route) {
@@ -209,6 +211,14 @@ final class NatTeslaCards {
             if (content == null) return;
             View found = content.findViewWithTag(TAG);
             boolean on = NatNavigationDisplay.read(a).tesla && (current != null || route != null);
+            // V5.9.13 (Claude): opening Maps' route search makes the route/ETA read go null for a moment; switching the
+            // cards off and on again each time is the flicker. Only treat "off" as real after it has lasted 2.5 s.
+            long nowMs = android.os.SystemClock.elapsedRealtime();
+            if (!on && found != null && found.getVisibility() == View.VISIBLE) {
+                if (offSince == 0L) offSince = nowMs;
+                if (nowMs - offSince < 2500L) return;
+            }
+            if (on) offSince = 0L;
             if (!on) {
                 arrived(a, found);
                 if (found != null) found.setVisibility(View.GONE);
