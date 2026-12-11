@@ -537,6 +537,7 @@ final class NatTeslaCards {
         logTrip(a, tripPlace, tripKm, now - tripStartedAt, used);
         NatLuxury.arrival(a, tripPlace, now - tripStartedAt, tripKm, used, Double.isFinite(endSoc) ? (int) Math.round(endSoc) : tripSoc, tripDark);
         tripVersion = -1; tripDone = 0; tripStartKm = Double.NaN;
+        a.getSharedPreferences("nat_tesla_cards", 0).edit().remove("trip_stops").apply();
     }
 
     /** V5.8.0 (Claude): Maps' speed limit as a road sign, with the car's speed; red and pulsing when over. */
@@ -1199,7 +1200,7 @@ final class NatTeslaCards {
         // V5.9.3: exactly the four Tesla rows (Add Stop, Edit Trip, Set Arrival Energy, Settings)
         l.eta.bringToFront();
         menuRow(a, l.actions, "\uFF0B   เพิ่มจุดแวะ", ink, sub, v -> askStop(a));
-        menuRow(a, l.actions, "\u270E   แก้ไขทริปเดินทาง", ink, sub, v -> forward(a, panel, false));
+        menuRow(a, l.actions, "\u270E   แก้ไขทริปเดินทาง", ink, sub, v -> editTrip(a));
         menuRow(a, l.actions, "\u25AD   ตั้งแบตเมื่อถึง" + (arrivalTarget(a) > 0 ? " · " + arrivalTarget(a) + "%" : ""), ink, sub,
                 v -> arrivalDialog(a, () -> { l.actions.setTag(null); bindActions(a, l, panel, dark); }));
         menuRow(a, l.actions, "\u2699   ตั้งค่า", ink, sub, v -> settingsPanel(a, () -> { l.actions.setTag(null); }));
@@ -1265,7 +1266,7 @@ final class NatTeslaCards {
     }
 
     /** One step "add stop": type a place, it goes straight onto the current route. */
-    static void askStop(Activity a) { searchPanel(a, true); }
+    static void askStop(Activity a) { searchPanel(a, true, st -> addStopToTrip(a, st)); }
 
     // ---- V5.7.0 (Claude): Tesla-style icon rail on the left --------------------------------------------------
     private static final String RAIL = "nat_tesla_rail";
@@ -1365,6 +1366,198 @@ final class NatTeslaCards {
     static int arrivalTarget(Context c) { return c.getSharedPreferences("nat_tesla_cards", 0).getInt("arrive_target", 0); }
 
     /** V5.9.0: Tesla "Set Arrival Energy" — slider for the battery % wanted on arrival. */
+
+    // ---- V5.9.5: our own trip (A, B, C…) so the Tesla "Edit Trip" panel works; the last stop is the destination ----
+    static final class Stop {
+        String name; double lat, lon;
+        Stop(String n, double la, double lo) { name = n; lat = la; lon = lo; }
+        String ref() { return Double.isFinite(lat) && Double.isFinite(lon) ? lat + "," + lon : name; }
+    }
+
+    private static java.util.List<Stop> loadTrip(Context c) {
+        java.util.List<Stop> out = new java.util.ArrayList<>();
+        try {
+            org.json.JSONArray j = new org.json.JSONArray(c.getSharedPreferences("nat_tesla_cards", 0).getString("trip_stops", "[]"));
+            for (int i = 0; i < j.length(); i++) {
+                org.json.JSONObject o = j.getJSONObject(i);
+                out.add(new Stop(o.optString("n"), o.optDouble("la", Double.NaN), o.optDouble("lo", Double.NaN)));
+            }
+        } catch (org.json.JSONException ignored) { }
+        return out;
+    }
+
+    private static void saveTrip(Context c, java.util.List<Stop> list) {
+        try {
+            org.json.JSONArray j = new org.json.JSONArray();
+            for (Stop st : list) {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("n", st.name);
+                if (Double.isFinite(st.lat) && Double.isFinite(st.lon)) { o.put("la", st.lat); o.put("lo", st.lon); }
+                j.put(o);
+            }
+            c.getSharedPreferences("nat_tesla_cards", 0).edit().putString("trip_stops", j.toString()).apply();
+        } catch (org.json.JSONException ignored) { }
+    }
+
+    /** The trip as NAT knows it; a trip started inside Maps itself is seeded from the destination on the ETA card. */
+    private static java.util.List<Stop> currentTrip(Context c) {
+        java.util.List<Stop> list = loadTrip(c);
+        String dest = tripPlace == null ? "" : tripPlace.trim();
+        if (list.isEmpty() || (!dest.isEmpty() && !list.get(list.size() - 1).name.equals(dest))) {
+            list = new java.util.ArrayList<>();
+            if (!dest.isEmpty()) list.add(new Stop(dest, Double.NaN, Double.NaN));
+        }
+        return list;
+    }
+
+    /** Restart guidance through every stop, destination last (Maps URL with waypoints). */
+    private static void applyTrip(Activity a, java.util.List<Stop> list) {
+        if (list.isEmpty()) return;
+        saveTrip(a, list);
+        Stop dest = list.get(list.size() - 1);
+        StringBuilder via = new StringBuilder();
+        for (int i = 0; i < list.size() - 1; i++) { if (via.length() > 0) via.append('|'); via.append(list.get(i).ref()); }
+        android.content.SharedPreferences p = a.getSharedPreferences("nat_tesla_cards", 0);
+        StringBuilder avoid = new StringBuilder();
+        if (p.getBoolean("avoid_tolls", false)) avoid.append("tolls");
+        if (p.getBoolean("avoid_highways", false)) avoid.append(avoid.length() > 0 ? "," : "").append("highways");
+        if (p.getBoolean("avoid_ferries", false)) avoid.append(avoid.length() > 0 ? "," : "").append("ferries");
+        String uri = "https://www.google.com/maps/dir/?api=1&destination=" + android.net.Uri.encode(dest.ref())
+                + (via.length() > 0 ? "&waypoints=" + android.net.Uri.encode(via.toString()) : "")
+                + (avoid.length() > 0 ? "&avoid=" + avoid : "") + "&travelmode=driving&dir_action=navigate";
+        replaceRoute(a, () -> open(a, uri));
+    }
+
+    private static void addStopToTrip(Activity a, Stop stop) {
+        java.util.List<Stop> list = currentTrip(a);
+        if (list.isEmpty()) { list.add(stop); }
+        else list.add(list.size() - 1, stop);
+        applyTrip(a, list);
+    }
+
+    /** Tesla "Edit Trip": stops A, B, C… with drag handle and ✕, "+ Add", blue Done / grey Cancel. */
+    private static void editTrip(Activity a) {
+        if (a.isFinishing() || a.isDestroyed()) return;
+        editTrip(a, currentTrip(a), false);
+    }
+
+    private static void editTrip(Activity a, java.util.List<Stop> work, boolean changed0) {
+        boolean dark = ColorScheme.nightColors(a);
+        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff8e8e8e, line = dark ? 0x22ffffff : 0x14000000;
+        final boolean[] changed = {changed0};
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout rows = new LinearLayout(a);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        final android.app.Dialog[] d = new android.app.Dialog[1];
+        final Runnable[] draw = new Runnable[1];
+        final int rowH = dp(a, 60);
+        draw[0] = () -> {
+            rows.removeAllViews();
+            for (int i = 0; i < work.size(); i++) {
+                final int idx = i;
+                Stop st = work.get(i);
+                LinearLayout r = new LinearLayout(a);
+                r.setGravity(Gravity.CENTER_VERTICAL);
+                r.setMinimumHeight(rowH);
+                TextView grip = text(a, 20, false);
+                grip.setText("\u2261"); grip.setTextColor(sub); grip.setGravity(Gravity.CENTER);
+                r.addView(grip, new LinearLayout.LayoutParams(dp(a, 40), rowH));
+                final float[] y0 = {0};
+                grip.setOnTouchListener((v, e) -> {
+                    switch (e.getActionMasked()) {
+                        case android.view.MotionEvent.ACTION_DOWN: y0[0] = e.getRawY(); v.getParent().requestDisallowInterceptTouchEvent(true); return true;
+                        case android.view.MotionEvent.ACTION_MOVE: {
+                            float dy = e.getRawY() - y0[0];
+                            int to = dy > rowH * .6f ? idx + 1 : dy < -rowH * .6f ? idx - 1 : idx;
+                            if (to != idx && to >= 0 && to < work.size()) {
+                                Stop moved = work.remove(idx); work.add(to, moved);
+                                changed[0] = true;
+                                draw[0].run();
+                            }
+                            return true;
+                        }
+                        default: return true;
+                    }
+                });
+                TextView dot = text(a, 16, false);
+                boolean last = i == work.size() - 1;
+                dot.setText(last ? "\u25CF" : String.valueOf((char) ('A' + i)));
+                dot.setGravity(Gravity.CENTER);
+                dot.setTextColor(0xffffffff);
+                android.graphics.drawable.GradientDrawable cb = new android.graphics.drawable.GradientDrawable();
+                cb.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                cb.setColor(last ? 0xffe0382f : 0xff3e6ae1);
+                dot.setBackground(cb);
+                r.addView(dot, new LinearLayout.LayoutParams(dp(a, 30), dp(a, 30)));
+                LinearLayout tx = new LinearLayout(a);
+                tx.setOrientation(LinearLayout.VERTICAL);
+                TextView t1 = text(a, 15, true);
+                t1.setText(st.name); t1.setTextColor(ink); t1.setSingleLine(true);
+                t1.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                tx.addView(t1);
+                TextView t2 = text(a, 12, false);
+                t2.setText(last ? "ปลายทาง" : "จุดแวะ " + (i + 1)); t2.setTextColor(sub);
+                tx.addView(t2);
+                LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1);
+                tp.leftMargin = dp(a, 10);
+                r.addView(tx, tp);
+                TextView x = text(a, 18, false);
+                x.setText("\u2715"); x.setTextColor(sub); x.setGravity(Gravity.CENTER);
+                x.setOnClickListener(v -> {
+                    if (work.size() <= 1) { android.widget.Toast.makeText(a, "ต้องมีปลายทางอย่างน้อย 1 แห่ง", android.widget.Toast.LENGTH_SHORT).show(); return; }
+                    work.remove(idx); changed[0] = true; draw[0].run();
+                });
+                r.addView(x, new LinearLayout.LayoutParams(dp(a, 44), rowH));
+                View div = new View(a);
+                div.setBackgroundColor(line);
+                rows.addView(div, new LinearLayout.LayoutParams(-1, 1));
+                rows.addView(r, new LinearLayout.LayoutParams(-1, -2));
+            }
+            View div = new View(a);
+            div.setBackgroundColor(line);
+            rows.addView(div, new LinearLayout.LayoutParams(-1, 1));
+            TextView add = text(a, 15, false);
+            add.setText("\uFF0B   เพิ่ม");
+            add.setTextColor(sub);
+            add.setGravity(Gravity.CENTER_VERTICAL);
+            add.setMinHeight(rowH);
+            add.setPadding(dp(a, 8), 0, 0, 0);
+            add.setOnClickListener(v -> {
+                d[0].dismiss();
+                searchPanel(a, true, ns -> {
+                    work.add(Math.max(0, work.size() - 1), ns);
+                    editTrip(a, work, true);
+                });
+            });
+            rows.addView(add, new LinearLayout.LayoutParams(-1, -2));
+        };
+        draw[0].run();
+        android.widget.ScrollView sv = new android.widget.ScrollView(a);
+        sv.addView(rows);
+        box.addView(sv, new LinearLayout.LayoutParams(-1, dp(a, 270)));
+        LinearLayout btns = new LinearLayout(a);
+        TextView done = text(a, 16, true), cancel = text(a, 16, false);
+        done.setText("เสร็จสิ้น"); cancel.setText("ยกเลิก");
+        for (TextView b : new TextView[]{done, cancel}) { b.setGravity(Gravity.CENTER); b.setMinHeight(dp(a, 48)); }
+        android.graphics.drawable.GradientDrawable dbg = new android.graphics.drawable.GradientDrawable();
+        dbg.setColor(0xff3e6ae1); dbg.setCornerRadius(dp(a, 8));
+        done.setBackground(dbg); done.setTextColor(0xffffffff);
+        android.graphics.drawable.GradientDrawable cbg = new android.graphics.drawable.GradientDrawable();
+        cbg.setColor(dark ? 0x22ffffff : 0x14000000); cbg.setCornerRadius(dp(a, 8));
+        cancel.setBackground(cbg); cancel.setTextColor(sub);
+        LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, -2, 1), p2 = new LinearLayout.LayoutParams(0, -2, 1);
+        p2.leftMargin = dp(a, 10);
+        btns.addView(done, p1); btns.addView(cancel, p2);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+        bp.topMargin = dp(a, 10);
+        box.addView(btns, bp);
+        d[0] = teslaPanel(a, "แก้ไขทริปเดินทาง", box, 400, 0);
+        done.setOnClickListener(v -> { d[0].dismiss(); if (changed[0]) applyTrip(a, work); });
+        cancel.setOnClickListener(v -> d[0].dismiss());
+        d[0].show();
+    }
+
     // ---- V5.9.3: Tesla-style floating panels (X at the top-left, title in the middle, opaque card) ----
     private static android.app.Dialog teslaPanel(Activity a, String title, View body, int widthDp, int heightDp) {
         boolean dark = ColorScheme.nightColors(a);
@@ -1708,7 +1901,7 @@ final class NatTeslaCards {
             {"\uD83C\uDD7F ที่จอดรถ", "ที่จอดรถ"}};
 
     /** Tesla-style search panel: field with magnifier, recent places grouped by age, live suggestions with distance. */
-    static void teslaSearch(Activity a) { searchPanel(a, false); }
+    static void teslaSearch(Activity a) { searchPanel(a, false, null); }
 
     private static double distKm(android.location.Location here, double lat, double lon) {
         if (here == null || !Double.isFinite(lat) || !Double.isFinite(lon)) return Double.NaN;
@@ -1722,7 +1915,7 @@ final class NatTeslaCards {
         return km < 1 ? String.format(Locale.ROOT, "%.0f ม.", km * 1000) : String.format(Locale.ROOT, "%.1f กม.", km);
     }
 
-    private static void searchPanel(Activity a, boolean stop) {
+    private static void searchPanel(Activity a, boolean stop, java.util.function.Consumer<Stop> pick) {
         if (a.isFinishing() || a.isDestroyed()) return;
         boolean dark = ColorScheme.nightColors(a);
         int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff8e8e8e, line = dark ? 0x22ffffff : 0x14000000;
@@ -1816,7 +2009,9 @@ final class NatTeslaCards {
         Rows rows = new Rows();
         java.util.function.Consumer<String> submit = text -> {
             remember(a, text, Double.NaN, Double.NaN);
-            if (stop) open(a, "google.navigation:q=" + android.net.Uri.encode(text)); else searchMaps(a, text);
+            if (stop && pick != null) pick.accept(new Stop(text, Double.NaN, Double.NaN));
+            else if (stop) open(a, "google.navigation:q=" + android.net.Uri.encode(text));
+            else searchMaps(a, text);
         };
         Runnable showRecents = () -> {
             list.removeAllViews();
@@ -1853,7 +2048,7 @@ final class NatTeslaCards {
                 final String name = o.optString("q");
                 final double la = o.optDouble("lat", Double.NaN), lo = o.optDouble("lon", Double.NaN);
                 rows.row("\uD83D\uDD58", name, "", kmText(distKm(here, la, lo)), () -> {
-                    if (Double.isFinite(la) && Double.isFinite(lo)) { remember(a, name, la, lo); if (stop) open(a, "google.navigation:q=" + la + "," + lo); else goTo(a, name, la, lo); }
+                    if (Double.isFinite(la) && Double.isFinite(lo)) { remember(a, name, la, lo); if (stop && pick != null) pick.accept(new Stop(name, la, lo)); else if (stop) open(a, "google.navigation:q=" + la + "," + lo); else goTo(a, name, la, lo); }
                     else submit.accept(name);
                 });
             }
@@ -1892,7 +2087,9 @@ final class NatTeslaCards {
                             final double la = ad.getLatitude(), lo = ad.getLongitude();
                             rows.row("\uD83D\uDCCD", label, lineA, kmText(distKm(here, la, lo)), () -> {
                                 remember(a, label, la, lo);
-                                if (stop) open(a, "google.navigation:q=" + la + "," + lo); else goTo(a, label, la, lo);
+                                if (stop && pick != null) pick.accept(new Stop(label, la, lo));
+                                else if (stop) open(a, "google.navigation:q=" + la + "," + lo);
+                                else goTo(a, label, la, lo);
                             });
                         }
                     });
@@ -2023,8 +2220,10 @@ final class NatTeslaCards {
     private static void goTo(Activity a, String name, double lat, double lon) {
         String uri = "google.navigation:q=" + lat + "," + lon;
         boolean guiding = NatNativeGuidance.hasRouteIdentity() || !NatNativeGuidance.verifiedIdle();
-        if (!guiding) { open(a, uri); return; }
-        confirmPanel(a, name, () -> replaceRoute(a, () -> open(a, uri)), () -> open(a, uri));
+        if (!guiding) { saveTrip(a, java.util.Collections.singletonList(new Stop(name, lat, lon))); open(a, uri); return; }
+        confirmPanel(a, name,
+                () -> replaceRoute(a, () -> { saveTrip(a, java.util.Collections.singletonList(new Stop(name, lat, lon))); open(a, uri); }),
+                () -> addStopToTrip(a, new Stop(name, lat, lon)));
 
     }
 }

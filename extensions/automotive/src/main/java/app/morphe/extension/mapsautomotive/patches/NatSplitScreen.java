@@ -242,7 +242,7 @@ final class NatSplitScreen {
    View content=a.findViewById(android.R.id.content);
    if(!(content instanceof FrameLayout)){fail(s,"Full Map: content is not FrameLayout",false,0,0);return;}
    FrameLayout h=(FrameLayout)content;int w=h.getWidth(),height=h.getHeight();
-   int mapW=s.cockpit.width(w,'M'),mapLeft=s.cockpit.left(w,'M'),footer=dp(a,60),header=dp(a,64);
+   int mapW=s.cockpit.width(w,'M'),mapLeft=s.cockpit.left(w,'M'),footer=dp(a,60),header=dp(a,44);
    int mapH=NatSplitMath.viewportHeight(height,footer+header,dp(a,260));
    int navWidth=s.cockpit.width(w,'N');
    int bydWidth=s.cockpit.width(w,'D');
@@ -993,17 +993,17 @@ final class NatSplitScreen {
   LinearLayout header=row(a);s.header=header;header.setTag(OWN);
   header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(a,12),0,dp(a,12),0);
   header.setBackgroundColor(NatCockpitStyle.background(s.dark));
-  TextView brand=text(a,"Map Version "+NatBuildInfo.release().replaceFirst("^V","")+" | Copyright by Nat",18,fg(s),true);
-  brand.setMaxLines(2);brand.setAutoSizeTextTypeUniformWithConfiguration(12,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+  TextView brand=text(a,"Map Version "+NatBuildInfo.release().replaceFirst("^V","")+" | Copyright by Nat",13,fg(s),true);
+  brand.setMaxLines(1);brand.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
   header.addView(brand,new LinearLayout.LayoutParams(Math.min(dp(a,380),s.host.getWidth()/3),-1));
   header.addView(new View(a),new LinearLayout.LayoutParams(0,1,1));
-  s.headerReady=text(a,"READY —",26,muted(s),true);
-  header.addView(s.headerReady,new LinearLayout.LayoutParams(dp(a,128),-1));
-  s.headerGear=text(a,"BYD SEAL · —",20,muted(s),false);
-  s.headerGear.setSingleLine();header.addView(s.headerGear,new LinearLayout.LayoutParams(dp(a,150),-1));
+  s.headerReady=text(a,"READY —",20,muted(s),true);
+  header.addView(s.headerReady,new LinearLayout.LayoutParams(dp(a,104),-1));
+  s.headerGear=text(a,"BYD SEAL · —",16,muted(s),false);
+  s.headerGear.setSingleLine();header.addView(s.headerGear,new LinearLayout.LayoutParams(dp(a,124),-1));
   s.headerGauge=new NatBatteryCardView(a,24);
   s.headerSoc=s.headerGauge.value;
-  LinearLayout.LayoutParams batteryBounds=new LinearLayout.LayoutParams(dp(a,96),dp(a,44));
+  LinearLayout.LayoutParams batteryBounds=new LinearLayout.LayoutParams(dp(a,80),dp(a,34));
   batteryBounds.setMargins(dp(a,4),0,dp(a,4),0);
   header.addView(s.headerGauge,batteryBounds);
   s.headerGauge.setVisibility(NatDashboardSettings.header(a)?View.VISIBLE:View.GONE);
@@ -1011,10 +1011,10 @@ final class NatSplitScreen {
    if(s.soc!=null&&s.zoomCard!=null)zoom(a,s,(TextView)((LinearLayout)metricCell(s.soc)).getChildAt(0),s.soc);
    else showHeaderBattery(a,"แบตเตอรี่ปัจจุบัน",s.headerSoc);
   });
-  s.headerSpeed=text(a,"—",22,fg(s),true);s.headerSpeed.setSingleLine();
-  header.addView(s.headerSpeed,new LinearLayout.LayoutParams(dp(a,122),-1));
-  s.headerStatus=text(a,"",20,fg(s),true);
-  header.addView(s.headerStatus,new LinearLayout.LayoutParams(dp(a,110),-1));
+  s.headerSpeed=text(a,"—",20,fg(s),true);s.headerSpeed.setSingleLine();
+  header.addView(s.headerSpeed,new LinearLayout.LayoutParams(dp(a,104),-1));
+  s.headerStatus=text(a,"",16,fg(s),true);
+  header.addView(s.headerStatus,new LinearLayout.LayoutParams(dp(a,84),-1));
   if(!s.cockpit.has('N')&&!s.cockpit.has('D')){
    s.fullArrival=text(a,"—",23,green(s),true);
    s.fullArrival.setAutoSizeTextTypeUniformWithConfiguration(11,23,1,android.util.TypedValue.COMPLEX_UNIT_SP);
