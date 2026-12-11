@@ -136,7 +136,8 @@ final class NatTeslaCards {
             endLabel = text(c, 15, false);
             endLabel.setText("สิ้นสุด");
             endLabel.setMinHeight(dp(c, 44));
-            endLabel.setGravity(Gravity.CENTER_VERTICAL);
+            endLabel.setGravity(Gravity.CENTER);
+            r3.addView(new View(c), new LinearLayout.LayoutParams(dp(c, 44), 1));
             r3.addView(endLabel, new LinearLayout.LayoutParams(0, -2, 1));
             moreLabel = text(c, 20, false);
             moreLabel.setText("\u22EF");
@@ -220,6 +221,8 @@ final class NatTeslaCards {
                 content.addView(layer, new FrameLayout.LayoutParams(-1, -1));
             }
             layer.setVisibility(View.VISIBLE);
+            android.content.SharedPreferences lp0 = a.getSharedPreferences("nat_luxury", 0);
+            if (!lp0.getBoolean("layout_v595", false)) { NatLuxury.resetPositions(a); lp0.edit().putBoolean("layout_v595", true).apply(); }
             boolean dark = ColorScheme.nightColors(a);
             style(layer, dark);
             bindTurn(a, layer, current, then, dark);
@@ -265,10 +268,11 @@ final class NatTeslaCards {
                 e.width = inner; e.setMargins(0, 0, dp(a, 10), dp(a, 14));
                 layer.setTranslationZ(9000);
             } else {
-                sp.gravity = Gravity.TOP | Gravity.START; sp.width = -2;
-                sp.setMargins(Math.max(mapLeft(content) + dp(a, 8), dp(a, 14 + 58 + 12)), top, 0, 0);
-                t.width = dp(a, 330); t.setMargins(0, top + dp(a, 60), rightGap, 0);
-                e.width = dp(a, 330); e.setMargins(0, 0, rightGap, dp(a, 92));
+                int leftBase = mapLeft(content) + dp(a, 14);
+                sp.gravity = Gravity.TOP | Gravity.END; sp.width = -2;
+                sp.setMargins(0, top, rightGap, 0);
+                t.gravity = Gravity.TOP | Gravity.START; t.width = dp(a, 330); t.setMargins(leftBase, top + dp(a, 60), 0, 0);
+                e.gravity = Gravity.BOTTOM | Gravity.START; e.width = dp(a, 330); e.setMargins(leftBase, 0, 0, dp(a, 92));
                 layer.setTranslationZ(0);
             }
             layer.backdrop.setLayoutParams(bd);
@@ -276,7 +280,7 @@ final class NatTeslaCards {
             layer.turn.setLayoutParams(t);
             layer.eta.setLayoutParams(e);
             modeNow = mode; headNow = head;
-            int railClear = dp(a, 14 + 58 + 12);
+            int railClear = 0;
             View railV = content.findViewWithTag(RAIL);
             if (railV != null && railV.getVisibility() == View.VISIBLE && railV.getWidth() > 0 && railV.getLeft() + railV.getTranslationX() < W / 3f)
                 railClear = (int) (railV.getLeft() + railV.getTranslationX() + railV.getWidth()) + dp(a, 12);
@@ -286,7 +290,13 @@ final class NatTeslaCards {
             layer.eta.place(mode, head, minL, mr);
             layer.speed.place(mode, head, minL, mr);
             FrameLayout.LayoutParams sq = (FrameLayout.LayoutParams) layer.search.getLayoutParams();
-            if (sq.topMargin != top || sq.rightMargin != rightGap) { sq.setMargins(0, top, rightGap, 0); layer.search.setLayoutParams(sq); }
+            int sLeft = col ? 0 : mapLeft(content) + dp(a, 14);
+            int sRight = col ? rightGap : 0;
+            int sGrav = col ? (Gravity.TOP | Gravity.END) : (Gravity.TOP | Gravity.START);
+            int sW = col ? dp(a, 310) : dp(a, 330);
+            if (sq.topMargin != top || sq.rightMargin != sRight || sq.leftMargin != sLeft || sq.gravity != sGrav || sq.width != sW) {
+                sq.gravity = sGrav; sq.width = sW; sq.setMargins(sLeft, top, sRight, 0); layer.search.setLayoutParams(sq);
+            }
             layer.setElevation(dp(a, 6));
         } catch (RuntimeException display) {
             ReportLog.i("NatTeslaCards", "not drawn: " + display);
@@ -456,7 +466,8 @@ final class NatTeslaCards {
         l.street2.setTextColor(sub);
         l.dist2.setTextColor(sub);
         l.etaTime.setTextColor(ink);
-        l.etaMeta.setTextColor(ink);
+        l.etaMeta.setTextColor(sub);
+        l.etaBattery.setTextColor(sub);
         l.etaPlace.setTextColor(sub);
         l.endLabel.setTextColor(sub);
         l.moreLabel.setTextColor(sub);
@@ -1300,6 +1311,11 @@ final class NatTeslaCards {
             content.addView(rail, lp);
         }
         rail.setVisibility(View.VISIBLE);
+        {
+            FrameLayout.LayoutParams rlp = (FrameLayout.LayoutParams) rail.getLayoutParams();
+            int want = Math.max(dp(a, 14), mapRight(content) - dp(a, 58 + 14));
+            if (rlp.leftMargin != want) { rlp.leftMargin = want; rail.setLayoutParams(rlp); }
+        }
         if (rail instanceof NatLuxury.DragCard) { int[] cAt = new int[2]; content.getLocationOnScreen(cAt); ((NatLuxury.DragCard) rail).place(modeNow, Math.max(0, NatSplitScreen.headerBottom(a) - cAt[1]), 0, -1); }
         View hits = content.findViewWithTag(HITS);
         if (hits != null && hits.getVisibility() != View.GONE) hits.setVisibility(View.GONE);   // the rail takes the taps
