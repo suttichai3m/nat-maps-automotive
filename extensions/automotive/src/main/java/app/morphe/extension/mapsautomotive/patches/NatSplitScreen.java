@@ -1063,7 +1063,7 @@ final class NatSplitScreen {
    {"Day / Night","Screen Layout","Appearance","Transparency","Customize Dashboard"},
    {"Diagnostic Show","BYD SDK Status","Navigation Data Inspector","Cloud & History","Daily History","Backup and Restore","Software Update","About Application"}};
   Runnable[][] acts={
-   {()->NatEvOfflineMap.show(a),()->NatMinimalEv.cockpitStations(a,true),()->NatSmartEvMenu.show(a),()->NatFavorites.show(a),
+   {()->{if(!NatMinimalEv.cockpitStations(a,false))NatEvOfflineMap.show(a);},()->NatMinimalEv.cockpitStations(a,true),()->NatSmartEvMenu.show(a),()->NatFavorites.show(a),
     ()->NatSmartEvMenu.showCharging(a),()->NatChargingReceiptDialog.showHistory(a),()->NatCockpitUi.energy(a,()->updateDaily(a,s))},
    {()->NatV36Shortcuts.control(a),()->NatV36Shortcuts.snow(a),()->NatDriverWork.show(a),()->NatMinimalEv.splitAction(a,3),showNav},
    {()->ColorScheme.cockpitToggle(a),()->layoutMenu(a),()->ColorScheme.cockpitAppearance(a),
