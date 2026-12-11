@@ -1254,26 +1254,7 @@ final class NatTeslaCards {
     }
 
     /** One step "add stop": type a place, it goes straight onto the current route. */
-    static void askStop(Activity a) {
-        if (a.isFinishing() || a.isDestroyed()) return;
-        android.widget.EditText box = new android.widget.EditText(a);
-        box.setHint("เพิ่มจุดแวะ: ชื่อสถานที่ / ที่อยู่");
-        box.setSingleLine(true);
-        box.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-        android.app.AlertDialog d = NatCockpitStyle.dialog(a).setTitle("เพิ่มจุดแวะ").setView(box)
-                .setNegativeButton("ยกเลิก", null).setPositiveButton("เพิ่ม", null).create();
-        Runnable go = () -> {
-            String q = box.getText().toString().trim();
-            if (q.isEmpty()) return;
-            d.dismiss();
-            open(a, "google.navigation:q=" + android.net.Uri.encode(q));
-        };
-        box.setOnEditorActionListener((v, id, ev) -> { go.run(); return true; });
-        d.show();
-        d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> go.run());
-        box.requestFocus();
-        d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
-    }
+    static void askStop(Activity a) { searchPanel(a, true); }
 
     // ---- V5.7.0 (Claude): Tesla-style icon rail on the left --------------------------------------------------
     private static final String RAIL = "nat_tesla_rail";
@@ -1546,28 +1527,96 @@ final class NatTeslaCards {
         } catch (org.json.JSONException ignored) { }
     }
 
+    /** Tesla-style confirm: place name, blue "start" button, grey "add as stop". */
+    private static void confirmPanel(Activity a, String name, Runnable start, Runnable addStop) {
+        boolean dark = ColorScheme.nightColors(a);
+        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff8e8e8e;
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView n = text(a, 17, true);
+        n.setSingleLine(false); n.setText(name); n.setTextColor(ink);
+        box.addView(n);
+        TextView m = text(a, 13, false);
+        m.setText("มีเส้นทางอยู่แล้ว — เริ่มทริปใหม่ หรือเพิ่มเป็นจุดแวะ");
+        m.setTextColor(sub); m.setPadding(0, dp(a, 6), 0, dp(a, 12));
+        box.addView(m);
+        final android.app.Dialog[] d = new android.app.Dialog[1];
+        for (int k = 0; k < 2; k++) {
+            TextView b = text(a, 16, k == 0);
+            b.setText(k == 0 ? "เริ่มการเดินทางใหม่" : "เพิ่มเป็นจุดแวะ");
+            b.setGravity(Gravity.CENTER);
+            b.setMinHeight(dp(a, 48));
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(dp(a, 8));
+            bg.setColor(k == 0 ? 0xff3e6ae1 : (dark ? 0x22ffffff : 0x14000000));
+            b.setBackground(bg);
+            b.setTextColor(k == 0 ? 0xffffffff : ink);
+            final Runnable go = k == 0 ? start : addStop;
+            b.setOnClickListener(v -> { d[0].dismiss(); go.run(); });
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+            p.topMargin = dp(a, 8);
+            box.addView(b, p);
+        }
+        d[0] = teslaPanel(a, "ปลายทางใหม่", box, 400, 0);
+        d[0].show();
+    }
+
     private static void historyDialog(Activity a) {
-        StringBuilder sb = new StringBuilder();
+        boolean dark = ColorScheme.nightColors(a);
+        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff8e8e8e, line = dark ? 0x22ffffff : 0x14000000;
+        LinearLayout list = new LinearLayout(a);
+        list.setOrientation(LinearLayout.VERTICAL);
         try {
             org.json.JSONArray all = new org.json.JSONArray(a.getSharedPreferences("nat_tesla_cards", 0).getString("trips", "[]"));
             java.text.SimpleDateFormat day = new java.text.SimpleDateFormat("EEE d MMM yyyy", new Locale("th", "TH"));
             java.text.SimpleDateFormat hm = new java.text.SimpleDateFormat("HH:mm", Locale.ROOT);
             String last = "";
-            double dayKm = 0;
             for (int i = all.length() - 1; i >= 0; i--) {
                 org.json.JSONObject o = all.getJSONObject(i);
                 java.util.Date d = new java.util.Date(o.getLong("t"));
                 String dd = day.format(d);
-                if (!dd.equals(last)) { if (sb.length() > 0) sb.append('\n'); sb.append("\u25CF ").append(dd).append('\n'); last = dd; }
-                sb.append("  ").append(hm.format(d)).append("  ").append(o.optString("p", "").isEmpty() ? "ปลายทาง" : o.optString("p"))
-                        .append("\n      ").append(String.format(Locale.ROOT, "%.1f กม. · %d นาที", o.optDouble("km"), o.optLong("min")))
-                        .append(o.optInt("used", -1) >= 0 ? " · ใช้แบต " + o.optInt("used") + "%" : "").append('\n');
+                if (!dd.equals(last)) {
+                    TextView hd = text(a, 13, true);
+                    hd.setText(dd); hd.setTextColor(sub);
+                    hd.setPadding(dp(a, 4), dp(a, 12), 0, dp(a, 4));
+                    list.addView(hd);
+                    last = dd;
+                }
+                View div = new View(a);
+                div.setBackgroundColor(line);
+                list.addView(div, new LinearLayout.LayoutParams(-1, 1));
+                LinearLayout r = new LinearLayout(a);
+                r.setOrientation(LinearLayout.VERTICAL);
+                r.setPadding(dp(a, 4), dp(a, 8), dp(a, 4), dp(a, 8));
+                TextView t1 = text(a, 15, true);
+                t1.setText(hm.format(d) + "  " + (o.optString("p", "").isEmpty() ? "ปลายทาง" : o.optString("p")));
+                t1.setTextColor(ink);
+                TextView t2 = text(a, 12, false);
+                t2.setText(String.format(Locale.ROOT, "%.1f กม. · %d นาที", o.optDouble("km"), o.optLong("min"))
+                        + (o.optInt("used", -1) >= 0 ? " · ใช้แบต " + o.optInt("used") + "%" : ""));
+                t2.setTextColor(sub);
+                r.addView(t1); r.addView(t2);
+                list.addView(r);
             }
         } catch (org.json.JSONException | RuntimeException ignored) { }
-        if (sb.length() == 0) sb.append("ยังไม่มีประวัติ — จะบันทึกอัตโนมัติเมื่อถึงปลายทางแต่ละครั้ง");
-        NatCockpitStyle.dialog(a).setTitle("\uD83D\uDDD3 ประวัติการเดินทาง").setMessage(sb.toString())
-                .setPositiveButton("ปิด", null).setNeutralButton("ล้างประวัติ", (d, w) ->
-                        a.getSharedPreferences("nat_tesla_cards", 0).edit().remove("trips").apply()).show();
+        if (list.getChildCount() == 0) {
+            TextView e = text(a, 14, false);
+            e.setSingleLine(false);
+            e.setText("ยังไม่มีประวัติ — จะบันทึกอัตโนมัติเมื่อถึงปลายทางแต่ละครั้ง");
+            e.setTextColor(sub);
+            list.addView(e);
+        }
+        TextView clear = text(a, 14, false);
+        clear.setText("ล้างประวัติ");
+        clear.setTextColor(0xff3e6ae1);
+        clear.setPadding(dp(a, 4), dp(a, 14), 0, dp(a, 6));
+        final android.app.Dialog[] d = new android.app.Dialog[1];
+        clear.setOnClickListener(v -> { a.getSharedPreferences("nat_tesla_cards", 0).edit().remove("trips").apply(); d[0].dismiss(); });
+        list.addView(clear);
+        android.widget.ScrollView sv = new android.widget.ScrollView(a);
+        sv.addView(list);
+        d[0] = teslaPanel(a, "ประวัติการเดินทาง", sv, 420, 420);
+        d[0].show();
     }
 
     private static void bindSteps(Activity a, Layer l, NatNativeGuidance.Maneuver cur, NatNativeGuidance.Maneuver then, boolean dark) {
@@ -1642,103 +1691,164 @@ final class NatTeslaCards {
             {"\uD83C\uDFEA ร้านสะดวกซื้อ", "ร้านสะดวกซื้อ"},
             {"\uD83C\uDD7F ที่จอดรถ", "ที่จอดรถ"}};
 
-    /** Tesla-style search: one box plus quick categories; EV chargers come as NAT's own list with distances. */
-    static void teslaSearch(Activity a) {
+    /** Tesla-style search panel: field with magnifier, recent places grouped by age, live suggestions with distance. */
+    static void teslaSearch(Activity a) { searchPanel(a, false); }
+
+    private static double distKm(android.location.Location here, double lat, double lon) {
+        if (here == null || !Double.isFinite(lat) || !Double.isFinite(lon)) return Double.NaN;
+        float[] r = new float[1];
+        android.location.Location.distanceBetween(here.getLatitude(), here.getLongitude(), lat, lon, r);
+        return r[0] / 1000.0;
+    }
+
+    private static String kmText(double km) {
+        if (!Double.isFinite(km)) return "";
+        return km < 1 ? String.format(Locale.ROOT, "%.0f ม.", km * 1000) : String.format(Locale.ROOT, "%.1f กม.", km);
+    }
+
+    private static void searchPanel(Activity a, boolean stop) {
         if (a.isFinishing() || a.isDestroyed()) return;
+        boolean dark = ColorScheme.nightColors(a);
+        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff8e8e8e, line = dark ? 0x22ffffff : 0x14000000;
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(a, 20), dp(a, 8), dp(a, 20), 0);
-        boolean night = ColorScheme.nightColors(a);
-        int chipInk = night ? 0xffedf4fa : 0xff16222d, chipBg = night ? 0x26ffffff : 0xffe8eef4;
+        LinearLayout fieldRow = new LinearLayout(a);
+        fieldRow.setGravity(Gravity.CENTER_VERTICAL);
+        android.graphics.drawable.GradientDrawable fbg = new android.graphics.drawable.GradientDrawable();
+        fbg.setCornerRadius(dp(a, 10));
+        fbg.setColor(dark ? 0x22ffffff : 0x12000000);
+        fieldRow.setBackground(fbg);
+        fieldRow.setPadding(dp(a, 12), 0, dp(a, 6), 0);
+        TextView mag = text(a, 18, false);
+        mag.setText("\uD83D\uDD0D");
+        fieldRow.addView(mag);
         android.widget.EditText q = new android.widget.EditText(a);
-        q.setHint("\uD83D\uDD0D  ค้นหาสถานที่ / ที่อยู่");
-        q.setTextColor(chipInk);
-        q.setHintTextColor(night ? 0xffa9b8c5 : 0xff5a6b78);
+        q.setHint(stop ? "เพิ่มจุดแวะ" : "ค้นหาตามเส้นทาง");
+        q.setTextColor(ink);
+        q.setHintTextColor(sub);
+        q.setBackground(null);
         q.setSingleLine(true);
+        q.setTextSize(17);
         q.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
-        box.addView(q, new LinearLayout.LayoutParams(-1, -2));
-        LinearLayout sugg = new LinearLayout(a);
-        sugg.setOrientation(LinearLayout.VERTICAL);
-        box.addView(sugg, new LinearLayout.LayoutParams(-1, -2));
-        android.widget.GridLayout grid = new android.widget.GridLayout(a);
-        grid.setColumnCount(2);
-        box.addView(grid, new LinearLayout.LayoutParams(-1, -2));
-        android.app.AlertDialog d = NatCockpitStyle.dialog(a).setTitle("ค้นหาตามเส้นทาง").setView(box)
-                .setNegativeButton("ปิด", null).setPositiveButton("ค้นหา", null).create();
-        for (String[] cat : CATEGORIES) {
-            TextView chip = text(a, 15, false);
-            chip.setText(cat[0]);
-            chip.setTextColor(chipInk);
-            chip.setGravity(Gravity.CENTER_VERTICAL);
-            chip.setPadding(dp(a, 14), 0, dp(a, 14), 0);
-            chip.setMinHeight(dp(a, 52));
-            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-            bg.setCornerRadius(dp(a, 12));
-            bg.setColor(chipBg);
-            chip.setBackground(bg);
-            chip.setClickable(true);
-            chip.setOnClickListener(v -> {
-                d.dismiss();
-                if (cat[1] == null) chargers(a); else searchMaps(a, cat[1]);
-            });
-            android.widget.GridLayout.LayoutParams gp = new android.widget.GridLayout.LayoutParams(
-                    android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED),
-                    android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f));
-            gp.width = 0;
-            gp.setMargins(dp(a, 4), dp(a, 6), dp(a, 4), 0);
-            grid.addView(chip, gp);
-        }
-        Runnable go = () -> {
-            String t = q.getText().toString().trim();
-            if (t.isEmpty()) return;
-            d.dismiss();
-            remember(a, t);
-            searchMaps(a, t);
-        };
-        q.setOnEditorActionListener((v, id, ev) -> { go.run(); return true; });
-        suggestions(a, d, q, sugg, chipInk, night);
-        d.show();
-        d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> go.run());
-    }
-
-    private static String[] recents(Context c) {
-        String r = c.getSharedPreferences("nat_tesla_cards", 0).getString("recent_search", "");
-        return r.isEmpty() ? new String[0] : r.split("\n");
-    }
-
-    private static void remember(Context c, String q) {
-        StringBuilder sb = new StringBuilder(q.replace('\n', ' '));
-        int n = 1;
-        for (String o : recents(c)) if (!o.equals(q) && n++ < 8) sb.append('\n').append(o);
-        c.getSharedPreferences("nat_tesla_cards", 0).edit().putString("recent_search", sb.toString()).apply();
-    }
-
-    /** V5.9.0: recent searches while the box is empty, nearby place suggestions as the owner types. */
-    private static void suggestions(Activity a, android.app.AlertDialog d, android.widget.EditText q, LinearLayout sugg, int ink, boolean night) {
-        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
-        final int[] gen = {0};
+        fieldRow.addView(q, new LinearLayout.LayoutParams(0, dp(a, 50), 1));
+        TextView clr = text(a, 18, false);
+        clr.setText("\u2715");
+        clr.setTextColor(sub);
+        clr.setGravity(Gravity.CENTER);
+        clr.setMinWidth(dp(a, 40));
+        clr.setOnClickListener(v -> q.setText(""));
+        fieldRow.addView(clr);
+        box.addView(fieldRow, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout list = new LinearLayout(a);
+        list.setOrientation(LinearLayout.VERTICAL);
+        android.widget.ScrollView sv = new android.widget.ScrollView(a);
+        sv.addView(list);
+        LinearLayout.LayoutParams svp = new LinearLayout.LayoutParams(-1, dp(a, 330));
+        svp.topMargin = dp(a, 8);
+        box.addView(sv, svp);
+        final android.app.Dialog[] dd = new android.app.Dialog[1];
         final android.location.Location here = NatNearbyStations.location(a);
-        Runnable[] pending = {null};
-        java.util.function.BiConsumer<String, Runnable> row = (label, act) -> {
-            TextView t = text(a, 15, false);
-            t.setSingleLine(false);
-            t.setMaxLines(2);
-            t.setText(label);
-            t.setTextColor(ink);
-            t.setMinHeight(dp(a, 46));
-            t.setGravity(Gravity.CENTER_VERTICAL);
-            t.setClickable(true);
-            t.setOnClickListener(v -> { d.dismiss(); act.run(); });
-            sugg.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        // one result / recent row: round icon, name, address under it, distance on the right
+        class Rows {
+            void header(String t) {
+                TextView h = text(a, 13, true);
+                h.setText(t); h.setTextColor(sub);
+                h.setPadding(dp(a, 4), dp(a, 12), 0, dp(a, 4));
+                list.addView(h);
+            }
+            void row(String icon, String title, String address, String dist, Runnable act) {
+                View div = new View(a);
+                div.setBackgroundColor(line);
+                list.addView(div, new LinearLayout.LayoutParams(-1, 1));
+                LinearLayout r = new LinearLayout(a);
+                r.setGravity(Gravity.CENTER_VERTICAL);
+                r.setMinimumHeight(dp(a, 60));
+                r.setClickable(true);
+                r.setOnClickListener(v -> { dd[0].dismiss(); act.run(); });
+                TextView ic = text(a, 16, false);
+                ic.setText(icon);
+                ic.setGravity(Gravity.CENTER);
+                android.graphics.drawable.GradientDrawable cbg = new android.graphics.drawable.GradientDrawable();
+                cbg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                cbg.setColor(dark ? 0x22ffffff : 0x14000000);
+                ic.setBackground(cbg);
+                r.addView(ic, new LinearLayout.LayoutParams(dp(a, 38), dp(a, 38)));
+                LinearLayout tx = new LinearLayout(a);
+                tx.setOrientation(LinearLayout.VERTICAL);
+                TextView t1 = text(a, 15, true);
+                t1.setText(title); t1.setTextColor(ink); t1.setSingleLine(true);
+                t1.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                tx.addView(t1);
+                if (address != null && !address.isEmpty()) {
+                    TextView t2 = text(a, 12, false);
+                    t2.setText(address); t2.setTextColor(sub); t2.setSingleLine(true);
+                    t2.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    tx.addView(t2);
+                }
+                LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1);
+                tp.leftMargin = dp(a, 10);
+                r.addView(tx, tp);
+                if (dist != null && !dist.isEmpty()) {
+                    TextView t3 = text(a, 13, false);
+                    t3.setText(dist); t3.setTextColor(sub);
+                    t3.setPadding(dp(a, 8), 0, 0, 0);
+                    r.addView(t3);
+                }
+                list.addView(r, new LinearLayout.LayoutParams(-1, -2));
+            }
+        }
+        Rows rows = new Rows();
+        java.util.function.Consumer<String> submit = text -> {
+            remember(a, text, Double.NaN, Double.NaN);
+            if (stop) open(a, "google.navigation:q=" + android.net.Uri.encode(text)); else searchMaps(a, text);
         };
         Runnable showRecents = () -> {
-            sugg.removeAllViews();
-            for (String r : recents(a)) { if (sugg.getChildCount() >= 5) break; row.accept("\uD83D\uDD58  " + r, () -> { remember(a, r); searchMaps(a, r); }); }
+            list.removeAllViews();
+            if (!stop) {
+                android.widget.GridLayout grid = new android.widget.GridLayout(a);
+                grid.setColumnCount(3);
+                for (String[] cat : CATEGORIES) {
+                    TextView chip = text(a, 13, false);
+                    chip.setText(cat[0]); chip.setTextColor(ink);
+                    chip.setGravity(Gravity.CENTER);
+                    chip.setMinHeight(dp(a, 44));
+                    android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+                    bg.setCornerRadius(dp(a, 10));
+                    bg.setColor(dark ? 0x22ffffff : 0x12000000);
+                    chip.setBackground(bg);
+                    chip.setOnClickListener(v -> { dd[0].dismiss(); if (cat[1] == null) chargers(a); else searchMaps(a, cat[1]); });
+                    android.widget.GridLayout.LayoutParams gp = new android.widget.GridLayout.LayoutParams(
+                            android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED),
+                            android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f));
+                    gp.width = 0;
+                    gp.setMargins(dp(a, 3), dp(a, 3), dp(a, 3), dp(a, 3));
+                    grid.addView(chip, gp);
+                }
+                list.addView(grid);
+            }
+            String lastHead = "";
+            org.json.JSONArray rec = recentsV2(a);
+            long now = System.currentTimeMillis();
+            for (int k = 0; k < rec.length() && k < 12; k++) {
+                org.json.JSONObject o = rec.optJSONObject(k);
+                if (o == null) continue;
+                String head = ageLabel((now - o.optLong("t")) / 86400000L);
+                if (!head.equals(lastHead)) { rows.header(head); lastHead = head; }
+                final String name = o.optString("q");
+                final double la = o.optDouble("lat", Double.NaN), lo = o.optDouble("lon", Double.NaN);
+                rows.row("\uD83D\uDD58", name, "", kmText(distKm(here, la, lo)), () -> {
+                    if (Double.isFinite(la) && Double.isFinite(lo)) { remember(a, name, la, lo); if (stop) open(a, "google.navigation:q=" + la + "," + lo); else goTo(a, name, la, lo); }
+                    else submit.accept(name);
+                });
+            }
         };
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        final int[] gen = {0};
+        final Runnable[] pending = {null};
         showRecents.run();
         q.addTextChangedListener(new android.text.TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int st, int c, int af) { }
-            @Override public void onTextChanged(CharSequence s, int st, int b, int c) { }
+            @Override public void beforeTextChanged(CharSequence x, int st, int c, int af) { }
+            @Override public void onTextChanged(CharSequence x, int st, int b, int c) { }
             @Override public void afterTextChanged(android.text.Editable e) {
                 final String text = e.toString().trim();
                 final int my = ++gen[0];
@@ -1749,27 +1859,69 @@ final class NatTeslaCards {
                     try {
                         if (android.location.Geocoder.isPresent()) {
                             android.location.Geocoder g = new android.location.Geocoder(a, new Locale("th", "TH"));
-                            found = here == null ? g.getFromLocationName(text, 6)
-                                    : g.getFromLocationName(text, 6, here.getLatitude() - .6, here.getLongitude() - .6, here.getLatitude() + .6, here.getLongitude() + .6);
+                            found = here == null ? g.getFromLocationName(text, 8)
+                                    : g.getFromLocationName(text, 8, here.getLatitude() - .6, here.getLongitude() - .6, here.getLatitude() + .6, here.getLongitude() + .6);
                         }
                     } catch (java.io.IOException | RuntimeException ignored) { }
                     final java.util.List<android.location.Address> res = found == null ? new java.util.ArrayList<>() : found;
                     a.runOnUiThread(() -> {
                         if (my != gen[0] || a.isFinishing() || a.isDestroyed()) return;
-                        sugg.removeAllViews();
-                        row.accept("\uD83D\uDD0D  ค้นหา \"" + text + "\" ใน Maps", () -> { remember(a, text); searchMaps(a, text); });
+                        list.removeAllViews();
+                        rows.row("\uD83D\uDD0D", "ค้นหา \"" + text + "\"", "ผลลัพธ์จาก Maps", "", () -> submit.accept(text));
                         for (android.location.Address ad : res) {
-                            String line = ad.getMaxAddressLineIndex() >= 0 ? ad.getAddressLine(0) : "";
-                            String nm = ad.getFeatureName() != null && !line.startsWith(ad.getFeatureName()) ? ad.getFeatureName() + " · " + line : line;
-                            if (nm == null || nm.isEmpty()) continue;
-                            final String label = nm.length() > 70 ? nm.substring(0, 68) + "…" : nm;
-                            row.accept("\uD83D\uDCCD  " + label + "   \u27A4", () -> { remember(a, text); goTo(a, label, ad.getLatitude(), ad.getLongitude()); });
+                            String lineA = ad.getMaxAddressLineIndex() >= 0 ? ad.getAddressLine(0) : "";
+                            String nm = ad.getFeatureName() != null && !ad.getFeatureName().equals(lineA) ? ad.getFeatureName() : text;
+                            if (lineA == null || lineA.isEmpty()) continue;
+                            final String label = nm.length() > 60 ? nm.substring(0, 58) + "…" : nm;
+                            final double la = ad.getLatitude(), lo = ad.getLongitude();
+                            rows.row("\uD83D\uDCCD", label, lineA, kmText(distKm(here, la, lo)), () -> {
+                                remember(a, label, la, lo);
+                                if (stop) open(a, "google.navigation:q=" + la + "," + lo); else goTo(a, label, la, lo);
+                            });
                         }
                     });
                 }, "nat-suggest").start();
                 h.postDelayed(pending[0], 350);
             }
         });
+        q.setOnEditorActionListener((v, id, ev) -> {
+            String t = q.getText().toString().trim();
+            if (t.isEmpty()) return true;
+            dd[0].dismiss(); submit.accept(t);
+            return true;
+        });
+        dd[0] = teslaPanel(a, stop ? "เพิ่มจุดแวะ" : "ค้นหาตามเส้นทาง", box, 420, 0);
+        android.view.Window w = dd[0].getWindow();
+        if (w != null) w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+        dd[0].show();
+        q.requestFocus();
+    }
+
+    private static String ageLabel(long days) {
+        if (days <= 0) return "วันนี้";
+        if (days == 1) return "เมื่อวาน";
+        if (days < 7) return days + " วันที่แล้ว";
+        return (days / 7) + " สัปดาห์ที่แล้ว";
+    }
+
+    private static org.json.JSONArray recentsV2(Context c) {
+        try { return new org.json.JSONArray(c.getSharedPreferences("nat_tesla_cards", 0).getString("recent_v2", "[]")); }
+        catch (org.json.JSONException e) { return new org.json.JSONArray(); }
+    }
+
+    private static void remember(Context c, String q, double lat, double lon) {
+        try {
+            org.json.JSONArray old = recentsV2(c), out = new org.json.JSONArray();
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("q", q.replace('\n', ' ')); o.put("t", System.currentTimeMillis());
+            if (Double.isFinite(lat) && Double.isFinite(lon)) { o.put("lat", lat); o.put("lon", lon); }
+            out.put(o);
+            for (int i = 0; i < old.length() && out.length() < 20; i++) {
+                org.json.JSONObject p = old.optJSONObject(i);
+                if (p != null && !q.equals(p.optString("q"))) out.put(p);
+            }
+            c.getSharedPreferences("nat_tesla_cards", 0).edit().putString("recent_v2", out.toString()).apply();
+        } catch (org.json.JSONException ignored) { }
     }
 
     /** Maps' own result list (names, distance, open hours). Its "add stop" button then asks start/add (V5.6.1). */
@@ -1804,12 +1956,49 @@ final class NatTeslaCards {
                     labels[i] = nm + "   \u27A4 ไป\n" + String.format(Locale.ROOT, "%.1f กม.", st.meters / 1000f)
                             + (kw > 0 ? String.format(Locale.ROOT, " · %s สูงสุด %.0f kW", kind, kw) : "");
                 }
-                NatCockpitStyle.dialog(a).setTitle("\u26A1 สถานีชาร์จใกล้รถ • " + found.size() + " แห่ง")
-                        .setItems(labels, (dd, i) -> {
-                            NatNearbyStations.Station st = found.get(i);
-                            goTo(a, names != null && names[i] != null ? names[i] : st.name, st.lat, st.lon);
-                        })
-                        .setNegativeButton("ปิด", null).show();
+                boolean dk = ColorScheme.nightColors(a);
+                int ink = dk ? 0xfff2f3f5 : 0xff171a20, sub = dk ? 0xff9aa0a6 : 0xff8e8e8e, line = dk ? 0x22ffffff : 0x14000000;
+                LinearLayout list = new LinearLayout(a);
+                list.setOrientation(LinearLayout.VERTICAL);
+                final android.app.Dialog[] pd = new android.app.Dialog[1];
+                for (int i = 0; i < labels.length; i++) {
+                    final int idx = i;
+                    String[] two = labels[i].split("\n", 2);
+                    View div = new View(a);
+                    div.setBackgroundColor(line);
+                    list.addView(div, new LinearLayout.LayoutParams(-1, 1));
+                    LinearLayout r = new LinearLayout(a);
+                    r.setGravity(Gravity.CENTER_VERTICAL);
+                    r.setMinimumHeight(dp(a, 62));
+                    r.setClickable(true);
+                    TextView ic = text(a, 16, false);
+                    ic.setText("\u26A1"); ic.setGravity(Gravity.CENTER); ic.setTextColor(0xffe0382f);
+                    r.addView(ic, new LinearLayout.LayoutParams(dp(a, 36), dp(a, 36)));
+                    LinearLayout tx = new LinearLayout(a);
+                    tx.setOrientation(LinearLayout.VERTICAL);
+                    TextView t1 = text(a, 15, true);
+                    t1.setText(two[0].replace("   \u27A4 ไป", "")); t1.setTextColor(ink); t1.setSingleLine(true);
+                    t1.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    TextView t2 = text(a, 12, false);
+                    t2.setText(two.length > 1 ? two[1] : ""); t2.setTextColor(sub);
+                    tx.addView(t1); tx.addView(t2);
+                    LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1);
+                    tp.leftMargin = dp(a, 10);
+                    r.addView(tx, tp);
+                    TextView ch = text(a, 20, false);
+                    ch.setText("\u203A"); ch.setTextColor(sub);
+                    r.addView(ch);
+                    r.setOnClickListener(v -> {
+                        pd[0].dismiss();
+                        NatNearbyStations.Station st = found.get(idx);
+                        goTo(a, names != null && names[idx] != null ? names[idx] : st.name, st.lat, st.lon);
+                    });
+                    list.addView(r, new LinearLayout.LayoutParams(-1, -2));
+                }
+                android.widget.ScrollView sv = new android.widget.ScrollView(a);
+                sv.addView(list);
+                pd[0] = teslaPanel(a, "\u26A1 สถานีชาร์จใกล้รถ \u00B7 " + found.size() + " แห่ง", sv, 420, 420);
+                pd[0].show();
             });
         }, "nat-chargers").start();
     }
@@ -1819,10 +2008,7 @@ final class NatTeslaCards {
         String uri = "google.navigation:q=" + lat + "," + lon;
         boolean guiding = NatNativeGuidance.hasRouteIdentity() || !NatNativeGuidance.verifiedIdle();
         if (!guiding) { open(a, uri); return; }
-        NatCockpitStyle.dialog(a).setTitle("ปลายทางใหม่")
-                .setMessage(name + "\n\nเริ่มการเดินทางใหม่ หรือเพิ่มเป็นจุดแวะ?")
-                .setPositiveButton("\u27A4 เริ่มการเดินทาง", (x, y) -> replaceRoute(a, () -> open(a, uri)))
-                .setNeutralButton("\uFF0B เพิ่มเป็นจุดแวะ", (x, y) -> open(a, uri))
-                .setNegativeButton("ยกเลิก", null).show();
+        confirmPanel(a, name, () -> replaceRoute(a, () -> open(a, uri)), () -> open(a, uri));
+
     }
 }
