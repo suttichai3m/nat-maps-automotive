@@ -242,7 +242,7 @@ final class NatSplitScreen {
    View content=a.findViewById(android.R.id.content);
    if(!(content instanceof FrameLayout)){fail(s,"Full Map: content is not FrameLayout",false,0,0);return;}
    FrameLayout h=(FrameLayout)content;int w=h.getWidth(),height=h.getHeight();
-   int mapW=s.cockpit.width(w,'M'),mapLeft=s.cockpit.left(w,'M'),footer=dp(a,60),header=dp(a,50);
+   int mapW=s.cockpit.width(w,'M'),mapLeft=s.cockpit.left(w,'M'),footer=dp(a,60),header=dp(a,64);
    int mapH=NatSplitMath.viewportHeight(height,footer+header,dp(a,260));
    int navWidth=s.cockpit.width(w,'N');
    int bydWidth=s.cockpit.width(w,'D');
@@ -993,17 +993,17 @@ final class NatSplitScreen {
   LinearLayout header=row(a);s.header=header;header.setTag(OWN);
   header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(a,12),0,dp(a,12),0);
   header.setBackgroundColor(NatCockpitStyle.background(s.dark));
-  TextView brand=text(a,"Map Version "+NatBuildInfo.release().replaceFirst("^V","")+" | Copyright by Nat",14,fg(s),true);
-  brand.setMaxLines(2);brand.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-  header.addView(brand,new LinearLayout.LayoutParams(Math.min(dp(a,320),s.host.getWidth()/3),-1));
+  TextView brand=text(a,"Map Version "+NatBuildInfo.release().replaceFirst("^V","")+" | Copyright by Nat",18,fg(s),true);
+  brand.setMaxLines(2);brand.setAutoSizeTextTypeUniformWithConfiguration(12,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+  header.addView(brand,new LinearLayout.LayoutParams(Math.min(dp(a,380),s.host.getWidth()/3),-1));
   header.addView(new View(a),new LinearLayout.LayoutParams(0,1,1));
-  s.headerReady=text(a,"READY —",20,muted(s),true);
-  header.addView(s.headerReady,new LinearLayout.LayoutParams(dp(a,98),-1));
-  s.headerGear=text(a,"BYD SEAL · —",14,muted(s),false);
-  s.headerGear.setSingleLine();header.addView(s.headerGear,new LinearLayout.LayoutParams(dp(a,100),-1));
+  s.headerReady=text(a,"READY —",26,muted(s),true);
+  header.addView(s.headerReady,new LinearLayout.LayoutParams(dp(a,128),-1));
+  s.headerGear=text(a,"BYD SEAL · —",20,muted(s),false);
+  s.headerGear.setSingleLine();header.addView(s.headerGear,new LinearLayout.LayoutParams(dp(a,150),-1));
   s.headerGauge=new NatBatteryCardView(a,24);
   s.headerSoc=s.headerGauge.value;
-  LinearLayout.LayoutParams batteryBounds=new LinearLayout.LayoutParams(dp(a,72),dp(a,33));
+  LinearLayout.LayoutParams batteryBounds=new LinearLayout.LayoutParams(dp(a,96),dp(a,44));
   batteryBounds.setMargins(dp(a,4),0,dp(a,4),0);
   header.addView(s.headerGauge,batteryBounds);
   s.headerGauge.setVisibility(NatDashboardSettings.header(a)?View.VISIBLE:View.GONE);
@@ -1011,10 +1011,10 @@ final class NatSplitScreen {
    if(s.soc!=null&&s.zoomCard!=null)zoom(a,s,(TextView)((LinearLayout)metricCell(s.soc)).getChildAt(0),s.soc);
    else showHeaderBattery(a,"แบตเตอรี่ปัจจุบัน",s.headerSoc);
   });
-  s.headerSpeed=text(a,"—",14,fg(s),true);s.headerSpeed.setSingleLine();
-  header.addView(s.headerSpeed,new LinearLayout.LayoutParams(dp(a,83),-1));
-  s.headerStatus=text(a,"",14,fg(s),true);
-  header.addView(s.headerStatus,new LinearLayout.LayoutParams(dp(a,83),-1));
+  s.headerSpeed=text(a,"—",22,fg(s),true);s.headerSpeed.setSingleLine();
+  header.addView(s.headerSpeed,new LinearLayout.LayoutParams(dp(a,122),-1));
+  s.headerStatus=text(a,"",20,fg(s),true);
+  header.addView(s.headerStatus,new LinearLayout.LayoutParams(dp(a,110),-1));
   if(!s.cockpit.has('N')&&!s.cockpit.has('D')){
    s.fullArrival=text(a,"—",23,green(s),true);
    s.fullArrival.setAutoSizeTextTypeUniformWithConfiguration(11,23,1,android.util.TypedValue.COMPLEX_UNIT_SP);
@@ -1125,6 +1125,7 @@ final class NatSplitScreen {
   view.setText(styled);
  }
  // Called after the native summary has been refreshed in this same UI tick.
+ private static String heldGear,heldReady;private static long heldGearAt,heldReadyAt,heldSpeedAt;private static double heldSpeed=Double.NaN;
  static void refreshDashboard(Activity a,View root){
   State s=states.get(a);if(s!=null&&active(a)&&(a.hasWindowFocus()||s.rescue!=null&&s.rescue.showingDetails()||s.detailsDialog!=null&&s.detailsDialog.isShowing())){
    NatPrediction.Snapshot forecast=NatPrediction.freshSnapshot();
@@ -1139,18 +1140,28 @@ final class NatSplitScreen {
    if(s.headerGear!=null){
     NatVehicleData.Reading ready=NatVehicleData.get("Vehicle READY");
     String liveGear=NatReadOnlyVehicle.freshGear();
+    // V5.9.3 (Claude): the vehicle read can miss a cycle; keep the last gear for 2 min instead of flashing "—".
+    long holdNow=SystemClock.elapsedRealtime();
+    if(!"—".equals(liveGear)){heldGear=liveGear;heldGearAt=holdNow;}
+    else if(heldGear!=null&&holdNow-heldGearAt<=120000)liveGear=heldGear;
     // V5.5.5 SI (Claude): READY from the SDK power level; when that is unreadable, a driving gear read from
     // the gearbox (D, R, N, S) is itself proof of READY on BYD. P alone never shows READY.
     boolean gearReady="D".equals(liveGear)||"R".equals(liveGear)||"N".equals(liveGear)||"S".equals(liveGear);
     boolean sdkKnown=ready!=null&&ready.fresh();
     boolean liveReady=sdkKnown?"YES".equals(ready.value):gearReady;
-    set(s.headerReady,liveReady?"READY":sdkKnown?"NOT READY":"READY —");
+    String readyText=liveReady?"READY":sdkKnown?"NOT READY":"READY —";
+    if(sdkKnown||gearReady){heldReady=readyText;heldReadyAt=holdNow;}
+    else if(heldReady!=null&&holdNow-heldReadyAt<=120000){readyText=heldReady;liveReady="READY".equals(heldReady);}
+    set(s.headerReady,readyText);
     // V5.5.6 (Claude): READY uses the same colour band as the current battery, so it matches the battery card.
     NatSocHold.Value readyBattery=NatVehicleData.currentSoc();
     Integer readyPercent=readyBattery==null?null:readyBattery.percent;
     s.headerReady.setTextColor(liveReady&&readyBattery!=null&&readyBattery.live?batteryColor(s,readyPercent):muted(s));
     set(s.headerGear,"BYD SEAL · "+liveGear);
-    set(s.headerSpeed,fmt(freshSpeed(NatV33Telemetry.fast(),SystemClock.elapsedRealtime()),"km/h"));
+    double shownSpeed=freshSpeed(NatV33Telemetry.fast(),holdNow);
+    if(Double.isFinite(shownSpeed)){heldSpeed=shownSpeed;heldSpeedAt=holdNow;}
+    else if(Double.isFinite(heldSpeed)&&holdNow-heldSpeedAt<=30000)shownSpeed=heldSpeed;
+    set(s.headerSpeed,fmt(shownSpeed,"km/h"));
    }
    if(s.headerStatus!=null){
     String clock=android.text.format.DateFormat.getTimeFormat(a).format(new java.util.Date());

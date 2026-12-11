@@ -205,7 +205,7 @@ final class NatLuxury {
     static android.graphics.drawable.GradientDrawable card(Context c, boolean dark, int radiusDp) {
         // V5.9.0: Tesla look — flat frosted card, no edge line. Day light grey, night black.
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-        g.setColor(dark ? 0xf0101114 : 0xf2ebebeb);
+        g.setColor(dark ? 0xff101114 : 0xffebebeb);
         g.setCornerRadius(dp(c, Math.min(radiusDp, 12)));
         return g;
     }

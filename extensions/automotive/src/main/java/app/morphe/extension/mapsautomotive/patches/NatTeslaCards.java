@@ -464,7 +464,7 @@ final class NatTeslaCards {
         l.progress.dark = dark;
         android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
         pill.setCornerRadius(dp(c, 12));
-        pill.setColor(dark ? 0xf0101114 : 0xf2ebebeb);
+        pill.setColor(dark ? 0xff101114 : 0xffebebeb);
         l.search.setBackground(pill);
         l.search.setTextColor(sub);
         l.search.setElevation(dp(c, 8));
@@ -619,7 +619,7 @@ final class NatTeslaCards {
         int ink = dark ? 0xffedf4fa : 0xff16222d;
         l.etaBattery.setText(soc == null ? "—" : soc + "%");
         int level = soc == null ? ink : soc >= 20 ? NatLuxury.GREEN : soc >= 10 ? NatLuxury.AMBER : NatLuxury.RED;
-        int target = arrivalTarget(a);
+        int target = a.getSharedPreferences("nat_tesla_cards", 0).getBoolean("trip_planner", true) ? arrivalTarget(a) : 0;
         boolean belowTarget = soc != null && target > 0 && soc < target;
         l.chargeBtn.setText(belowTarget ? "\u26A1  แบตถึง " + soc + "% < เป้า " + target + "% · แวะชาร์จ" : "\u26A1  แวะชาร์จ");
         l.chargeBtn.setVisibility(soc != null && (soc < 20 || belowTarget) ? View.VISIBLE : View.GONE);
@@ -962,6 +962,12 @@ final class NatTeslaCards {
 
     /** Opens a small search box; the text goes to this Maps app as a geo: search, never to another app. */
     private static void open(Activity a, String uri) {
+        if (uri.startsWith("google.navigation:") && !uri.contains("avoid=")) {
+            android.content.SharedPreferences p = a.getSharedPreferences("nat_tesla_cards", 0);
+            String av = (p.getBoolean("avoid_tolls", false) ? "t" : "") + (p.getBoolean("avoid_highways", false) ? "h" : "")
+                    + (p.getBoolean("avoid_ferries", false) ? "f" : "");
+            if (av.length() > 0) uri += "&avoid=" + av;
+        }
         try {
             a.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri))
                     .setPackage(a.getPackageName()));
@@ -1179,24 +1185,14 @@ final class NatTeslaCards {
         if (key.equals(l.actions.getTag())) return;
         l.actions.setTag(key);
         l.actions.removeAllViews();
-        // Tesla-style menu rows
-        menuRow(a, l.actions, "\uFF0B   เพิ่มจุดแวะ", ink, v -> askStop(a));
-        menuRow(a, l.actions, "\u270E   แก้ไขทริปเดินทาง", ink, v -> forward(a, panel, false));
-        menuRow(a, l.actions, "\u2699   ตัวเลือกเส้นทาง (ทางด่วน/ถนนปกติ)", ink, v -> pressSettings(a));
-        menuRow(a, l.actions, "\uD83D\uDD0B   ตั้งแบตเมื่อถึง: " + (arrivalTarget(a) > 0 ? arrivalTarget(a) + "%" : "ไม่ได้ตั้ง"), ink,
+        // V5.9.3: exactly the four Tesla rows (Add Stop, Edit Trip, Set Arrival Energy, Settings)
+        l.eta.bringToFront();
+        menuRow(a, l.actions, "\uFF0B   เพิ่มจุดแวะ", ink, sub, v -> askStop(a));
+        menuRow(a, l.actions, "\u270E   แก้ไขทริปเดินทาง", ink, sub, v -> forward(a, panel, false));
+        menuRow(a, l.actions, "\u25AD   ตั้งแบตเมื่อถึง" + (arrivalTarget(a) > 0 ? " · " + arrivalTarget(a) + "%" : ""), ink, sub,
                 v -> arrivalDialog(a, () -> { l.actions.setTag(null); bindActions(a, l, panel, dark); }));
-        menuRow(a, l.actions, "\uD83D\uDDD3   ประวัติการเดินทาง", ink, v -> historyDialog(a));
-        // V5.8.0 (Claude): layout switch, card positions
-        menuRow(a, l.actions, "\u21C4   รูปแบบเมื่อเปิด Dashboard: " + (NatLuxury.column(a) ? "คอลัมน์ขวา" : "การ์ดบนแผนที่"), ink,
-                v -> { NatLuxury.toggle(a, "column_v582", false); l.actions.setTag(null); bindActions(a, l, panel, dark); });
-        menuRow(a, l.actions, "\u21BA   รีเซ็ตตำแหน่งการ์ด", ink, v -> {
-            NatLuxury.resetPositions(a);
-            for (NatLuxury.DragCard d : new NatLuxury.DragCard[]{l.turn, l.eta, l.speed}) d.place(d.mode, d.topLimit, d.minLeft, d.maxRight);
-            l.searchMove.place(l.search, l.searchMove.mode, l.searchMove.topLimit, l.searchMove.minLeft, l.searchMove.maxRight);
-        });
-        menuRow(a, l.actions, (NatLuxury.locked(a) ? "\uD83D\uDD12   ล็อกตำแหน่งอยู่ (แตะเพื่อปลด)" : "\uD83D\uDD13   ล็อกตำแหน่งการ์ด"), ink,
-                v -> { NatLuxury.toggle(a, "lock", false); l.actions.setTag(null); bindActions(a, l, panel, dark); });
-        if (native_.isEmpty()) return;
+        menuRow(a, l.actions, "\u2699   ตั้งค่า", ink, sub, v -> settingsPanel(a, () -> { l.actions.setTag(null); }));
+        if (native_.isEmpty() || true) return; // V5.9.3: Maps' own icon row is not part of the Tesla menu
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, dp(a, 56));
@@ -1224,16 +1220,22 @@ final class NatTeslaCards {
         }
     }
 
-    private static void menuRow(Activity a, LinearLayout box, String label, int ink, View.OnClickListener go) {
-        TextView t = text(a, 15, false);
+    private static void menuRow(Activity a, LinearLayout box, String label, int ink, int sub, View.OnClickListener go) {
+        LinearLayout r = new LinearLayout(a);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setMinimumHeight(dp(a, 52));
+        r.setClickable(true);
+        r.setOnClickListener(go);
+        TextView t = text(a, 16, false);
         t.setText(label);
         t.setTextColor(ink);
-        t.setMinHeight(dp(a, 48));
-        t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setPadding(dp(a, 6), 0, dp(a, 6), 0);
-        t.setClickable(true);
-        t.setOnClickListener(go);
-        box.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        r.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView ch = text(a, 20, false);
+        ch.setText("\u203A");
+        ch.setTextColor(sub);
+        r.addView(ch);
+        r.setPadding(dp(a, 4), 0, dp(a, 4), 0);
+        box.addView(r, new LinearLayout.LayoutParams(-1, -2));
     }
 
     /** Maps' own gear (route options: avoid highways / tolls), wherever NAT moved it. */
@@ -1366,25 +1368,71 @@ final class NatTeslaCards {
     static int arrivalTarget(Context c) { return c.getSharedPreferences("nat_tesla_cards", 0).getInt("arrive_target", 0); }
 
     /** V5.9.0: Tesla "Set Arrival Energy" — slider for the battery % wanted on arrival. */
+    // ---- V5.9.3: Tesla-style floating panels (X at the top-left, title in the middle, opaque card) ----
+    private static android.app.Dialog teslaPanel(Activity a, String title, View body, int widthDp, int heightDp) {
+        boolean dark = ColorScheme.nightColors(a);
+        int ink = dark ? 0xfff2f3f5 : 0xff171a20;
+        android.app.Dialog d = new android.app.Dialog(a, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        LinearLayout root = new LinearLayout(a);
+        root.setOrientation(LinearLayout.VERTICAL);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(dark ? 0xff101114 : 0xffebebeb);
+        bg.setCornerRadius(dp(a, 12));
+        root.setBackground(bg);
+        root.setPadding(dp(a, 18), dp(a, 10), dp(a, 18), dp(a, 14));
+        LinearLayout head = new LinearLayout(a);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView x = text(a, 24, false);
+        x.setText("\u2715");
+        x.setTextColor(ink);
+        x.setGravity(Gravity.CENTER);
+        x.setMinWidth(dp(a, 52));
+        x.setMinHeight(dp(a, 52));
+        x.setOnClickListener(v -> d.dismiss());
+        head.addView(x);
+        TextView t = text(a, 18, true);
+        t.setText(title);
+        t.setTextColor(ink);
+        t.setGravity(Gravity.CENTER);
+        head.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        View pad = new View(a);
+        head.addView(pad, new LinearLayout.LayoutParams(dp(a, 52), 1));
+        root.addView(head);
+        root.addView(body, new LinearLayout.LayoutParams(-1, heightDp > 0 ? dp(a, heightDp) : -2));
+        d.setContentView(root, new ViewGroup.LayoutParams(dp(a, widthDp), -2));
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setGravity(Gravity.TOP | Gravity.START);
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            lp.x = dp(a, 90);
+            lp.y = NatSplitScreen.headerBottom(a) + dp(a, 24);
+            w.setAttributes(lp);
+        }
+        return d;
+    }
+
     private static void arrivalDialog(Activity a, Runnable after) {
-        boolean night = ColorScheme.nightColors(a);
-        int ink = night ? 0xffedf4fa : 0xff16222d;
+        boolean dark = ColorScheme.nightColors(a);
+        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff8e8e8e;
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(a, 24), dp(a, 8), dp(a, 24), 0);
         TextView note = text(a, 14, false);
         note.setSingleLine(false);
-        note.setText("ถ้าคาดว่าแบตตอนถึงปลายทางต่ำกว่าค่าที่ตั้ง ระบบจะเตือนและให้เปิดรายชื่อที่ชาร์จ");
-        note.setTextColor(night ? 0xffa9b8c5 : 0xff5a6b78);
+        note.setText("ถ้าคาดว่าแบตตอนถึงปลายทางต่ำกว่าค่าที่ตั้ง ระบบจะเสนอที่ชาร์จใกล้ๆ ให้แวะ");
+        note.setTextColor(sub);
         box.addView(note);
         int cur = arrivalTarget(a);
-        TextView lab = text(a, 20, true);
+        TextView lab = text(a, 16, false);
         lab.setTextColor(ink);
         lab.setPadding(0, dp(a, 14), 0, 0);
         box.addView(lab);
         android.widget.SeekBar sb = new android.widget.SeekBar(a);
         sb.setMax(75);
         sb.setProgress(Math.max(0, (cur > 0 ? cur : 50) - 5));
+        sb.setProgressTintList(android.content.res.ColorStateList.valueOf(0xff3e6ae1));
+        sb.setThumbTintList(android.content.res.ColorStateList.valueOf(0xff3e6ae1));
         lab.setText("แบตเมื่อถึง: " + (sb.getProgress() + 5) + "%");
         sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(android.widget.SeekBar s2, int v, boolean u) { lab.setText("แบตเมื่อถึง: " + (v + 5) + "%"); }
@@ -1392,15 +1440,94 @@ final class NatTeslaCards {
             @Override public void onStopTrackingTouch(android.widget.SeekBar s2) { }
         });
         box.addView(sb, new LinearLayout.LayoutParams(-1, dp(a, 48)));
-        NatCockpitStyle.dialog(a).setTitle("\uD83D\uDD0B ตั้งแบตเมื่อถึงปลายทาง").setView(box)
-                .setPositiveButton("บันทึก", (d, w) -> {
-                    a.getSharedPreferences("nat_tesla_cards", 0).edit().putInt("arrive_target", sb.getProgress() + 5).apply();
-                    warnedVersion = Long.MIN_VALUE; after.run();
-                })
-                .setNeutralButton("ล้าง", (d, w) -> {
-                    a.getSharedPreferences("nat_tesla_cards", 0).edit().remove("arrive_target").apply(); after.run();
-                })
-                .setNegativeButton("ยกเลิก", null).show();
+        LinearLayout btns = new LinearLayout(a);
+        TextView save = text(a, 16, true), clear = text(a, 16, false);
+        save.setText("บันทึก"); clear.setText("ล้าง");
+        for (TextView b : new TextView[]{save, clear}) {
+            b.setGravity(Gravity.CENTER);
+            b.setMinHeight(dp(a, 46));
+        }
+        android.graphics.drawable.GradientDrawable sbg = new android.graphics.drawable.GradientDrawable();
+        sbg.setColor(0xff3e6ae1); sbg.setCornerRadius(dp(a, 8));
+        save.setBackground(sbg); save.setTextColor(0xffffffff);
+        android.graphics.drawable.GradientDrawable cbg = new android.graphics.drawable.GradientDrawable();
+        cbg.setColor(dark ? 0x22ffffff : 0x14000000); cbg.setCornerRadius(dp(a, 8));
+        clear.setBackground(cbg); clear.setTextColor(sub);
+        LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, -2, 1), p2 = new LinearLayout.LayoutParams(0, -2, 1);
+        p2.leftMargin = dp(a, 10);
+        btns.addView(save, p1); btns.addView(clear, p2);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+        bp.topMargin = dp(a, 12);
+        box.addView(btns, bp);
+        android.app.Dialog d = teslaPanel(a, "ตั้งแบตเมื่อถึงปลายทาง", box, 380, 0);
+        save.setOnClickListener(v -> {
+            a.getSharedPreferences("nat_tesla_cards", 0).edit().putInt("arrive_target", sb.getProgress() + 5).apply();
+            warnedVersion = Long.MIN_VALUE; d.dismiss(); after.run();
+        });
+        clear.setOnClickListener(v -> {
+            a.getSharedPreferences("nat_tesla_cards", 0).edit().remove("arrive_target").apply(); d.dismiss(); after.run();
+        });
+        d.show();
+    }
+
+    private static View switchRow(Activity a, String title, String desc, String key, boolean def, int ink, int sub) {
+        LinearLayout r = new LinearLayout(a);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dp(a, 8), 0, dp(a, 8));
+        LinearLayout txt = new LinearLayout(a);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        TextView t = text(a, 16, false);
+        t.setText(title); t.setTextColor(ink);
+        txt.addView(t);
+        if (desc != null) {
+            TextView dsc = text(a, 12, false);
+            dsc.setSingleLine(false); dsc.setText(desc); dsc.setTextColor(sub);
+            txt.addView(dsc);
+        }
+        r.addView(txt, new LinearLayout.LayoutParams(0, -2, 1));
+        android.content.SharedPreferences p = a.getSharedPreferences("nat_tesla_cards", 0);
+        android.widget.Switch sw = new android.widget.Switch(a);
+        sw.setChecked(p.getBoolean(key, def));
+        int[][] st = {{android.R.attr.state_checked}, {}};
+        sw.setThumbTintList(new android.content.res.ColorStateList(st, new int[]{0xffffffff, 0xffe8e8e8}));
+        sw.setTrackTintList(new android.content.res.ColorStateList(st, new int[]{0xff3e6ae1, 0x66808080}));
+        sw.setOnCheckedChangeListener((b, on) -> { p.edit().putBoolean(key, on).apply(); warnedVersion = Long.MIN_VALUE; });
+        r.addView(sw);
+        return r;
+    }
+
+    private static void settingsPanel(Activity a, Runnable after) {
+        boolean dark = ColorScheme.nightColors(a);
+        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff8e8e8e;
+        LinearLayout list = new LinearLayout(a);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.addView(switchRow(a, "แผนการเดินทาง (Trip Planner)", "เตือนและเสนอที่ชาร์จเมื่อแบตตอนถึงต่ำกว่าที่ตั้ง", "trip_planner", true, ink, sub));
+        list.addView(switchRow(a, "หลีกเลี่ยงทางด่วน/ค่าผ่านทาง", "ใช้กับเส้นทางที่เริ่มจากช่องค้นหาของ NAT", "avoid_tolls", false, ink, sub));
+        list.addView(switchRow(a, "หลีกเลี่ยงเรือข้ามฟาก", "ใช้กับเส้นทางที่เริ่มจากช่องค้นหาของ NAT", "avoid_ferries", false, ink, sub));
+        list.addView(switchRow(a, "หลีกเลี่ยงทางหลวง", "ใช้กับเส้นทางที่เริ่มจากช่องค้นหาของ NAT", "avoid_highways", false, ink, sub));
+        TextView hdr = text(a, 13, true);
+        hdr.setText("NAT");
+        hdr.setTextColor(sub);
+        hdr.setPadding(0, dp(a, 14), 0, dp(a, 2));
+        list.addView(hdr);
+        android.app.Dialog[] self = new android.app.Dialog[1];
+        LinearLayout nat = new LinearLayout(a);
+        nat.setOrientation(LinearLayout.VERTICAL);
+        menuRow(a, nat, "\uD83D\uDDD3   ประวัติการเดินทาง", ink, sub, v -> historyDialog(a));
+        menuRow(a, nat, "\u2699   ตัวเลือกเส้นทางของ Google Maps", ink, sub, v -> { self[0].dismiss(); pressSettings(a); });
+        menuRow(a, nat, "\u21C4   เปิด Dashboard: " + (NatLuxury.column(a) ? "คอลัมน์ขวา" : "การ์ดบนแผนที่"), ink, sub, v -> {
+            NatLuxury.toggle(a, "column_v582", false); self[0].dismiss(); settingsPanel(a, after);
+        });
+        menuRow(a, nat, "\u21BA   รีเซ็ตตำแหน่งการ์ด", ink, sub, v -> { NatLuxury.resetPositions(a); self[0].dismiss(); });
+        menuRow(a, nat, NatLuxury.locked(a) ? "\uD83D\uDD12   ล็อกตำแหน่งอยู่ (แตะเพื่อปลด)" : "\uD83D\uDD13   ล็อกตำแหน่งการ์ด", ink, sub, v -> {
+            NatLuxury.toggle(a, "lock", false); self[0].dismiss(); settingsPanel(a, after);
+        });
+        list.addView(nat);
+        android.widget.ScrollView sv = new android.widget.ScrollView(a);
+        sv.addView(list);
+        self[0] = teslaPanel(a, "ตั้งค่า", sv, 430, 440);
+        self[0].setOnDismissListener(x -> after.run());
+        self[0].show();
     }
 
     // ---- V5.9.0: daily trip history (kept on the head unit) ----
