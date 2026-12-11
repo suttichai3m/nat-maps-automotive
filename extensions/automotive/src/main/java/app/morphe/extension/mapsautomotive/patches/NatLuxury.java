@@ -29,7 +29,7 @@ final class NatLuxury {
     static final String ARRIVAL = "nat_arrival";
 
     // palette
-    static final int GOLD = 0xffd9b779, GOLD_LIGHT = 0xfff3e2bd, GOLD_DAY = 0xffa8803a;
+    static final int GOLD = 0xff3e6ae1, GOLD_LIGHT = 0xff8fb0ff, GOLD_DAY = 0xff3e6ae1;   // V5.9.0: Tesla blue (names kept)
     static final int GREEN = 0xff7fd6a8, AMBER = 0xfff0b93a, RED = 0xffff5f5f;
     static final int TRAFFIC_GREEN = 0xff3ccf8e, TRAFFIC_ORANGE = 0xfff0b93a, TRAFFIC_RED = 0xffff5f5f;
 
@@ -203,11 +203,10 @@ final class NatLuxury {
 
     // ---------------------------------------------------------------- card look
     static android.graphics.drawable.GradientDrawable card(Context c, boolean dark, int radiusDp) {
-        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                dark ? new int[]{0xf2121519, 0xee0a0c0f} : new int[]{0xfcfaf6ee, 0xf7f3ede0});
-        g.setCornerRadius(dp(c, radiusDp));
-        g.setStroke(Math.max(1, dp(c, 1)), dark ? 0x52d9b779 : 0x80d9b779);
+        // V5.9.0: Tesla look — flat frosted card, no edge line. Day light grey, night black.
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(dark ? 0xf0101114 : 0xf2ebebeb);
+        g.setCornerRadius(dp(c, Math.min(radiusDp, 12)));
         return g;
     }
 

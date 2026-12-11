@@ -398,7 +398,7 @@ final class NatTeslaCards {
      * use stay bright and the other lanes dim (a flat one-colour fill made every lane look the same).
      */
     private static android.graphics.ColorMatrixColorFilter inkFilter(boolean dark) {
-        int ink = dark ? NatLuxury.GOLD_LIGHT : 0xff8a6a2e; // V5.8.0: champagne gold; unused lanes stay dim
+        int ink = dark ? 0xfff2f3f5 : 0xff171a20; // V5.9.0: Tesla — white / near-black lanes; unused lanes stay dim
         float r = (ink >> 16) & 0xff, g = (ink >> 8) & 0xff, b = ink & 0xff;
         return new android.graphics.ColorMatrixColorFilter(new float[]{
                 0, 0, 0, 0, r,
@@ -443,8 +443,8 @@ final class NatTeslaCards {
 
     private static void style(Layer l, boolean dark) {
         Context c = l.getContext();
-        int edge = dark ? 0x33d9b779 : 0x40d9b779;
-        int ink = dark ? 0xffeef1f4 : 0xff1c1f24, sub = dark ? 0xff8b95a1 : 0xff7a6f5c;
+        int edge = dark ? 0x26ffffff : 0x1f000000;
+        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff8e8e8e;
         for (LinearLayout card : new LinearLayout[]{l.turn, l.eta, l.speed}) {
             // V5.8.0 (Claude): Minimal Luxury — matte glass, thin champagne-gold edge
             card.setBackground(NatLuxury.card(c, dark, 20));
@@ -463,21 +463,19 @@ final class NatTeslaCards {
         l.divider.setBackgroundColor(edge);
         l.progress.dark = dark;
         android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
-        pill.setCornerRadius(dp(c, 14));
-        pill.setColor(dark ? 0xf2121519 : 0xfcfaf6ee);
-        pill.setStroke(Math.max(1, dp(c, 1)), dark ? 0x52d9b779 : 0x80d9b779);
+        pill.setCornerRadius(dp(c, 12));
+        pill.setColor(dark ? 0xf0101114 : 0xf2ebebeb);
         l.search.setBackground(pill);
         l.search.setTextColor(sub);
         l.search.setElevation(dp(c, 8));
         l.speedText.setTextColor(ink);
-        l.chargeBtn.setTextColor(dark ? NatLuxury.GOLD_LIGHT : NatLuxury.GOLD_DAY);
+        l.chargeBtn.setTextColor(0xffffffff);
         android.graphics.drawable.GradientDrawable cb = new android.graphics.drawable.GradientDrawable();
-        cb.setCornerRadius(dp(c, 14));
-        cb.setStroke(Math.max(1, dp(c, 1)), NatLuxury.GOLD);
+        cb.setCornerRadius(dp(c, 8));
+        cb.setColor(NatLuxury.GOLD);
         l.chargeBtn.setBackground(cb);
-        int glow = dark ? NatLuxury.GOLD : NatLuxury.GOLD_DAY;
-        l.arrow.glow(glow, 1f);
-        l.arrow2.glow(glow, .55f);
+        l.arrow.glow(ink, .12f);
+        l.arrow2.glow(ink, .08f);
     }
 
     private static void bindTurn(Activity a, Layer l, NatNativeGuidance.Maneuver cur, NatNativeGuidance.Maneuver then,
@@ -705,7 +703,7 @@ final class NatTeslaCards {
             p.setColor(dark ? 0x556f7d89 : 0x555d6b77);
             c.drawLine(t, cy, x, cy, p);
             int a = accent != 0 ? accent : (dark ? NatLuxury.GOLD : NatLuxury.GOLD_DAY);
-            int b = accent != 0 ? accent : (dark ? NatLuxury.GOLD_LIGHT : 0xffd9b779);
+            int b = accent != 0 ? accent : (dark ? NatLuxury.GOLD_LIGHT : 0xff3e6ae1);
             p.setShader(new android.graphics.LinearGradient(x, 0, w, 0, a, b, android.graphics.Shader.TileMode.CLAMP));
             p.setShadowLayer(t * 1.4f, 0, 0, a);
             c.drawLine(x, cy, w - t, cy, p);
