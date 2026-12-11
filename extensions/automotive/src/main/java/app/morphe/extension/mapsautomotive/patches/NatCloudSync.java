@@ -29,9 +29,15 @@ final class NatCloudSync {
     private static final java.util.Set<HttpsURLConnection> backgroundConnections =
             new java.util.HashSet<>();
 
-    private static synchronized HttpsURLConnection openBackground(String endpoint) throws java.io.IOException {
+    static final String TRIPS_API = "https://fancy-sound-f28f.mahcomsci50.workers.dev";
+
+    private static HttpsURLConnection openBackground(String endpoint) throws java.io.IOException {
+        return openBackground(API,endpoint);
+    }
+
+    private static synchronized HttpsURLConnection openBackground(String base,String endpoint) throws java.io.IOException {
         if(NatBatteryGuardian.optionalPaused())throw new java.io.IOException("Battery Guardian paused");
-        HttpsURLConnection connection=(HttpsURLConnection)new URL(API+endpoint).openConnection();
+        HttpsURLConnection connection=(HttpsURLConnection)new URL(base+endpoint).openConnection();
         backgroundConnections.add(connection);
         return connection;
     }
@@ -145,7 +151,7 @@ final class NatCloudSync {
             try{
                 String token=token(app,"sync_token");
                 if(token.isEmpty())return;
-                HttpsURLConnection con=openBackground("/v1/trips");
+                HttpsURLConnection con=openBackground(TRIPS_API,"/v1/trips");
                 try{
                     con.setInstanceFollowRedirects(false);con.setConnectTimeout(6000);con.setReadTimeout(8000);
                     con.setRequestMethod("PUT");con.setDoOutput(true);
