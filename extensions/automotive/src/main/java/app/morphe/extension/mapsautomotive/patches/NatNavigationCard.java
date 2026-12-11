@@ -238,6 +238,7 @@ final class NatNavigationCard {
     }
     private static final NatRouteBattery.Hold FINAL_ARRIVAL=new NatRouteBattery.Hold();
     private static long lastNativeArrivalAt=-1;
+    private static NatRouteBattery.Reading stickyArrival;
     private static String arrivalReason="Waiting for native arrival";
     static final class CockpitReading {
         final NatSocHold.Value current;
@@ -264,6 +265,11 @@ final class NatNavigationCard {
         NatRouteBattery.Reading shared=FINAL_ARRIVAL.update(candidate,version,
                 BydBatteryPatch.arrivalForecastSession(),now,identity&&NatNativeGuidance.freshRouteProgress(now),rerouting||NatNativeGuidance.confirmedEnd()||NatNativeGuidance.routeEnded()||!enabled); // V5.5.5: cancel clears
         if(enabled&&idle&&!rerouting&&!NatNativeGuidance.confirmedEnd()&&!NatNativeGuidance.routeEnded()&&shared.percent==null&&candidate.freshPercent()!=null)shared=candidate;
+        // V5.9.9 (Claude): never blank the arrival battery mid-trip. Keep the last real reading (shown as Last Known)
+        // across route-version changes, reroutes and brief signal loss; clear only when the trip ends or the feature is off.
+        if(!enabled||NatNativeGuidance.confirmedEnd()||NatNativeGuidance.routeEnded())stickyArrival=null;
+        else if(shared.percent!=null&&!shared.stale)stickyArrival=shared;
+        else if(shared.percent==null&&stickyArrival!=null&&now>=stickyArrival.at&&now-stickyArrival.at<30*60000L)shared=stickyArrival.held(true);
         if(rerouting)arrivalReason="Rerouting";
         else if(!enabled)arrivalReason="Disabled or no active view";
         else if(shared.stale)arrivalReason="Last verified reading; fresh arrival unavailable";
