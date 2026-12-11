@@ -267,7 +267,7 @@ final class NatTeslaCards {
             } else {
                 sp.gravity = Gravity.TOP | Gravity.START; sp.width = -2;
                 sp.setMargins(Math.max(mapLeft(content) + dp(a, 8), dp(a, 14 + 58 + 12)), top, 0, 0);
-                t.width = dp(a, 310); t.setMargins(0, top + dp(a, 60), rightGap, 0);
+                t.width = dp(a, 330); t.setMargins(0, top + dp(a, 60), rightGap, 0);
                 e.width = dp(a, 330); e.setMargins(0, 0, rightGap, dp(a, 92));
                 layer.setTranslationZ(0);
             }
@@ -525,6 +525,7 @@ final class NatTeslaCards {
         if (found instanceof Layer) ((Layer) found).progress.set(1f);
         double endSoc = BydBatteryPatch.modelSoc();
         int used = Double.isFinite(tripStartSoc) && Double.isFinite(endSoc) && tripStartSoc >= endSoc ? (int) Math.round(tripStartSoc - endSoc) : -1;
+        logTrip(a, tripPlace, tripKm, now - tripStartedAt, used);
         NatLuxury.arrival(a, tripPlace, now - tripStartedAt, tripKm, used, Double.isFinite(endSoc) ? (int) Math.round(endSoc) : tripSoc, tripDark);
         tripVersion = -1; tripDone = 0; tripStartKm = Double.NaN;
     }
@@ -620,7 +621,14 @@ final class NatTeslaCards {
         int ink = dark ? 0xffedf4fa : 0xff16222d;
         l.etaBattery.setText(soc == null ? "—" : soc + "%");
         int level = soc == null ? ink : soc >= 20 ? NatLuxury.GREEN : soc >= 10 ? NatLuxury.AMBER : NatLuxury.RED;
-        l.chargeBtn.setVisibility(soc != null && soc < 20 ? View.VISIBLE : View.GONE);
+        int target = arrivalTarget(a);
+        boolean belowTarget = soc != null && target > 0 && soc < target;
+        l.chargeBtn.setText(belowTarget ? "\u26A1  แบตถึง " + soc + "% < เป้า " + target + "% · แวะชาร์จ" : "\u26A1  แวะชาร์จ");
+        l.chargeBtn.setVisibility(soc != null && (soc < 20 || belowTarget) ? View.VISIBLE : View.GONE);
+        if (belowTarget && tripVersion != warnedVersion) {
+            warnedVersion = tripVersion;
+            android.widget.Toast.makeText(a, "คาดว่าแบตตอนถึง " + soc + "% ต่ำกว่าเป้า " + target + "% — แตะ ⚡ เพื่อดูที่ชาร์จ", android.widget.Toast.LENGTH_LONG).show();
+        }
         l.etaBattery.setTextColor(level);
         l.etaBattery.setTypeface(Typeface.DEFAULT_BOLD);
         l.batteryIcon.set(soc, level);
@@ -1168,7 +1176,7 @@ final class NatTeslaCards {
             int[] px = new int[2], py = new int[2]; x.getLocationOnScreen(px); y.getLocationOnScreen(py);
             return Integer.compare(px[0], py[0]);
         });
-        String key = dark + ":" + native_.size() + ":" + NatLuxury.column(a) + NatLuxury.locked(a);
+        String key = dark + ":" + native_.size() + ":" + NatLuxury.column(a) + NatLuxury.locked(a) + arrivalTarget(a);
         for (View t : native_) key += ":" + System.identityHashCode(t);
         if (key.equals(l.actions.getTag())) return;
         l.actions.setTag(key);
@@ -1177,6 +1185,9 @@ final class NatTeslaCards {
         menuRow(a, l.actions, "\uFF0B   เพิ่มจุดแวะ", ink, v -> askStop(a));
         menuRow(a, l.actions, "\u270E   แก้ไขทริปเดินทาง", ink, v -> forward(a, panel, false));
         menuRow(a, l.actions, "\u2699   ตัวเลือกเส้นทาง (ทางด่วน/ถนนปกติ)", ink, v -> pressSettings(a));
+        menuRow(a, l.actions, "\uD83D\uDD0B   ตั้งแบตเมื่อถึง: " + (arrivalTarget(a) > 0 ? arrivalTarget(a) + "%" : "ไม่ได้ตั้ง"), ink,
+                v -> arrivalDialog(a, () -> { l.actions.setTag(null); bindActions(a, l, panel, dark); }));
+        menuRow(a, l.actions, "\uD83D\uDDD3   ประวัติการเดินทาง", ink, v -> historyDialog(a));
         // V5.8.0 (Claude): layout switch, card positions
         menuRow(a, l.actions, "\u21C4   รูปแบบเมื่อเปิด Dashboard: " + (NatLuxury.column(a) ? "คอลัมน์ขวา" : "การ์ดบนแผนที่"), ink,
                 v -> { NatLuxury.toggle(a, "column_v582", false); l.actions.setTag(null); bindActions(a, l, panel, dark); });
@@ -1352,6 +1363,86 @@ final class NatTeslaCards {
 
     // ---- V5.7.1 (Claude): round 2 — turn list, search along route, charging stations ------------------------
     private static boolean stepsOpen;
+    private static long warnedVersion = Long.MIN_VALUE;
+
+    static int arrivalTarget(Context c) { return c.getSharedPreferences("nat_tesla_cards", 0).getInt("arrive_target", 0); }
+
+    /** V5.9.0: Tesla "Set Arrival Energy" — slider for the battery % wanted on arrival. */
+    private static void arrivalDialog(Activity a, Runnable after) {
+        boolean night = ColorScheme.nightColors(a);
+        int ink = night ? 0xffedf4fa : 0xff16222d;
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(a, 24), dp(a, 8), dp(a, 24), 0);
+        TextView note = text(a, 14, false);
+        note.setSingleLine(false);
+        note.setText("ถ้าคาดว่าแบตตอนถึงปลายทางต่ำกว่าค่าที่ตั้ง ระบบจะเตือนและให้เปิดรายชื่อที่ชาร์จ");
+        note.setTextColor(night ? 0xffa9b8c5 : 0xff5a6b78);
+        box.addView(note);
+        int cur = arrivalTarget(a);
+        TextView lab = text(a, 20, true);
+        lab.setTextColor(ink);
+        lab.setPadding(0, dp(a, 14), 0, 0);
+        box.addView(lab);
+        android.widget.SeekBar sb = new android.widget.SeekBar(a);
+        sb.setMax(75);
+        sb.setProgress(Math.max(0, (cur > 0 ? cur : 50) - 5));
+        lab.setText("แบตเมื่อถึง: " + (sb.getProgress() + 5) + "%");
+        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar s2, int v, boolean u) { lab.setText("แบตเมื่อถึง: " + (v + 5) + "%"); }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar s2) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar s2) { }
+        });
+        box.addView(sb, new LinearLayout.LayoutParams(-1, dp(a, 48)));
+        NatCockpitStyle.dialog(a).setTitle("\uD83D\uDD0B ตั้งแบตเมื่อถึงปลายทาง").setView(box)
+                .setPositiveButton("บันทึก", (d, w) -> {
+                    a.getSharedPreferences("nat_tesla_cards", 0).edit().putInt("arrive_target", sb.getProgress() + 5).apply();
+                    warnedVersion = Long.MIN_VALUE; after.run();
+                })
+                .setNeutralButton("ล้าง", (d, w) -> {
+                    a.getSharedPreferences("nat_tesla_cards", 0).edit().remove("arrive_target").apply(); after.run();
+                })
+                .setNegativeButton("ยกเลิก", null).show();
+    }
+
+    // ---- V5.9.0: daily trip history (kept on the head unit) ----
+    static void logTrip(Context c, String place, double km, long ms, int used) {
+        try {
+            android.content.SharedPreferences p = c.getSharedPreferences("nat_tesla_cards", 0);
+            org.json.JSONArray all = new org.json.JSONArray(p.getString("trips", "[]"));
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("t", System.currentTimeMillis()); o.put("p", place == null ? "" : place);
+            o.put("km", Math.round(km * 10) / 10.0); o.put("min", ms / 60000); o.put("used", used);
+            all.put(o);
+            org.json.JSONArray keep = new org.json.JSONArray();
+            for (int i = Math.max(0, all.length() - 300); i < all.length(); i++) keep.put(all.get(i));
+            p.edit().putString("trips", keep.toString()).apply();
+        } catch (org.json.JSONException ignored) { }
+    }
+
+    private static void historyDialog(Activity a) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            org.json.JSONArray all = new org.json.JSONArray(a.getSharedPreferences("nat_tesla_cards", 0).getString("trips", "[]"));
+            java.text.SimpleDateFormat day = new java.text.SimpleDateFormat("EEE d MMM yyyy", new Locale("th", "TH"));
+            java.text.SimpleDateFormat hm = new java.text.SimpleDateFormat("HH:mm", Locale.ROOT);
+            String last = "";
+            double dayKm = 0;
+            for (int i = all.length() - 1; i >= 0; i--) {
+                org.json.JSONObject o = all.getJSONObject(i);
+                java.util.Date d = new java.util.Date(o.getLong("t"));
+                String dd = day.format(d);
+                if (!dd.equals(last)) { if (sb.length() > 0) sb.append('\n'); sb.append("\u25CF ").append(dd).append('\n'); last = dd; }
+                sb.append("  ").append(hm.format(d)).append("  ").append(o.optString("p", "").isEmpty() ? "ปลายทาง" : o.optString("p"))
+                        .append("\n      ").append(String.format(Locale.ROOT, "%.1f กม. · %d นาที", o.optDouble("km"), o.optLong("min")))
+                        .append(o.optInt("used", -1) >= 0 ? " · ใช้แบต " + o.optInt("used") + "%" : "").append('\n');
+            }
+        } catch (org.json.JSONException | RuntimeException ignored) { }
+        if (sb.length() == 0) sb.append("ยังไม่มีประวัติ — จะบันทึกอัตโนมัติเมื่อถึงปลายทางแต่ละครั้ง");
+        NatCockpitStyle.dialog(a).setTitle("\uD83D\uDDD3 ประวัติการเดินทาง").setMessage(sb.toString())
+                .setPositiveButton("ปิด", null).setNeutralButton("ล้างประวัติ", (d, w) ->
+                        a.getSharedPreferences("nat_tesla_cards", 0).edit().remove("trips").apply()).show();
+    }
 
     private static void bindSteps(Activity a, Layer l, NatNativeGuidance.Maneuver cur, NatNativeGuidance.Maneuver then, boolean dark) {
         l.turn.setOnClickListener(v -> {
@@ -1375,7 +1466,10 @@ final class NatTeslaCards {
             rows = columnNow ? NatUpcomingTurns.read(root, new String[]{cur.distance(), cur.road}) : java.util.Collections.emptyList();
             if (rows.isEmpty()) { l.steps.setVisibility(View.GONE); return; }
             if (rows.size() > 3) rows = rows.subList(0, 3);
-        } else rows = NatUpcomingTurns.read(root, new String[]{cur.distance(), cur.road});
+        } else {
+            rows = NatUpcomingTurns.read(root, new String[]{cur.distance(), cur.road});
+            if (rows.size() > 6) rows = rows.subList(0, 6);
+        }
         if (row2 != null) row2.setVisibility(View.GONE);
         l.steps.setVisibility(View.VISIBLE);
         if (rows.isEmpty() && then != null)
@@ -1437,6 +1531,9 @@ final class NatTeslaCards {
         q.setSingleLine(true);
         q.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         box.addView(q, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout sugg = new LinearLayout(a);
+        sugg.setOrientation(LinearLayout.VERTICAL);
+        box.addView(sugg, new LinearLayout.LayoutParams(-1, -2));
         android.widget.GridLayout grid = new android.widget.GridLayout(a);
         grid.setColumnCount(2);
         box.addView(grid, new LinearLayout.LayoutParams(-1, -2));
@@ -1469,11 +1566,84 @@ final class NatTeslaCards {
             String t = q.getText().toString().trim();
             if (t.isEmpty()) return;
             d.dismiss();
+            remember(a, t);
             searchMaps(a, t);
         };
         q.setOnEditorActionListener((v, id, ev) -> { go.run(); return true; });
+        suggestions(a, d, q, sugg, chipInk, night);
         d.show();
         d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> go.run());
+    }
+
+    private static String[] recents(Context c) {
+        String r = c.getSharedPreferences("nat_tesla_cards", 0).getString("recent_search", "");
+        return r.isEmpty() ? new String[0] : r.split("\n");
+    }
+
+    private static void remember(Context c, String q) {
+        StringBuilder sb = new StringBuilder(q.replace('\n', ' '));
+        int n = 1;
+        for (String o : recents(c)) if (!o.equals(q) && n++ < 8) sb.append('\n').append(o);
+        c.getSharedPreferences("nat_tesla_cards", 0).edit().putString("recent_search", sb.toString()).apply();
+    }
+
+    /** V5.9.0: recent searches while the box is empty, nearby place suggestions as the owner types. */
+    private static void suggestions(Activity a, android.app.AlertDialog d, android.widget.EditText q, LinearLayout sugg, int ink, boolean night) {
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        final int[] gen = {0};
+        final android.location.Location here = NatNearbyStations.location(a);
+        Runnable[] pending = {null};
+        java.util.function.BiConsumer<String, Runnable> row = (label, act) -> {
+            TextView t = text(a, 15, false);
+            t.setSingleLine(false);
+            t.setMaxLines(2);
+            t.setText(label);
+            t.setTextColor(ink);
+            t.setMinHeight(dp(a, 46));
+            t.setGravity(Gravity.CENTER_VERTICAL);
+            t.setClickable(true);
+            t.setOnClickListener(v -> { d.dismiss(); act.run(); });
+            sugg.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        };
+        Runnable showRecents = () -> {
+            sugg.removeAllViews();
+            for (String r : recents(a)) { if (sugg.getChildCount() >= 5) break; row.accept("\uD83D\uDD58  " + r, () -> { remember(a, r); searchMaps(a, r); }); }
+        };
+        showRecents.run();
+        q.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int af) { }
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) { }
+            @Override public void afterTextChanged(android.text.Editable e) {
+                final String text = e.toString().trim();
+                final int my = ++gen[0];
+                if (pending[0] != null) h.removeCallbacks(pending[0]);
+                if (text.length() < 2) { showRecents.run(); return; }
+                pending[0] = () -> new Thread(() -> {
+                    java.util.List<android.location.Address> found = new java.util.ArrayList<>();
+                    try {
+                        if (android.location.Geocoder.isPresent()) {
+                            android.location.Geocoder g = new android.location.Geocoder(a, new Locale("th", "TH"));
+                            found = here == null ? g.getFromLocationName(text, 6)
+                                    : g.getFromLocationName(text, 6, here.getLatitude() - .6, here.getLongitude() - .6, here.getLatitude() + .6, here.getLongitude() + .6);
+                        }
+                    } catch (java.io.IOException | RuntimeException ignored) { }
+                    final java.util.List<android.location.Address> res = found == null ? new java.util.ArrayList<>() : found;
+                    a.runOnUiThread(() -> {
+                        if (my != gen[0] || a.isFinishing() || a.isDestroyed()) return;
+                        sugg.removeAllViews();
+                        row.accept("\uD83D\uDD0D  ค้นหา \"" + text + "\" ใน Maps", () -> { remember(a, text); searchMaps(a, text); });
+                        for (android.location.Address ad : res) {
+                            String line = ad.getMaxAddressLineIndex() >= 0 ? ad.getAddressLine(0) : "";
+                            String nm = ad.getFeatureName() != null && !line.startsWith(ad.getFeatureName()) ? ad.getFeatureName() + " · " + line : line;
+                            if (nm == null || nm.isEmpty()) continue;
+                            final String label = nm.length() > 70 ? nm.substring(0, 68) + "…" : nm;
+                            row.accept("\uD83D\uDCCD  " + label + "   \u27A4", () -> { remember(a, text); goTo(a, label, ad.getLatitude(), ad.getLongitude()); });
+                        }
+                    });
+                }, "nat-suggest").start();
+                h.postDelayed(pending[0], 350);
+            }
+        });
     }
 
     /** Maps' own result list (names, distance, open hours). Its "add stop" button then asks start/add (V5.6.1). */
