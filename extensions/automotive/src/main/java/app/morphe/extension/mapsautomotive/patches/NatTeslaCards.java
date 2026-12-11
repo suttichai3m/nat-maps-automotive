@@ -272,7 +272,7 @@ final class NatTeslaCards {
                 sp.gravity = Gravity.TOP | Gravity.END; sp.width = -2;
                 sp.setMargins(0, top, rightGap, 0);
                 t.gravity = Gravity.TOP | Gravity.START; t.width = dp(a, 330); t.setMargins(leftBase, top + dp(a, 60), 0, 0);
-                e.gravity = Gravity.BOTTOM | Gravity.START; e.width = dp(a, 330); e.setMargins(leftBase, 0, 0, dp(a, 92));
+                e.gravity = Gravity.BOTTOM | Gravity.START; e.width = dp(a, 330); e.setMargins(leftBase, 0, 0, dp(a, 34));
                 layer.setTranslationZ(0);
             }
             layer.backdrop.setLayoutParams(bd);

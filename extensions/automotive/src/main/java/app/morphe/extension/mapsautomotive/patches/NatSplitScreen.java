@@ -242,7 +242,7 @@ final class NatSplitScreen {
    View content=a.findViewById(android.R.id.content);
    if(!(content instanceof FrameLayout)){fail(s,"Full Map: content is not FrameLayout",false,0,0);return;}
    FrameLayout h=(FrameLayout)content;int w=h.getWidth(),height=h.getHeight();
-   int mapW=s.cockpit.width(w,'M'),mapLeft=s.cockpit.left(w,'M'),footer=dp(a,60),header=dp(a,44);
+   int mapW=s.cockpit.width(w,'M'),mapLeft=s.cockpit.left(w,'M'),footer=dp(a,3),header=dp(a,44);
    int mapH=NatSplitMath.viewportHeight(height,footer+header,dp(a,260));
    int navWidth=s.cockpit.width(w,'N');
    int bydWidth=s.cockpit.width(w,'D');
@@ -993,7 +993,7 @@ final class NatSplitScreen {
   LinearLayout header=row(a);s.header=header;header.setTag(OWN);
   header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(a,12),0,dp(a,12),0);
   header.setBackgroundColor(NatCockpitStyle.background(s.dark));
-  TextView brand=text(a,"Map Version "+NatBuildInfo.release().replaceFirst("^V","")+" | Copyright by Nat",13,fg(s),true);
+  TextView brand=text(a,"Map Version "+NatBuildInfo.release().replaceFirst("^V","").replaceFirst("\\s.*$",""),13,fg(s),true);
   brand.setMaxLines(1);brand.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
   header.addView(brand,new LinearLayout.LayoutParams(Math.min(dp(a,380),s.host.getWidth()/3),-1));
   header.addView(new View(a),new LinearLayout.LayoutParams(0,1,1));
@@ -1036,22 +1036,10 @@ final class NatSplitScreen {
   if(window!=null){window.setGravity(Gravity.BOTTOM|Gravity.END);window.setLayout(Math.min(dp(a,360),a.getResources().getDisplayMetrics().widthPixels),-2);window.setDimAmount(0f);}
  }
  private static void buildFooter(Activity a,State s,int footerH){
+  // V5.9.7 (Claude): the dock buttons moved into the ⚙ Settings menu; keep a thin strip so the split geometry stays valid.
   LinearLayout footer=row(a);s.footer=footer;footer.setTag(OWN);
-  footer.setGravity(Gravity.CENTER_VERTICAL);footer.setBackgroundColor(NatCockpitStyle.background(s.dark));
-  Runnable[] actions={()->NatEvOfflineMap.show(a),()->NatMinimalEv.cockpitStations(a,true),()->NatSmartEvMenu.show(a),()->NatFavorites.show(a),
-   ()->NatV36Shortcuts.snow(a),()->NatV36Shortcuts.control(a),()->NatSystemDiagnostics.show(a),
-   ()->layoutMenu(a),()->ColorScheme.cockpitToggle(a),()->settings(a,s)};
-  HorizontalScrollView scroll=new HorizontalScrollView(a);scroll.setHorizontalScrollBarEnabled(false);scroll.setFillViewport(true);
-  LinearLayout dock=row(a);scroll.addView(dock,new FrameLayout.LayoutParams(-2,-1));
-  footer.addView(scroll,new LinearLayout.LayoutParams(0,-1,1));
-  for(char id:NatCockpitUi.dock(a).toCharArray()){
-   int i=id-'0';Button key=signatureButton(a,s,dock,NatCockpitUi.ICONS[i]+" "+NatCockpitUi.LABELS[i],true,actions[i]);
-   key.setMinWidth(dp(a,66));key.setMinimumWidth(dp(a,66));key.setSingleLine();
-   if(i==1)s.dockStations=key;
-  }
-  s.footerNotice=text(a,"",11,muted(s),true);
-  s.footerNotice.setMaxLines(2);s.footerNotice.setVisibility(View.GONE);
-  footer.addView(s.footerNotice,new LinearLayout.LayoutParams(dp(a,108),-1));
+  footer.setBackgroundColor(NatCockpitStyle.background(s.dark));
+  s.footerNotice=text(a,"",11,muted(s),true);s.footerNotice.setVisibility(View.GONE);
   s.host.addView(footer,new FrameLayout.LayoutParams(-1,footerH,Gravity.BOTTOM|Gravity.LEFT));
  }
  private static Button signatureButton(Activity a,State s,LinearLayout group,String label,boolean fill,Runnable action){
@@ -1063,26 +1051,32 @@ final class NatSplitScreen {
   button.setOnClickListener(v->action.run());return button;
  }
  private static void settings(Activity a,State s){
-  String[] labels={"Screen Layout","Appearance","Transparency","Customize Dashboard","Customize Bottom Dock",
-      "Navigation Settings","Navigation Data Inspector","EV Charging Settings","Energy Cost Settings",
-      "BYD SDK Status","System Diagnostics","Cloud & History","Daily History","Backup and Restore","About Application","Charging History",
-      "Software Update","Favorites","Snow AI","Overdrive","Driver Intelligence","Clean","Smart EV","Stations"};
-  Runnable[] actions={()->layoutMenu(a),()->ColorScheme.cockpitAppearance(a),()->NatCockpitUi.transparencyEditor(a,()->refreshChrome(a,s)),
-      ()->dashboardSettings(a,s),()->NatCockpitUi.dockEditor(a,()->refreshChrome(a,s)),
-      ()->NatNavigationDisplay.show(a,s.cockpit.has('N'),visible->{
-       s.navDisplay=NatNavigationDisplay.read(a);s.navReadAt=-1;
-       if(visible!=s.cockpit.has('N'))chooseCockpit(a,s.cockpit.toggleNavigation());
-      }),()->showNavigationInspector(a,s),()->NatSmartEvMenu.showCharging(a),
-      ()->NatCockpitUi.energy(a,()->updateDaily(a,s)),()->NatSmartEvMenu.showHealth(a),()->NatSystemDiagnostics.show(a),
-      ()->NatCloudCenter.show(a),()->NatHistoryScreen.show(a),()->NatCloudCenter.show(a),
-      ()->NatCockpitStyle.dialog(a).setTitle("NAT Maps "+NatBuildInfo.release())
-         .setMessage("Unified Smart Cockpit • BYD Seal").setPositiveButton("ปิด",null).show(),
-      ()->NatChargingReceiptDialog.showHistory(a),
-      ()->UpdateCheck.show(a,a.getWindow().peekDecorView()),()->NatFavorites.show(a),()->NatV36Shortcuts.snow(a),
-      ()->NatV36Shortcuts.control(a),()->NatDriverWork.show(a),()->NatMinimalEv.splitAction(a,3),
-      ()->NatSmartEvMenu.show(a),()->NatMinimalEv.cockpitStations(a,true)};
-  AlertDialog dialog=NatCockpitStyle.dialog(a).setTitle("Settings").setItems(labels,(picker,i)->{
-   picker.dismiss();View target=a.getWindow().getDecorView();target.post(()->afterSettings(a,actions[i],8));
+  // V5.9.7 (Claude): the bottom dock is gone; every dock action lives here, grouped into sub-menus.
+  Runnable showNav=()->NatNavigationDisplay.show(a,s.cockpit.has('N'),visible->{
+    s.navDisplay=NatNavigationDisplay.read(a);s.navReadAt=-1;
+    if(visible!=s.cockpit.has('N'))chooseCockpit(a,s.cockpit.toggleNavigation());
+  });
+  String[] cats={"แผนที่ & EV","ขับขี่","การแสดงผล","ระบบ & ข้อมูล"};
+  String[][] names={
+   {"EV Map","Stations","Smart EV","Favorites","EV Charging Settings","Charging History","Energy Cost Settings"},
+   {"Overdrive","Snow AI","Driver Intelligence","Clean","Navigation Settings"},
+   {"Day / Night","Screen Layout","Appearance","Transparency","Customize Dashboard"},
+   {"Diagnostic Show","BYD SDK Status","Navigation Data Inspector","Cloud & History","Daily History","Backup and Restore","Software Update","About Application"}};
+  Runnable[][] acts={
+   {()->NatEvOfflineMap.show(a),()->NatMinimalEv.cockpitStations(a,true),()->NatSmartEvMenu.show(a),()->NatFavorites.show(a),
+    ()->NatSmartEvMenu.showCharging(a),()->NatChargingReceiptDialog.showHistory(a),()->NatCockpitUi.energy(a,()->updateDaily(a,s))},
+   {()->NatV36Shortcuts.control(a),()->NatV36Shortcuts.snow(a),()->NatDriverWork.show(a),()->NatMinimalEv.splitAction(a,3),showNav},
+   {()->ColorScheme.cockpitToggle(a),()->layoutMenu(a),()->ColorScheme.cockpitAppearance(a),
+    ()->NatCockpitUi.transparencyEditor(a,()->refreshChrome(a,s)),()->dashboardSettings(a,s)},
+   {()->NatSystemDiagnostics.show(a),()->NatSmartEvMenu.showHealth(a),()->showNavigationInspector(a,s),()->NatCloudCenter.show(a),
+    ()->NatHistoryScreen.show(a),()->NatCloudCenter.show(a),()->UpdateCheck.show(a,a.getWindow().peekDecorView()),
+    ()->NatCockpitStyle.dialog(a).setTitle("NAT Maps "+NatBuildInfo.release()).setMessage("Unified Smart Cockpit • BYD Seal").setPositiveButton("ปิด",null).show()}};
+  AlertDialog dialog=NatCockpitStyle.dialog(a).setTitle("Settings").setItems(cats,(picker,c)->{
+   picker.dismiss();
+   AlertDialog sub=NatCockpitStyle.dialog(a).setTitle(cats[c]).setItems(names[c],(p2,i)->{
+    p2.dismiss();View target=a.getWindow().getDecorView();target.post(()->afterSettings(a,acts[c][i],8));
+   }).setNegativeButton("ย้อนกลับ",(d2,w)->settings(a,s)).create();
+   bottomDialog(sub,a);
   }).setNegativeButton("ปิด",null).create();
   bottomDialog(dialog,a);
  }
