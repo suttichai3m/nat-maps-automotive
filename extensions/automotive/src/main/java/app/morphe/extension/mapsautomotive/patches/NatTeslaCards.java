@@ -1702,9 +1702,6 @@ final class NatTeslaCards {
         LinearLayout list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);
         list.addView(switchRow(a, "แผนการเดินทาง (Trip Planner)", "เตือนและเสนอที่ชาร์จเมื่อแบตตอนถึงต่ำกว่าที่ตั้ง", "trip_planner", true, ink, sub));
-        list.addView(switchRow(a, "หลีกเลี่ยงทางด่วน/ค่าผ่านทาง", "ใช้กับเส้นทางที่เริ่มจากช่องค้นหาของ NAT", "avoid_tolls", false, ink, sub));
-        list.addView(switchRow(a, "หลีกเลี่ยงเรือข้ามฟาก", "ใช้กับเส้นทางที่เริ่มจากช่องค้นหาของ NAT", "avoid_ferries", false, ink, sub));
-        list.addView(switchRow(a, "หลีกเลี่ยงทางหลวง", "ใช้กับเส้นทางที่เริ่มจากช่องค้นหาของ NAT", "avoid_highways", false, ink, sub));
         TextView hdr = text(a, 13, true);
         hdr.setText("NAT");
         hdr.setTextColor(sub);
@@ -1714,7 +1711,7 @@ final class NatTeslaCards {
         LinearLayout nat = new LinearLayout(a);
         nat.setOrientation(LinearLayout.VERTICAL);
         menuRow(a, nat, "\uD83D\uDDD3   ประวัติการเดินทาง", ink, sub, v -> historyDialog(a));
-        menuRow(a, nat, "\u2699   ตัวเลือกเส้นทางของ Google Maps", ink, sub, v -> { self[0].dismiss(); pressSettings(a); });
+        menuRow(a, nat, "\u2699   ตัวเลือกเส้นทาง: เลี่ยงทางด่วน/ค่าผ่านทาง/ทางหลวง", ink, sub, v -> { self[0].dismiss(); pressSettings(a); });
         menuRow(a, nat, "\u21C4   เปิด Dashboard: " + (NatLuxury.column(a) ? "คอลัมน์ขวา" : "การ์ดบนแผนที่"), ink, sub, v -> {
             NatLuxury.toggle(a, "column_v582", false); self[0].dismiss(); settingsPanel(a, after);
         });

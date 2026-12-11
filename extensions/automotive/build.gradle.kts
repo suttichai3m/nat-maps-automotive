@@ -68,7 +68,7 @@ configure<ApplicationExtension> {
 
     defaultConfig {
         minSdk = 29
-        buildConfigField("String", "NAT_RELEASE", "\"V5.9.11 SI-Claude\"")
+        buildConfigField("String", "NAT_RELEASE", "\"V5.9.12 SI-Claude\"")
         buildConfigField("String", "NAT_DIAG_URL", "\"${providers.environmentVariable("NAT_DIAG_URL").orNull?.takeIf { it.matches(Regex("https://[A-Za-z0-9.-]+")) } ?: ""}\"")
         buildConfigField("String", "NAT_DIAG_KEY", "\"${providers.environmentVariable("NAT_DIAG_KEY").orNull?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{32,}")) } ?: ""}\"")
         buildConfigField("String", "NAT_BUILD_COMMIT", "\"$natBuildCommit\"")
