@@ -101,6 +101,6 @@ jobs:
           tag="claude-v5.5.5-si"
           gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create "$tag" patches/build/libs/*.mpp --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --prerelease --title "NAT Maps V5.9.10 SI-Claude (MPP)" \
+            --prerelease --title "NAT Maps V5.9.11 SI-Claude (MPP)" \
             --notes "Claude edition patch bundle from ${GITHUB_SHA}. Patch the original Google Maps Automotive 26.10.120003.E in Morphe Desktop. Not tested on a BYD yet."
 

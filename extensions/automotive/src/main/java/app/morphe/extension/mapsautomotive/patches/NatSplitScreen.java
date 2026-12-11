@@ -995,7 +995,7 @@ final class NatSplitScreen {
   header.setBackgroundColor(NatCockpitStyle.background(s.dark));
   TextView brand=text(a,"Map Version "+NatBuildInfo.release().replaceFirst("^V","").replaceFirst("\\s.*$",""),13,fg(s),true);
   brand.setMaxLines(1);brand.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-  header.addView(brand,new LinearLayout.LayoutParams(Math.min(dp(a,380),s.host.getWidth()/3),-1));
+  header.addView(brand,new LinearLayout.LayoutParams(Math.min(dp(a,176),s.host.getWidth()/6),-1));
   header.addView(new View(a),new LinearLayout.LayoutParams(0,1,1));
   s.headerReady=text(a,"READY —",20,muted(s),true);
   header.addView(s.headerReady,new LinearLayout.LayoutParams(dp(a,104),-1));
@@ -1014,14 +1014,15 @@ final class NatSplitScreen {
   s.headerSpeed=text(a,"—",20,fg(s),true);s.headerSpeed.setSingleLine();
   header.addView(s.headerSpeed,new LinearLayout.LayoutParams(dp(a,104),-1));
   s.headerStatus=text(a,"",16,fg(s),true);
-  header.addView(s.headerStatus,new LinearLayout.LayoutParams(dp(a,84),-1));
+  header.addView(s.headerStatus,new LinearLayout.LayoutParams(dp(a,56),-1));
   if(!s.cockpit.has('N')&&!s.cockpit.has('D')){
    s.fullArrival=text(a,"—",23,green(s),true);
    s.fullArrival.setAutoSizeTextTypeUniformWithConfiguration(11,23,1,android.util.TypedValue.COMPLEX_UNIT_SP);
    header.addView(s.fullArrival,new LinearLayout.LayoutParams(dp(a,94),-1));
    s.fullArrival.setOnClickListener(v->showHeaderBattery(a,"แบตเตอรี่เมื่อถึง",s.fullArrival));
   }
-  signatureButton(a,s,header,"⚙",false,()->settings(a,s)).setContentDescription("Settings");
+  Button gearBtn=signatureButton(a,s,header,"⚙",false,()->settings(a,s));
+  gearBtn.setContentDescription("Settings");gearBtn.setTextSize(24);gearBtn.setTextColor(fg(s));gearBtn.setMinWidth(dp(a,52));gearBtn.setMinimumWidth(dp(a,52));
   s.host.addView(header,new FrameLayout.LayoutParams(-1,height,Gravity.TOP));
  }
  private static void showHeaderBattery(Activity a,String label,TextView value){

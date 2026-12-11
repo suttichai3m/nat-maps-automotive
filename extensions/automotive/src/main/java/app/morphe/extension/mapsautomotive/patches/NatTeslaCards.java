@@ -1314,7 +1314,7 @@ final class NatTeslaCards {
         rail.setVisibility(View.VISIBLE);
         {
             FrameLayout.LayoutParams rlp = (FrameLayout.LayoutParams) rail.getLayoutParams();
-            int want = Math.max(dp(a, 14), mapRight(content) - dp(a, 58 + 14));
+            int want = mapLeft(content) + dp(a, 14);   // V5.9.11: back on the LEFT of the map (it sat under the BYD panel on the right)
             if (rlp.leftMargin != want) { rlp.leftMargin = want; rail.setLayoutParams(rlp); }
         }
         if (rail instanceof NatLuxury.DragCard) { int[] cAt = new int[2]; content.getLocationOnScreen(cAt); ((NatLuxury.DragCard) rail).place(modeNow, Math.max(0, NatSplitScreen.headerBottom(a) - cAt[1]), 0, -1); }
@@ -1681,7 +1681,17 @@ final class NatTeslaCards {
         int[][] st = {{android.R.attr.state_checked}, {}};
         sw.setThumbTintList(new android.content.res.ColorStateList(st, new int[]{0xffffffff, 0xffe8e8e8}));
         sw.setTrackTintList(new android.content.res.ColorStateList(st, new int[]{0xff3e6ae1, 0x66808080}));
-        sw.setOnCheckedChangeListener((b, on) -> { p.edit().putBoolean(key, on).apply(); warnedVersion = Long.MIN_VALUE; });
+        sw.setOnCheckedChangeListener((b, on) -> {
+            p.edit().putBoolean(key, on).apply(); warnedVersion = Long.MIN_VALUE;
+            // V5.9.11 (Claude): a route-option switch now re-routes the trip that is running, not just future searches.
+            if (key.startsWith("avoid_")) {
+                java.util.List<Stop> now = currentTrip(a);
+                if (!now.isEmpty()) {
+                    android.widget.Toast.makeText(a, "คำนวณเส้นทางใหม่ตามตัวเลือก", android.widget.Toast.LENGTH_SHORT).show();
+                    applyTrip(a, now);
+                }
+            }
+        });
         r.addView(sw);
         return r;
     }
