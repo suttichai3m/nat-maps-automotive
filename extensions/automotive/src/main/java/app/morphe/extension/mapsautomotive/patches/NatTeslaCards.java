@@ -2020,6 +2020,17 @@ final class NatTeslaCards {
             LinearLayout row = new LinearLayout(a);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setMinimumHeight(dp(a, 46));
+            Drawable stepArrow = NatUpcomingTurns.icon(r);
+            if (stepArrow != null) {
+                // V5.9.18: the same arrow Maps draws for this step (left / right / slight / straight), in the card's ink
+                ImageView ai = new ImageView(a);
+                ai.setImageDrawable(stepArrow);
+                ai.setColorFilter(inkFilter(dark));
+                ai.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(dp(a, 28), dp(a, 28));
+                ap.rightMargin = dp(a, 12);
+                row.addView(ai, ap);
+            }
             TextView road = text(a, 15, false);
             road.setText(parts.length > 1 ? parts[1].replace(" · ", " ") : r);
             road.setTextColor(ink);

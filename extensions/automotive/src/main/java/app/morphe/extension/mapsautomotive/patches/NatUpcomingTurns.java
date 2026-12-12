@@ -19,6 +19,18 @@ final class NatUpcomingTurns {
 
     private NatUpcomingTurns() {}
 
+    /** V5.9.18: Maps' own arrow for each listed step, keyed by the row text returned from read(). */
+    private static final java.util.Map<String, Drawable> ICONS = new java.util.HashMap<>();
+
+    static Drawable icon(String row) { return ICONS.get(row); }
+
+    private static Drawable copyOf(View iconView) {
+        if (!(iconView instanceof ImageView)) return null;
+        Drawable d = ((ImageView) iconView).getDrawable();
+        Drawable.ConstantState state = d == null ? null : d.getConstantState();
+        return state == null ? null : state.newDrawable(iconView.getResources()).mutate();
+    }
+
     static final class Current {
         final String distance, road;
         final Drawable maneuver;
@@ -62,6 +74,7 @@ final class NatUpcomingTurns {
     static List<String> read(View root, String[] current) {
         if (root == null || !root.hasWindowFocus() || current == null) return Collections.emptyList();
         NatUpcomingTurns reader = new NatUpcomingTurns();
+        ICONS.clear();
         try {
             reader.scan(root, current, 0);
             if (reader.budget <= 0 || reader.ambiguous) return Collections.emptyList();
@@ -133,8 +146,10 @@ final class NatUpcomingTurns {
                 }
                 matched = true;
             } else if (matched && following.size() < 12) {
-                following.add(row.distance + " · " + row.top
-                        + (row.bottom.isEmpty() ? "" : " · " + row.bottom));
+                String line = row.distance + " · " + row.top + (row.bottom.isEmpty() ? "" : " · " + row.bottom);
+                following.add(line);
+                Drawable arrow = copyOf(row.iconView);
+                if (arrow != null) ICONS.put(line, arrow);
             }
         }
         if (!following.isEmpty()) {
@@ -167,7 +182,7 @@ final class NatUpcomingTurns {
                 || d.length() > 32 || t.length() > 180 || b.length() > 180) return null;
         int[] point=new int[2];
         view.getLocationOnScreen(point);
-        return new Row(d, t, b, point[1]);
+        return new Row(d, t, b, point[1], icon);
     }
 
     private static View field(View root, String id, String nativeClass) {
@@ -211,7 +226,9 @@ final class NatUpcomingTurns {
     private static final class Row {
         final String distance, top, bottom;
         final int screenTop;
-        Row(String distance, String top, String bottom, int screenTop) {
+        final View iconView;
+        Row(String distance, String top, String bottom, int screenTop, View iconView) {
+            this.iconView = iconView;
             this.distance = distance;
             this.top = top;
             this.bottom = bottom;
