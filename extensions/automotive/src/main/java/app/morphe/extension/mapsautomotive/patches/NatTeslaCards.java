@@ -5,7 +5,6 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.View;
@@ -114,7 +113,7 @@ final class NatTeslaCards {
             r2.addView(etaBattery);
             eta.addView(r2);
             progress = new TripBar(c);
-            LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(-1, dp(c, 14));
+            LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(-1, dp(c, 10));
             barParams.topMargin = dp(c, 8);
             eta.addView(progress, barParams);
             chargeBtn = text(c, 15, false);
@@ -164,8 +163,12 @@ final class NatTeslaCards {
             // V5.5.7 (Claude): Maps hides its search box while navigating; owner asked for a search button here.
             // V5.7.0 (Claude): Tesla-style "search along route" box above the turn card
             search = new TextView(c);
-            search.setText("\uD83D\uDD0D   ค้นหาตามเส้นทาง");
-            search.setTextSize(16);
+            search.setText("ค้นหาตามเส้นทาง");
+            search.setTextSize(15);
+            search.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+            searchIcon = new Magnifier(dp(c, 20));
+            search.setCompoundDrawablesRelative(searchIcon, null, null, null);
+            search.setCompoundDrawablePadding(dp(c, 12));
             search.setGravity(Gravity.CENTER_VERTICAL);
             search.setPadding(dp(c, 18), 0, dp(c, 18), 0);
             search.setSingleLine(true);
@@ -173,7 +176,7 @@ final class NatTeslaCards {
             search.setClickable(true);
             search.setOnClickListener(v -> { if (c instanceof Activity) teslaSearch((Activity) c); });
             search.setOnTouchListener(searchMove);
-            addView(search, new LayoutParams(dp(c, 310), dp(c, 50), Gravity.TOP | Gravity.END));
+            addView(search, new LayoutParams(dp(c, 330), dp(c, 48), Gravity.TOP | Gravity.END));
             // V5.8.0 (Claude): speed limit sign + current speed
             speed = new NatLuxury.DragCard(c, "speed");
             speed.setGravity(Gravity.CENTER_VERTICAL);
@@ -186,7 +189,29 @@ final class NatTeslaCards {
             addView(speed, new LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
         }
         TextView search;
+        Magnifier searchIcon;
         final NatLuxury.Mover searchMove = new NatLuxury.Mover("search");
+    }
+
+    /** Thin Tesla-style magnifier, drawn (an emoji would be coloured). */
+    private static final class Magnifier extends android.graphics.drawable.Drawable {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int size;
+        private int color = 0xff8e8e8e;
+        Magnifier(int size) { this.size = size; p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); }
+        void tint(int c) { if (c != color) { color = c; invalidateSelf(); } }
+        @Override public void draw(Canvas c) {
+            float s = size, r = s * .30f, cx = s * .42f, cy = s * .42f;
+            p.setColor(color);
+            p.setStrokeWidth(Math.max(2f, s * .09f));
+            c.drawCircle(cx, cy, r, p);
+            c.drawLine(cx + r * .72f, cy + r * .72f, s * .88f, s * .88f, p);
+        }
+        @Override public int getIntrinsicWidth() { return size; }
+        @Override public int getIntrinsicHeight() { return size; }
+        @Override public void setAlpha(int a) { p.setAlpha(a); }
+        @Override public void setColorFilter(android.graphics.ColorFilter f) { p.setColorFilter(f); }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
     private static TextView text(Context c, int sp, boolean bold) {
@@ -232,7 +257,11 @@ final class NatTeslaCards {
             }
             layer.setVisibility(View.VISIBLE);
             android.content.SharedPreferences lp0 = a.getSharedPreferences("nat_luxury", 0);
-            if (!lp0.getBoolean("layout_v595", false)) { NatLuxury.resetPositions(a); lp0.edit().putBoolean("layout_v595", true).apply(); }
+            if (!lp0.getBoolean("layout_v5915", false)) {
+                NatLuxury.resetPositions(a); lp0.edit().putBoolean("layout_v5915", true).apply();
+                // the NAT avoid switches were removed in V5.9.12; make sure none of them is left switched on with no way to see it
+                a.getSharedPreferences("nat_tesla_cards", 0).edit().remove("avoid_tolls").remove("avoid_highways").remove("avoid_ferries").apply();
+            }
             boolean dark = ColorScheme.nightColors(a);
             style(layer, dark);
             bindTurn(a, layer, current, then, dark);
@@ -278,11 +307,12 @@ final class NatTeslaCards {
                 e.width = inner; e.setMargins(0, 0, dp(a, 10), dp(a, 14));
                 layer.setTranslationZ(9000);
             } else {
-                int leftBase = mapLeft(content) + dp(a, 14);
-                sp.gravity = Gravity.TOP | Gravity.END; sp.width = -2;
-                sp.setMargins(0, top, rightGap, 0);
-                t.gravity = Gravity.TOP | Gravity.START; t.width = dp(a, 330); t.setMargins(leftBase, top + dp(a, 60), 0, 0);
-                e.gravity = Gravity.BOTTOM | Gravity.START; e.width = dp(a, 330); e.setMargins(leftBase, 0, 0, dp(a, 34));
+                // V5.9.15 (Claude): Tesla keeps its cards on the left; the owner wants the same column mirrored to the RIGHT of
+                // the map (search, turn card, trip card, one width), with the icon rail on the left and the speed card top-left.
+                sp.gravity = Gravity.TOP | Gravity.START; sp.width = -2;
+                sp.setMargins(Math.max(mapLeft(content) + dp(a, 8), dp(a, 14 + 58 + 12)), top, 0, 0);
+                t.gravity = Gravity.TOP | Gravity.END; t.width = dp(a, 330); t.setMargins(0, top + dp(a, 60), rightGap, 0);
+                e.gravity = Gravity.BOTTOM | Gravity.END; e.width = dp(a, 330); e.setMargins(0, 0, rightGap, dp(a, 34));
                 layer.setTranslationZ(0);
             }
             layer.backdrop.setLayoutParams(bd);
@@ -300,9 +330,7 @@ final class NatTeslaCards {
             layer.eta.place(mode, head, minL, mr);
             layer.speed.place(mode, head, minL, mr);
             FrameLayout.LayoutParams sq = (FrameLayout.LayoutParams) layer.search.getLayoutParams();
-            int sLeft = col ? 0 : mapLeft(content) + dp(a, 14);
-            int sRight = col ? rightGap : 0;
-            int sGrav = col ? (Gravity.TOP | Gravity.END) : (Gravity.TOP | Gravity.START);
+            int sLeft = 0, sRight = rightGap, sGrav = Gravity.TOP | Gravity.END;
             int sW = col ? dp(a, 310) : dp(a, 330);
             if (sq.topMargin != top || sq.rightMargin != sRight || sq.leftMargin != sLeft || sq.gravity != sGrav || sq.width != sW) {
                 sq.gravity = sGrav; sq.width = sW; sq.setMargins(sLeft, top, sRight, 0); layer.search.setLayoutParams(sq);
@@ -469,7 +497,7 @@ final class NatTeslaCards {
             // V5.8.0 (Claude): Minimal Luxury — matte glass, thin champagne-gold edge
             card.setBackground(NatLuxury.card(c, dark, 20));
             card.setPadding(dp(c, 18), dp(c, 14), dp(c, 18), dp(c, 14));
-            card.setElevation(dp(c, 8));
+            card.setElevation(dp(c, 3));
         }
         l.dist.setTextColor(ink);
         l.street.setTextColor(sub);
@@ -484,19 +512,20 @@ final class NatTeslaCards {
         l.divider.setBackgroundColor(edge);
         l.progress.dark = dark;
         android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
-        pill.setCornerRadius(dp(c, 12));
-        pill.setColor(dark ? 0xff101114 : 0xffebebeb);
+        pill.setCornerRadius(dp(c, 10));
+        pill.setColor(dark ? 0xf2101114 : 0xf2ebebeb);
         l.search.setBackground(pill);
         l.search.setTextColor(sub);
-        l.search.setElevation(dp(c, 8));
+        l.search.setElevation(dp(c, 3));
+        if (l.searchIcon != null) l.searchIcon.tint(sub);
         l.speedText.setTextColor(ink);
         l.chargeBtn.setTextColor(0xffffffff);
         android.graphics.drawable.GradientDrawable cb = new android.graphics.drawable.GradientDrawable();
         cb.setCornerRadius(dp(c, 8));
         cb.setColor(NatLuxury.GOLD);
         l.chargeBtn.setBackground(cb);
-        l.arrow.glow(ink, .12f);
-        l.arrow2.glow(ink, .08f);
+        l.arrow.glow(ink, 0f);   // V5.9.15: Tesla arrows are flat — no breathing glow
+        l.arrow2.glow(ink, 0f);
     }
 
     private static void bindTurn(Activity a, Layer l, NatNativeGuidance.Maneuver cur, NatNativeGuidance.Maneuver then,
@@ -706,52 +735,27 @@ final class NatTeslaCards {
         }
     }
 
-    /** Distance travelled (dim), distance left (glowing gradient with a moving shine) and a pulsing car marker. */
+    /** Trip progress: thin grey line, the part travelled in colour, small dot at the car (flat, Tesla-style). */
     private static final class TripBar extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path tri = new Path();
         private float done;
         boolean dark;
-        int accent; // V5.8.0: Maps' traffic colour (green / orange / red); 0 = gold
-        TripBar(Context c) { super(c); setLayerType(LAYER_TYPE_SOFTWARE, null); }
+        int accent; // Maps' traffic colour (green / orange / red); 0 = Tesla blue
+        TripBar(Context c) { super(c); }
         void set(float fraction) { done = Math.max(0, Math.min(1, fraction)); invalidate(); }
         @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), cy = getHeight() / 2f, t = Math.max(3, getHeight() * .26f), x = Math.max(t, w * done);
-            long now = android.os.SystemClock.uptimeMillis();
-            float phase = (now % 2400) / 2400f, pulse = (float) (0.5 + 0.5 * Math.sin(now / 380.0));
+            // V5.9.15 (Claude): Tesla's trip line is a thin flat line with a small dot; no glow, shine or pulse.
+            float w = getWidth(), cy = getHeight() / 2f, t = Math.max(3f, getHeight() * .22f), x = Math.max(t, w * done);
+            p.setStyle(Paint.Style.STROKE);
             p.setStrokeCap(Paint.Cap.ROUND);
             p.setStrokeWidth(t);
-            p.setShader(null);
             p.setColor(dark ? 0x556f7d89 : 0x555d6b77);
+            c.drawLine(t, cy, w - t, cy, p);
+            int a = accent != 0 ? accent : NatLuxury.GOLD;
+            p.setColor(a);
             c.drawLine(t, cy, x, cy, p);
-            int a = accent != 0 ? accent : (dark ? NatLuxury.GOLD : NatLuxury.GOLD_DAY);
-            int b = accent != 0 ? accent : (dark ? NatLuxury.GOLD_LIGHT : 0xff3e6ae1);
-            p.setShader(new android.graphics.LinearGradient(x, 0, w, 0, a, b, android.graphics.Shader.TileMode.CLAMP));
-            p.setShadowLayer(t * 1.4f, 0, 0, a);
-            c.drawLine(x, cy, w - t, cy, p);
-            p.clearShadowLayer();
-            // moving shine along the remaining route
-            float sx = x + (w - t - x) * phase, sw = Math.max(t * 4, w * .10f);
-            p.setShader(new android.graphics.LinearGradient(sx - sw, 0, sx + sw, 0,
-                    new int[]{0x00ffffff, 0xaaffffff, 0x00ffffff}, null, android.graphics.Shader.TileMode.CLAMP));
-            c.save(); c.clipRect(x, 0, w - t / 2, getHeight()); c.drawLine(x, cy, w - t, cy, p); c.restore();
-            p.setShader(null);
-            // pulsing car marker
             p.setStyle(Paint.Style.FILL);
-            int car = dark ? NatLuxury.GOLD_LIGHT : NatLuxury.GOLD_DAY;
-            p.setColor(car & 0x55ffffff);
-            c.drawCircle(x, cy, getHeight() * (.30f + .20f * pulse), p);
-            p.setColor(car);
-            float s = getHeight() * .38f;
-            tri.reset();
-            tri.moveTo(x - s * .6f, cy - s);
-            tri.lineTo(x + s, cy);
-            tri.lineTo(x - s * .6f, cy + s);
-            tri.close();
-            p.setShadowLayer(s, 0, 0, car);
-            c.drawPath(tri, p);
-            p.clearShadowLayer();
-            if (isShown()) postInvalidateDelayed(40);
+            c.drawCircle(x, cy, t * 1.5f, p);
         }
     }
 
@@ -762,14 +766,14 @@ final class NatTeslaCards {
         private Object haloKey;
         private int haloW, haloH, color = 0xff3dd6ff;
         private float strength = 1f;
-        GlowImage(Context c) { super(c); setLayerType(LAYER_TYPE_SOFTWARE, null); }
+        GlowImage(Context c) { super(c); }
         void glow(int color, float strength) { this.color = color; this.strength = strength; invalidate(); }
         @Override public void setImageDrawable(android.graphics.drawable.Drawable d) { super.setImageDrawable(d); haloKey = null; }
         @Override public void setImageBitmap(android.graphics.Bitmap b) { super.setImageBitmap(b); haloKey = null; }
         @Override protected void onDraw(Canvas c) {
             android.graphics.drawable.Drawable d = getDrawable();
             int w = getWidth(), h = getHeight();
-            if (d != null && w > 0 && h > 0) {
+            if (strength > 0f && d != null && w > 0 && h > 0) {
                 try {
                     if (halo == null || haloKey != d || haloW != w || haloH != h) {
                         android.graphics.Bitmap shape = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
@@ -1008,27 +1012,59 @@ final class NatTeslaCards {
      */
     static void replaceRoute(Activity a, Runnable openNew) {
         if (NatNativeGuidance.verifiedIdle() && !NatNativeGuidance.hasRouteIdentity()) { openNew.run(); return; }
-        if (!pressEndTrip(a)) ReportLog.i("NatTeslaCards", "replace: no end-trip button found");
+        final boolean pressed = pressEndTrip(a);
+        ReportLog.i("NatTeslaCards", "replace: end-trip pressed=" + pressed);
+        android.widget.Toast.makeText(a, pressed ? "กำลังจบเส้นทางเดิม แล้วจะเริ่มเส้นทางใหม่…"
+                : "ไม่พบปุ่มจบของ Maps · กดออกจากการนำทางเอง แล้วระบบจะเริ่มเส้นทางใหม่ให้ต่อทันที", android.widget.Toast.LENGTH_LONG).show();
         final long start = android.os.SystemClock.elapsedRealtime();
+        final int[] presses = {pressed ? 1 : 0};
+        final long limit = pressed ? 20000 : 45000;
         MAIN.postDelayed(new Runnable() {
             @Override public void run() {
                 if (a.isFinishing() || a.isDestroyed()) return;
                 View root = a.getWindow().peekDecorView();
+                long el = android.os.SystemClock.elapsedRealtime() - start;
                 boolean bannerGone = root == null || findNative(root, "TurnCardContainerLayout", 0) == null;
-                boolean idle = (NatNativeGuidance.verifiedIdle() && !NatNativeGuidance.hasRouteIdentity())
-                        || (bannerGone && android.os.SystemClock.elapsedRealtime() - start > 1500);
-                if (idle) { MAIN.postDelayed(openNew, 600); return; }
-                // 15 s: enough to answer Maps' own "end trip?" question if it asks one
-                if (android.os.SystemClock.elapsedRealtime() - start < 15000) { MAIN.postDelayed(this, 500); return; }
-                android.widget.Toast.makeText(a, "จบเส้นทางเดิมไม่สำเร็จ · กด \"จบการเดินทาง\" แล้วลองใหม่",
+                boolean idle = (NatNativeGuidance.verifiedIdle() && !NatNativeGuidance.hasRouteIdentity()) || (bannerGone && el > 1500);
+                if (idle) {
+                    ReportLog.i("NatTeslaCards", "replace: old trip gone after " + el + " ms, opening the new one");
+                    android.widget.Toast.makeText(a, "เริ่มเส้นทางใหม่", android.widget.Toast.LENGTH_SHORT).show();
+                    MAIN.postDelayed(openNew, 600);
+                    return;
+                }
+                // a first tap can be swallowed (a menu, a sheet): press again every 2.5 s, at most 4 times
+                if (presses[0] < 4 && el >= 2500L * Math.max(1, presses[0])) {
+                    presses[0]++;
+                    ReportLog.i("NatTeslaCards", "replace: end-trip pressed again=" + pressEndTrip(a));
+                }
+                if (el < limit) { MAIN.postDelayed(this, 500); return; }
+                ReportLog.i("NatTeslaCards", "replace: gave up after " + el + " ms");
+                android.widget.Toast.makeText(a, "จบเส้นทางเดิมไม่สำเร็จ · กดออกจากการนำทางของ Maps แล้วเลือกปลายทางใหม่อีกครั้ง",
                         android.widget.Toast.LENGTH_LONG).show();
             }
         }, 800);
     }
 
+    /** Taps the text with an end word (จบ / end / exit / ออก) inside Maps' trip card: the match NAT's own "สิ้นสุด" uses. */
+    private static boolean tapEndWord(View panel) {
+        java.util.List<TextView> all = new java.util.ArrayList<>();
+        texts(panel, all, 0);
+        for (TextView t : all) {
+            CharSequence label = t.getText();
+            if (label == null || label.length() == 0 || label.length() > 24 || !isEndWord(label.toString())) continue;
+            View target = t;
+            for (int i = 0; i < 3 && !target.isClickable() && target.getParent() instanceof View; i++) target = (View) target.getParent();
+            if (target.isClickable()) { target.performClick(); return true; }
+        }
+        return false;
+    }
+
     /** Presses Maps' own end-trip / exit-navigation button, wherever it is on screen. */
     private static boolean pressEndTrip(Activity a) {
         View panel = LAST_PANEL == null ? null : LAST_PANEL.get();
+        // V5.9.15 (Claude): first the same search NAT's own "สิ้นสุด" button uses (it is known to reach Maps' button); the
+        // stricter label list below only ran before, and a Maps label outside that list meant "start trip" did nothing.
+        if (panel != null && tapEndWord(panel)) return true;
         View hit = panel == null ? null : endButton(panel, 0);
         View root = a.getWindow().peekDecorView();
         if (hit == null && root != null) hit = endButton(root, 0);
@@ -1117,7 +1153,7 @@ final class NatTeslaCards {
     /** The place name shown on the same card as the add-stop button (the biggest text that is not a button). */
     private static String placeName(View button) {
         View card = button;
-        for (int i = 0; i < 6 && card.getParent() instanceof View; i++) card = (View) card.getParent();
+        for (int i = 0; i < 9 && card.getParent() instanceof View; i++) card = (View) card.getParent();
         TextView[] best = new TextView[1];
         bestTitle(card, button, best, 0);
         return best[0] == null ? null : best[0].getText().toString().trim();
@@ -1129,6 +1165,7 @@ final class NatTeslaCards {
             TextView t = (TextView) v;
             CharSequence c = t.getText();
             if (c != null && c.length() >= 2 && c.length() <= 80 && !t.isClickable() && !addStopLabel(c)
+                    && !c.toString().matches(".*[0-9]+\\s*(%|:|กม|km|mi|นาที|min|ชม).*")
                     && (best[0] == null || t.getTextSize() > best[0].getTextSize())) best[0] = t;
             return;
         }
@@ -1167,7 +1204,11 @@ final class NatTeslaCards {
         NatCockpitStyle.dialog(a).setTitle("ปลายทางใหม่")
                 .setMessage(name == null ? "เริ่มการเดินทางใหม่ หรือเพิ่มเป็นจุดแวะ?" : name + "\n\nเริ่มการเดินทางใหม่ หรือเพิ่มเป็นจุดแวะ?")
                 .setPositiveButton("➤ เริ่มการเดินทาง", (d, w) -> {
-                    if (name == null) { addButton.performClick(); return; }
+                    if (name == null) {
+                        ReportLog.i("NatTeslaCards", "askAddOrReplace: no place name on the card, adding as a stop");
+                        android.widget.Toast.makeText(a, "อ่านชื่อสถานที่จากการ์ดไม่ได้ · เพิ่มเป็นจุดแวะแทน", android.widget.Toast.LENGTH_LONG).show();
+                        addButton.performClick(); return;
+                    }
                     replaceRoute(a, () -> open(a, "google.navigation:q=" + android.net.Uri.encode(name)));
                 })
                 .setNeutralButton("＋ เพิ่มเป็นจุดแวะ", (d, w) -> addButton.performClick())
