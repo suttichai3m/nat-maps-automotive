@@ -68,7 +68,7 @@ final class NatTeslaCards {
             lanes = new ImageView(c);
             lanes.setAdjustViewBounds(true);
             lanes.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            lanes.setMinimumHeight(dp(c, 44));
+            lanes.setMinimumHeight(dp(c, 72));
             laneLabel = null;
             LinearLayout.LayoutParams laneParams = new LinearLayout.LayoutParams(-1, -2);
             laneParams.topMargin = dp(c, 8);
@@ -539,7 +539,7 @@ final class NatTeslaCards {
         l.lanes.setVisibility(hasLanes ? View.VISIBLE : View.GONE);
         // V5.8.1 (Claude): lane picture grows when the turn is under 300 m
         double left = NatNavigationSummary.routeKm(cur.distance());
-        int laneH = dp(a, Double.isFinite(left) && left < 0.3 ? 72 : 44);
+        int laneH = dp(a, Double.isFinite(left) && left < 0.3 ? 104 : 72);   // V5.9.16: bigger lane row, easier to read while driving
         ViewGroup.LayoutParams lp = l.lanes.getLayoutParams();
         if (hasLanes && lp != null && lp.height != laneH) { lp.height = laneH; l.lanes.setLayoutParams(lp); }
         View row2 = l.turn.findViewWithTag("then");
