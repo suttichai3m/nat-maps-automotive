@@ -1202,8 +1202,9 @@ final class NatTeslaCards {
             int[] px = new int[2], py = new int[2]; x.getLocationOnScreen(px); y.getLocationOnScreen(py);
             return Integer.compare(px[0], py[0]);
         });
-        String key = dark + ":" + native_.size() + ":" + NatLuxury.column(a) + NatLuxury.locked(a) + arrivalTarget(a);
-        for (View t : native_) key += ":" + System.identityHashCode(t);
+        // V5.9.14 (Claude): the four menu rows no longer use Maps' own buttons, so their count and identity must not rebuild
+        // the menu. Maps recreates those buttons whenever its search opens, which made this menu (and the card) flicker.
+        String key = dark + ":" + NatLuxury.column(a) + NatLuxury.locked(a) + arrivalTarget(a);
         if (key.equals(l.actions.getTag())) return;
         l.actions.setTag(key);
         l.actions.removeAllViews();
