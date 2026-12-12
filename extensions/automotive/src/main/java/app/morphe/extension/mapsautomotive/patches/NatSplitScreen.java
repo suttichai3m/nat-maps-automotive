@@ -788,7 +788,7 @@ final class NatSplitScreen {
   s.notice=text(a,"",13,muted(s),true);s.notice.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
   s.notice.setMaxLines(2);s.notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
   add(panel,s.notice,-2);s.notice.setVisibility(View.GONE);
-  if(!NatSplitMath.has(s.layout,NatSplitMath.BYD)){
+  if(false&&!NatSplitMath.has(s.layout,NatSplitMath.BYD)){ // V5.9.20: big arrival-battery frame removed from the Navigation panel
    s.navArrivalLabel=text(a,"แบตเตอรี่เมื่อถึง",12,muted(s),false);
    add(panel,s.navArrivalLabel,dp(a,20));
    LinearLayout batteries=row(a);

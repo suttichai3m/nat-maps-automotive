@@ -59,8 +59,8 @@ final class NatTeslaCards {
             LinearLayout text = new LinearLayout(c);
             text.setOrientation(LinearLayout.VERTICAL);
             text.setPadding(dp(c, 14), 0, 0, 0);
-            dist = text(c, 30, false);
-            street = text(c, 15, false);
+            dist = text(c, 34, false);
+            street = text(c, 18, false);
             text.addView(dist);
             text.addView(street);
             row1.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
@@ -79,10 +79,10 @@ final class NatTeslaCards {
             row2.setTag("then");
             arrow2 = new GlowImage(c);
             row2.addView(arrow2, new LinearLayout.LayoutParams(dp(c, 26), dp(c, 28)));
-            street2 = text(c, 14, false);
+            street2 = text(c, 17, false);
             street2.setPadding(dp(c, 12), 0, 0, 0);
             row2.addView(street2, new LinearLayout.LayoutParams(0, -2, 1));
-            dist2 = text(c, 14, false);
+            dist2 = text(c, 17, false);
             row2.addView(dist2);
             turn.addView(row2);
             // V5.7.1 (Claude): tap the turn card -> every upcoming turn, Tesla style
@@ -96,19 +96,19 @@ final class NatTeslaCards {
             eta.setOrientation(LinearLayout.VERTICAL);
             LinearLayout r1 = new LinearLayout(c);
             r1.setGravity(Gravity.CENTER_VERTICAL);
-            etaTime = text(c, 19, true);
+            etaTime = text(c, 22, true);
             r1.addView(etaTime, new LinearLayout.LayoutParams(0, -2, 1));
-            etaMeta = text(c, 15, false);
+            etaMeta = text(c, 17, false);
             r1.addView(etaMeta);
             eta.addView(r1);
             LinearLayout r2 = new LinearLayout(c);
             r2.setGravity(Gravity.CENTER_VERTICAL);
             r2.setPadding(0, dp(c, 6), 0, 0);
-            etaPlace = text(c, 14, false);
+            etaPlace = text(c, 16, false);
             r2.addView(etaPlace, new LinearLayout.LayoutParams(0, -2, 1));
             batteryIcon = new BatteryIcon(c);
             r2.addView(batteryIcon, new LinearLayout.LayoutParams(dp(c, 26), dp(c, 14)));
-            etaBattery = text(c, 15, false);
+            etaBattery = text(c, 17, false);
             etaBattery.setPadding(dp(c, 6), 0, 0, 0);
             r2.addView(etaBattery);
             eta.addView(r2);
@@ -197,7 +197,7 @@ final class NatTeslaCards {
     private static final class Magnifier extends android.graphics.drawable.Drawable {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int size;
-        private int color = 0xff8e8e8e;
+        private int color = 0xff4a5560;
         Magnifier(int size) { this.size = size; p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); }
         void tint(int c) { if (c != color) { color = c; invalidateSelf(); } }
         @Override public void draw(Canvas c) {
@@ -326,10 +326,12 @@ final class NatTeslaCards {
             if (railV != null && railV.getVisibility() == View.VISIBLE && railV.getWidth() > 0 && railV.getLeft() + railV.getTranslationX() < W / 3f)
                 railClear = (int) (railV.getLeft() + railV.getTranslationX() + railV.getWidth()) + dp(a, 12);
             int minL = Math.max(mapLeft(content) + dp(a, 8), railClear);
-            layer.searchMove.place(layer.search, mode, head, minL, mr);
-            layer.turn.place(mode, head, minL, mr);
-            layer.eta.place(mode, head, minL, mr);
-            layer.speed.place(mode, head, minL, mr);
+            // V5.9.20: the cards used to stop at the rail / panel edge; let them go anywhere on the screen (not in column mode)
+            int dragL = col ? minL : 0, dragR = col ? mr : W;
+            layer.searchMove.place(layer.search, mode, head, dragL, dragR);
+            layer.turn.place(mode, head, dragL, dragR);
+            layer.eta.place(mode, head, dragL, dragR);
+            layer.speed.place(mode, head, dragL, dragR);
             FrameLayout.LayoutParams sq = (FrameLayout.LayoutParams) layer.search.getLayoutParams();
             int sLeft = 0, sRight = rightGap, sGrav = Gravity.TOP | Gravity.END;
             int sW = col ? dp(a, 310) : dp(a, 330);
@@ -493,7 +495,7 @@ final class NatTeslaCards {
     private static void style(Layer l, boolean dark) {
         Context c = l.getContext();
         int edge = dark ? 0x26ffffff : 0x1f000000;
-        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff8e8e8e;
+        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff4a5560;
         for (LinearLayout card : new LinearLayout[]{l.turn, l.eta, l.speed}) {
             // V5.8.0 (Claude): Minimal Luxury — matte glass, thin champagne-gold edge
             card.setBackground(NatLuxury.card(c, dark, 20));
@@ -588,7 +590,7 @@ final class NatTeslaCards {
         l.sign.setVisibility(limit > 0 ? View.VISIBLE : View.GONE);
         l.sign.set(limit, over);
         double soc = BydBatteryPatch.modelSoc();
-        String bat = Double.isFinite(soc) ? "   \u25CF " + Math.round(soc) + "%" : "";
+        String bat = ""; // V5.9.20: battery removed from the speed card
         android.text.SpannableString st = new android.text.SpannableString((kmh < 0 ? "" : kmh + " กม/ชม") + bat);
         if (!bat.isEmpty()) {
             int from = st.length() - bat.length();
@@ -696,9 +698,10 @@ final class NatTeslaCards {
             warnedVersion = tripVersion;
             android.widget.Toast.makeText(a, "คาดว่าแบตตอนถึง " + soc + "% ต่ำกว่าเป้า " + target + "% — แตะ ⚡ เพื่อดูที่ชาร์จ", android.widget.Toast.LENGTH_LONG).show();
         }
-        l.etaBattery.setTextColor(level);
+        int shownLevel = dark ? level : 0xff000000;   // V5.9.20: green is unreadable on the light card by day; night unchanged
+        l.etaBattery.setTextColor(shownLevel);
         l.etaBattery.setTypeface(Typeface.DEFAULT_BOLD);
-        l.batteryIcon.set(soc, level);
+        l.batteryIcon.set(soc, shownLevel);
         // V5.8.0 (Claude): the bar used to stop near 80 % because Maps' last readings before arrival were missing;
         // it now also follows the minutes left, never goes backwards, and finishes at 100 % on arrival.
         int mins = NatLuxury.minutes(r.duration);
@@ -1518,7 +1521,7 @@ final class NatTeslaCards {
 
     private static void editTrip(Activity a, java.util.List<Stop> work, boolean changed0) {
         boolean dark = ColorScheme.nightColors(a);
-        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff8e8e8e, line = dark ? 0x22ffffff : 0x14000000;
+        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff4a5560, line = dark ? 0x22ffffff : 0x14000000;
         final boolean[] changed = {changed0};
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -1634,6 +1637,18 @@ final class NatTeslaCards {
     }
 
     // ---- V5.9.3: Tesla-style floating panels (X at the top-left, title in the middle, opaque card) ----
+    private static boolean underSearch;
+
+    private static View findLayerView(View v, int depth) {
+        if (v == null || depth > 10) return null;
+        if (v instanceof Layer) return v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) { View r = findLayerView(g.getChildAt(i), depth + 1); if (r != null) return r; }
+        }
+        return null;
+    }
+
     private static android.app.Dialog teslaPanel(Activity a, String title, View body, int widthDp, int heightDp) {
         boolean dark = ColorScheme.nightColors(a);
         int ink = dark ? 0xfff2f3f5 : 0xff171a20;
@@ -1673,6 +1688,16 @@ final class NatTeslaCards {
             android.view.WindowManager.LayoutParams lp = w.getAttributes();
             lp.x = dp(a, 90);
             lp.y = NatSplitScreen.headerBottom(a) + dp(a, 24);
+            // V5.9.20: panels opened from the search box appear right under it, not at the far left of the screen
+            View lv = underSearch ? findLayerView(a.getWindow().peekDecorView(), 0) : null;
+            if (lv instanceof Layer && ((Layer) lv).search.isShown()) {
+                View sb = ((Layer) lv).search;
+                int[] at = new int[2];
+                sb.getLocationOnScreen(at);
+                int screenW = a.getResources().getDisplayMetrics().widthPixels;
+                lp.x = Math.max(dp(a, 8), Math.min(at[0], screenW - dp(a, widthDp) - dp(a, 8)));
+                lp.y = at[1] + sb.getHeight() + dp(a, 6);
+            }
             w.setAttributes(lp);
         }
         return d;
@@ -1680,7 +1705,7 @@ final class NatTeslaCards {
 
     private static void arrivalDialog(Activity a, Runnable after) {
         boolean dark = ColorScheme.nightColors(a);
-        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff8e8e8e;
+        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff4a5560;
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         TextView note = text(a, 14, false);
@@ -1829,7 +1854,7 @@ final class NatTeslaCards {
 
     private static void settingsPanel(Activity a, Runnable after) {
         boolean dark = ColorScheme.nightColors(a);
-        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff8e8e8e;
+        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff4a5560;
         LinearLayout list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);
         list.addView(switchRow(a, "แผนการเดินทาง (Trip Planner)", "เตือนและเสนอที่ชาร์จเมื่อแบตตอนถึงต่ำกว่าที่ตั้ง", "trip_planner", true, ink, sub));
@@ -1882,7 +1907,7 @@ final class NatTeslaCards {
     /** Tesla-style confirm: place name, blue "start" button, grey "add as stop". */
     private static void confirmPanel(Activity a, String name, Runnable start, Runnable addStop) {
         boolean dark = ColorScheme.nightColors(a);
-        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff8e8e8e;
+        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff4a5560;
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         TextView n = text(a, 17, true);
@@ -1915,7 +1940,7 @@ final class NatTeslaCards {
 
     private static void historyDialog(Activity a) {
         boolean dark = ColorScheme.nightColors(a);
-        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff8e8e8e, line = dark ? 0x22ffffff : 0x14000000;
+        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff4a5560, line = dark ? 0x22ffffff : 0x14000000;
         LinearLayout list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);
         try {
@@ -1975,8 +2000,11 @@ final class NatTeslaCards {
         l.turn.setOnClickListener(v -> {
             stepsOpen = !stepsOpen;
             // Maps builds its step list only when its own turn card is opened; open/close it in step with ours.
+            // V5.9.20: but if Maps already has the list laid out (the Navigation panel needs it), leave Maps' card alone,
+            // otherwise our tap closed it and only one row was left.
             View root = a.getWindow().peekDecorView();
-            View nativeCard = root == null ? null : findNative(root, "TurnCardContainerLayout", 0);
+            boolean haveList = root != null && !NatUpcomingTurns.read(root, new String[]{cur.distance(), cur.road}).isEmpty();
+            View nativeCard = root == null || haveList ? null : findNative(root, "TurnCardContainerLayout", 0);
             if (nativeCard != null) {
                 View click = nativeCard;
                 for (int i = 0; i < 3 && !click.isClickable() && click.getParent() instanceof View; i++) click = (View) click.getParent();
@@ -1990,7 +2018,7 @@ final class NatTeslaCards {
         java.util.List<String> rows;
         if (!stepsOpen) {
             // V5.8.1 (Claude): Tesla column always lists the next three turns when Maps has them laid out
-            rows = columnNow ? NatUpcomingTurns.read(root, new String[]{cur.distance(), cur.road}) : java.util.Collections.emptyList();
+            rows = NatUpcomingTurns.read(root, new String[]{cur.distance(), cur.road});   // V5.9.20: next 2-3 turns in every layout
             if (rows.isEmpty()) { l.steps.setVisibility(View.GONE); return; }
             if (rows.size() > 3) rows = rows.subList(0, 3);
         } else {
@@ -2005,7 +2033,7 @@ final class NatTeslaCards {
         if (key.equals(l.steps.getTag())) return;
         l.steps.setTag(key);
         l.steps.removeAllViews();
-        int ink = dark ? 0xffedf4fa : 0xff16222d, sub = dark ? 0xffa9b8c5 : 0xff5a6b78, line = dark ? 0x22ffffff : 0x14000000;
+        int ink = dark ? 0xffedf4fa : 0xff0b1218, sub = dark ? 0xffa9b8c5 : 0xff2f3a44, line = dark ? 0x22ffffff : 0x14000000;
         if (rows.isEmpty()) {
             TextView t = text(a, 14, false);
             t.setText("กำลังโหลดรายการเลี้ยว…");
@@ -2021,7 +2049,7 @@ final class NatTeslaCards {
             String[] parts = r.split(" · ", 2);
             LinearLayout row = new LinearLayout(a);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(dp(a, 46));
+            row.setMinimumHeight(dp(a, 54));
             Drawable stepArrow = NatUpcomingTurns.icon(r);
             if (stepArrow != null) {
                 // V5.9.18: the same arrow Maps draws for this step (left / right / slight / straight), in the card's ink
@@ -2033,11 +2061,11 @@ final class NatTeslaCards {
                 ap.rightMargin = dp(a, 12);
                 row.addView(ai, ap);
             }
-            TextView road = text(a, 15, false);
+            TextView road = text(a, 17, false);
             road.setText(parts.length > 1 ? parts[1].replace(" · ", " ") : r);
             road.setTextColor(ink);
             row.addView(road, new LinearLayout.LayoutParams(0, -2, 1));
-            TextView dist = text(a, 14, false);
+            TextView dist = text(a, 16, false);
             dist.setText(parts.length > 1 ? parts[0] : "");
             dist.setTextColor(sub);
             dist.setPadding(dp(a, 10), 0, 0, 0);
@@ -2072,7 +2100,7 @@ final class NatTeslaCards {
     private static void searchPanel(Activity a, boolean stop, java.util.function.Consumer<Stop> pick) {
         if (a.isFinishing() || a.isDestroyed()) return;
         boolean dark = ColorScheme.nightColors(a);
-        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff8e8e8e, line = dark ? 0x22ffffff : 0x14000000;
+        int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff4a5560, line = dark ? 0x22ffffff : 0x14000000;
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         LinearLayout fieldRow = new LinearLayout(a);
@@ -2260,7 +2288,8 @@ final class NatTeslaCards {
             dd[0].dismiss(); submit.accept(t);
             return true;
         });
-        dd[0] = teslaPanel(a, stop ? "เพิ่มจุดแวะ" : "ค้นหาตามเส้นทาง", box, 420, 0);
+        underSearch = !stop;
+        try { dd[0] = teslaPanel(a, stop ? "เพิ่มจุดแวะ" : "ค้นหาตามเส้นทาง", box, 420, 0); } finally { underSearch = false; }
         android.view.Window w = dd[0].getWindow();
         if (w != null) w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         dd[0].show();
@@ -2329,7 +2358,7 @@ final class NatTeslaCards {
         if (a.isFinishing() || a.isDestroyed()) return;
         if (pool.isEmpty()) { chargers(a); return; }
         boolean dk = ColorScheme.nightColors(a);
-        int ink = dk ? 0xfff2f3f5 : 0xff171a20, sub = dk ? 0xff9aa0a6 : 0xff8e8e8e, line = dk ? 0x22ffffff : 0x14000000;
+        int ink = dk ? 0xfff2f3f5 : 0xff171a20, sub = dk ? 0xff9aa0a6 : 0xff4a5560, line = dk ? 0x22ffffff : 0x14000000;
         // best three: fast DC first, then nearest (score = power capped at 150 kW minus a distance penalty)
         java.util.List<Integer> order = new java.util.ArrayList<>();
         for (int i = 0; i < pool.size(); i++) order.add(i);
@@ -2451,7 +2480,7 @@ final class NatTeslaCards {
                             + (kw > 0 ? String.format(Locale.ROOT, " · %s สูงสุด %.0f kW", kind, kw) : "");
                 }
                 boolean dk = ColorScheme.nightColors(a);
-                int ink = dk ? 0xfff2f3f5 : 0xff171a20, sub = dk ? 0xff9aa0a6 : 0xff8e8e8e, line = dk ? 0x22ffffff : 0x14000000;
+                int ink = dk ? 0xfff2f3f5 : 0xff171a20, sub = dk ? 0xff9aa0a6 : 0xff4a5560, line = dk ? 0x22ffffff : 0x14000000;
                 LinearLayout list = new LinearLayout(a);
                 list.setOrientation(LinearLayout.VERTICAL);
                 final android.app.Dialog[] pd = new android.app.Dialog[1];
