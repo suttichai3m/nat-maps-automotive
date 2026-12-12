@@ -122,7 +122,7 @@ final class NatTeslaCards {
             chargeBtn.setMinHeight(dp(c, 42));
             chargeBtn.setVisibility(View.GONE);
             chargeBtn.setClickable(true);
-            chargeBtn.setOnClickListener(v -> { if (c instanceof Activity) chargers((Activity) c); });
+            chargeBtn.setOnClickListener(v -> { if (c instanceof Activity) chargePlan((Activity) c); });
             LinearLayout.LayoutParams cbp = new LinearLayout.LayoutParams(-1, -2);
             cbp.topMargin = dp(c, 8);
             eta.addView(chargeBtn, cbp);
@@ -680,6 +680,7 @@ final class NatTeslaCards {
         String km = Double.isFinite(r.km) ? String.format(Locale.ROOT, "%.0f กม.", r.km) : "";
         String dur = r.duration == null ? "" : r.duration;
         l.etaMeta.setText((dur + (dur.isEmpty() || km.isEmpty() ? "" : " · ") + km).trim());
+        lastArrivalSoc = r.soc;
         String name = place(panel);
         if (name.isEmpty()) name = knownDestination(a);
         l.etaPlace.setText(name.isEmpty() ? "แบตเตอรี่เมื่อถึง" : name);
@@ -1276,6 +1277,7 @@ final class NatTeslaCards {
         menuRow(a, l.actions, "\u270E   แก้ไขทริปเดินทาง", ink, sub, v -> editTrip(a));
         menuRow(a, l.actions, "\u25AD   ตั้งแบตเมื่อถึง" + (arrivalTarget(a) > 0 ? " · " + arrivalTarget(a) + "%" : ""), ink, sub,
                 v -> arrivalDialog(a, () -> { l.actions.setTag(null); bindActions(a, l, panel, dark); }));
+        menuRow(a, l.actions, "\u26A1   แผนชาร์จ", ink, sub, v -> chargePlan(a));
         menuRow(a, l.actions, "\u2699   ตั้งค่า", ink, sub, v -> settingsPanel(a, () -> { l.actions.setTag(null); }));
         if (native_.isEmpty() || true) return; // V5.9.3: Maps' own icon row is not part of the Tesla menu
         LinearLayout row = new LinearLayout(a);
@@ -2298,6 +2300,130 @@ final class NatTeslaCards {
     }
 
     /** Chargers near the car from NAT's offline station database, nearest first, with distance and power. */
+    // ---- V5.9.19: Tesla-style charging plan (estimate): how much to add, which nearby chargers, tap to add as a stop ----
+    private static int lastArrivalSoc = -1;
+
+    private static void chargePlan(Activity a) {
+        if (a.isFinishing() || a.isDestroyed()) return;
+        final android.location.Location here = NatNearbyStations.location(a);
+        if (here == null) { chargers(a); return; }
+        final int arrival = lastArrivalSoc;
+        final int target = arrivalTarget(a) > 0 ? arrivalTarget(a) : 20;
+        NatPrediction.Snapshot snap = NatPrediction.freshSnapshot();
+        final double capKwh = snap != null && snap.capacity > 5 && snap.capacity < 300 ? snap.capacity : Double.NaN;
+        android.widget.Toast.makeText(a, "กำลังทำแผนชาร์จ…", android.widget.Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            java.util.List<NatNearbyStations.Station> rows;
+            try { rows = NatOfflineStations.nearby(a, here, "ALL"); }
+            catch (Exception e) { rows = java.util.Collections.emptyList(); }
+            final java.util.List<NatNearbyStations.Station> pool = rows.size() > 30 ? rows.subList(0, 30) : rows;
+            String[] named;
+            try { named = NatStationNames.resolve(a, here, pool); } catch (RuntimeException e) { named = null; }
+            final String[] names = named;
+            a.runOnUiThread(() -> showChargePlan(a, pool, names, arrival, target, capKwh));
+        }).start();
+    }
+
+    private static void showChargePlan(Activity a, java.util.List<NatNearbyStations.Station> pool, String[] names,
+                                       int arrival, int target, double capKwh) {
+        if (a.isFinishing() || a.isDestroyed()) return;
+        if (pool.isEmpty()) { chargers(a); return; }
+        boolean dk = ColorScheme.nightColors(a);
+        int ink = dk ? 0xfff2f3f5 : 0xff171a20, sub = dk ? 0xff9aa0a6 : 0xff8e8e8e, line = dk ? 0x22ffffff : 0x14000000;
+        // best three: fast DC first, then nearest (score = power capped at 150 kW minus a distance penalty)
+        java.util.List<Integer> order = new java.util.ArrayList<>();
+        for (int i = 0; i < pool.size(); i++) order.add(i);
+        final double[] kwOf = new double[pool.size()];
+        final boolean[] dcOf = new boolean[pool.size()];
+        for (int i = 0; i < pool.size(); i++) {
+            org.json.JSONObject pw = pool.get(i).data.optJSONObject("maxPowerKwByType");
+            double dc = pw == null ? 0 : pw.optDouble("DC", 0), ac = pw == null ? 0 : pw.optDouble("AC", 0);
+            dcOf[i] = dc > 0; kwOf[i] = dc > 0 ? dc : ac;
+        }
+        java.util.Collections.sort(order, (x, y) -> Double.compare(
+                Math.min(kwOf[y], 150) - pool.get(y).meters / 1000.0 * 4, Math.min(kwOf[x], 150) - pool.get(x).meters / 1000.0 * 4));
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView head = text(a, 16, true);
+        head.setSingleLine(false); head.setTextColor(ink);
+        int need = arrival < 0 ? -1 : Math.max(0, target - arrival);
+        String sum;
+        if (arrival < 0) sum = "ยังไม่มีเส้นทาง/ค่าแบตตอนถึง · แสดงที่ชาร์จที่ดีที่สุดใกล้รถ";
+        else if (need == 0) sum = "แบตถึงประมาณ " + arrival + "% (เป้า " + target + "%) · ไม่ต้องแวะชาร์จ แต่เลือกจุดสำรองได้";
+        else sum = "แบตถึงประมาณ " + arrival + "% ต่ำกว่าเป้า " + target + "% · ควรเพิ่มอย่างน้อย " + (need + 5) + "%"
+                + (Double.isFinite(capKwh) ? String.format(Locale.ROOT, " (≈ %.0f kWh)", capKwh * (need + 5) / 100.0) : "");
+        head.setText(sum);
+        box.addView(head);
+        TextView est = text(a, 12, false);
+        est.setSingleLine(false); est.setTextColor(sub); est.setPadding(0, dp(a, 4), 0, dp(a, 6));
+        est.setText("ค่าประมาณ ไม่ใช่ค่าจากรถหรือ Maps · เป็นสถานีใกล้รถตอนนี้ ไม่ได้เรียงตามเส้นทาง · ไม่ทราบว่าหัวชาร์จว่างไหม");
+        box.addView(est);
+        final android.app.Dialog[] pd = new android.app.Dialog[1];
+        int shown = 0;
+        for (int idx : order) {
+            if (shown >= 3) break;
+            shown++;
+            NatNearbyStations.Station st = pool.get(idx);
+            String nm = names != null && idx < names.length && names[idx] != null ? names[idx] : st.name.startsWith("Unknown") ? "สถานีชาร์จ" : st.name;
+            if (nm.length() > 34) nm = nm.substring(0, 32) + "…";
+            double kw = kwOf[idx];
+            String mins = "";
+            if (need > 0 && Double.isFinite(capKwh) && kw > 0) {
+                double avg = dcOf[idx] ? Math.min(kw, 150) * 0.6 : Math.min(kw, 11);
+                mins = String.format(Locale.ROOT, " · ชาร์จประมาณ %.0f นาที", capKwh * (need + 5) / 100.0 / avg * 60);
+            }
+            final String stopName = "\u26A1 " + nm;
+            View div = new View(a);
+            div.setBackgroundColor(line);
+            box.addView(div, new LinearLayout.LayoutParams(-1, 1));
+            LinearLayout r = new LinearLayout(a);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setMinimumHeight(dp(a, 66));
+            r.setClickable(true);
+            LinearLayout tx = new LinearLayout(a);
+            tx.setOrientation(LinearLayout.VERTICAL);
+            TextView t1 = text(a, 15, true);
+            t1.setText((shown == 1 ? "\u2605 " : "") + nm); t1.setTextColor(ink);
+            TextView t2 = text(a, 12, false);
+            t2.setText(String.format(Locale.ROOT, "%.1f กม.", st.meters / 1000f)
+                    + (kw > 0 ? String.format(Locale.ROOT, " · %s %.0f kW", dcOf[idx] ? "DC" : "AC", kw) : "") + mins);
+            t2.setTextColor(sub);
+            tx.addView(t1); tx.addView(t2);
+            r.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView add = text(a, 13, true);
+            add.setText("＋ แวะ"); add.setTextColor(0xff3e6ae1);
+            r.addView(add);
+            r.setOnClickListener(v -> {
+                pd[0].dismiss();
+                boolean guiding = NatNativeGuidance.hasRouteIdentity() || !NatNativeGuidance.verifiedIdle();
+                if (guiding) { addStopToTrip(a, new Stop(stopName, st.lat, st.lon)); }
+                else goTo(a, stopName, st.lat, st.lon);
+            });
+            box.addView(r);
+        }
+        TextView rm = text(a, 14, false);
+        rm.setText("ลบจุดชาร์จทั้งหมดออกจากทริป"); rm.setTextColor(sub); rm.setGravity(Gravity.CENTER);
+        rm.setMinHeight(dp(a, 48));
+        rm.setOnClickListener(v -> {
+            pd[0].dismiss();
+            java.util.List<Stop> trip = currentTrip(a), keep = new java.util.ArrayList<>();
+            for (Stop s0 : trip) if (s0.name == null || !s0.name.startsWith("\u26A1 ")) keep.add(s0);
+            if (keep.size() == trip.size()) { android.widget.Toast.makeText(a, "ไม่มีจุดชาร์จในทริป", android.widget.Toast.LENGTH_SHORT).show(); return; }
+            if (keep.isEmpty()) { android.widget.Toast.makeText(a, "เหลือแต่จุดชาร์จ — ไม่เปลี่ยนทริป", android.widget.Toast.LENGTH_SHORT).show(); return; }
+            applyTrip(a, keep);
+        });
+        box.addView(rm);
+        TextView all = text(a, 14, true);
+        all.setText("ดูสถานีชาร์จทั้งหมดใกล้รถ"); all.setTextColor(0xff3e6ae1); all.setGravity(Gravity.CENTER);
+        all.setMinHeight(dp(a, 44));
+        all.setOnClickListener(v -> { pd[0].dismiss(); chargers(a); });
+        box.addView(all);
+        android.widget.ScrollView sv = new android.widget.ScrollView(a);
+        sv.addView(box);
+        pd[0] = teslaPanel(a, "\u26A1 แผนชาร์จ", sv, 420, 460);
+        pd[0].show();
+    }
+
     private static void chargers(Activity a) {
         android.location.Location here = NatNearbyStations.location(a);
         if (here == null) { searchMaps(a, "สถานีชาร์จรถยนต์ไฟฟ้า"); return; }
