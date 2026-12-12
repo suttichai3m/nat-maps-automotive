@@ -167,7 +167,7 @@ final class NatTeslaCards {
             search.setTextSize(15);
             search.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
             searchIcon = new Magnifier(dp(c, 20));
-            search.setCompoundDrawablesRelative(searchIcon, null, null, null);
+            search.setCompoundDrawablesRelativeWithIntrinsicBounds(searchIcon, null, null, null);
             search.setCompoundDrawablePadding(dp(c, 12));
             search.setGravity(Gravity.CENTER_VERTICAL);
             search.setPadding(dp(c, 18), 0, dp(c, 18), 0);
@@ -256,6 +256,7 @@ final class NatTeslaCards {
                 content.addView(layer, new FrameLayout.LayoutParams(-1, -1));
             }
             layer.setVisibility(View.VISIBLE);
+            autoNavigation(a);
             android.content.SharedPreferences lp0 = a.getSharedPreferences("nat_luxury", 0);
             if (!lp0.getBoolean("layout_v5915", false)) {
                 NatLuxury.resetPositions(a); lp0.edit().putBoolean("layout_v5915", true).apply();
@@ -655,16 +656,32 @@ final class NatTeslaCards {
         }
     }
 
+    /** V5.9.17: Maps' trip panel gives no readable place name on the car, so use the destination NAT itself started. */
+    private static String lastDestName = "";
+    private static long lastDestAt = 0L;
+    private static String knownDestination(Context c) {
+        java.util.List<Stop> trip = loadTrip(c);
+        if (!trip.isEmpty()) {
+            String n = trip.get(trip.size() - 1).name;
+            if (n != null && !n.trim().isEmpty() && !n.matches("^-?[0-9.]+,\\s*-?[0-9.]+$")) return n.trim();
+        }
+        return lastDestName == null ? "" : lastDestName;
+    }
+
     private static void bindTrip(Activity a, Layer l, NatNavigationCard.RouteRead r, boolean dark) {
         boolean ok = r != null && !r.held;
         l.eta.setVisibility(ok ? View.VISIBLE : View.GONE);
-        if (!ok) return;
+        if (!ok) {
+            if (lastDestAt != 0L && android.os.SystemClock.elapsedRealtime() - lastDestAt > 120000L) { lastDestName = ""; lastDestAt = 0L; }
+            return;
+        }
         View panel = r.panel == null ? null : r.panel.get();
         l.etaTime.setText(r.eta == null ? "—" : r.eta);
         String km = Double.isFinite(r.km) ? String.format(Locale.ROOT, "%.0f กม.", r.km) : "";
         String dur = r.duration == null ? "" : r.duration;
         l.etaMeta.setText((dur + (dur.isEmpty() || km.isEmpty() ? "" : " · ") + km).trim());
         String name = place(panel);
+        if (name.isEmpty()) name = knownDestination(a);
         l.etaPlace.setText(name.isEmpty() ? "แบตเตอรี่เมื่อถึง" : name);
         Integer soc = r.soc < 0 ? null : r.soc;
         int ink = dark ? 0xffedf4fa : 0xff16222d;
@@ -988,6 +1005,10 @@ final class NatTeslaCards {
 
     /** Opens a small search box; the text goes to this Maps app as a geo: search, never to another app. */
     private static void open(Activity a, String uri) {
+        if (uri.startsWith("google.navigation:q=")) {
+            String q = android.net.Uri.decode(uri.substring("google.navigation:q=".length()).split("&")[0]);
+            if (!q.matches("^-?[0-9.]+,\\s*-?[0-9.]+$")) { lastDestName = q; lastDestAt = android.os.SystemClock.elapsedRealtime(); }
+        }
         if (uri.startsWith("google.navigation:") && !uri.contains("avoid=")) {
             android.content.SharedPreferences p = a.getSharedPreferences("nat_tesla_cards", 0);
             String av = (p.getBoolean("avoid_tolls", false) ? "t" : "") + (p.getBoolean("avoid_highways", false) ? "h" : "")
@@ -1748,12 +1769,69 @@ final class NatTeslaCards {
         return r;
     }
 
+    // ---- V5.9.17: Tesla "Automatic Navigation" (Home / Work typed on this screen; always asks, never starts by itself) ----
+    private static boolean autoNavAsked;
+    private static long firstUpdateAt = 0L;
+
+    private static String savedPlace(Context c, String key) {
+        return c.getSharedPreferences("nat_tesla_cards", 0).getString(key, "").trim();
+    }
+
+    private static void startNamed(Activity a, String label, String address) {
+        String uri = "google.navigation:q=" + android.net.Uri.encode(address);
+        boolean guiding = NatNativeGuidance.hasRouteIdentity() || !NatNativeGuidance.verifiedIdle();
+        Runnable go = () -> { saveTrip(a, java.util.Collections.singletonList(new Stop(label, Double.NaN, Double.NaN))); open(a, uri); lastDestName = label; };
+        if (!guiding) { go.run(); return; }
+        confirmPanel(a, label, () -> replaceRoute(a, go), () -> addStopToTrip(a, new Stop(address, Double.NaN, Double.NaN)));
+    }
+
+    private static void askAddress(Activity a, String key, String title, Runnable after) {
+        android.widget.EditText box = new android.widget.EditText(a);
+        box.setSingleLine(true);
+        box.setHint("ชื่อสถานที่ หรือที่อยู่");
+        box.setText(savedPlace(a, key));
+        box.setSelection(box.getText().length());
+        android.app.AlertDialog d = NatCockpitStyle.dialog(a).setTitle(title).setView(box)
+                .setNegativeButton("ยกเลิก", null)
+                .setNeutralButton("ลบ", (x, y) -> { a.getSharedPreferences("nat_tesla_cards", 0).edit().remove(key).apply(); after.run(); })
+                .setPositiveButton("บันทึก", (x, y) -> {
+                    a.getSharedPreferences("nat_tesla_cards", 0).edit().putString(key, box.getText().toString().trim()).apply();
+                    after.run();
+                }).create();
+        d.show();
+        box.requestFocus();
+        d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+    }
+
+    /** Called from update(): once per launch, only when switched on, a place is saved and Maps has no route. */
+    private static void autoNavigation(Activity a) {
+        if (autoNavAsked) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (firstUpdateAt == 0L) { firstUpdateAt = now; return; }
+        if (now - firstUpdateAt < 25000L) return;
+        android.content.SharedPreferences p = a.getSharedPreferences("nat_tesla_cards", 0);
+        if (!p.getBoolean("auto_nav", false)) { autoNavAsked = true; return; }
+        if (NatNativeGuidance.hasRouteIdentity() || !NatNativeGuidance.verifiedIdle() || !a.hasWindowFocus() || a.isFinishing()) return;
+        String home = savedPlace(a, "home_addr"), work = savedPlace(a, "work_addr");
+        if (home.isEmpty() && work.isEmpty()) { autoNavAsked = true; return; }
+        autoNavAsked = true;
+        boolean morning = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) < 12;
+        String first = morning ? (work.isEmpty() ? "home" : "work") : (home.isEmpty() ? "work" : "home");
+        String label = "work".equals(first) ? "ที่ทำงาน" : "บ้าน";
+        String addr = "work".equals(first) ? work : home;
+        NatCockpitStyle.dialog(a).setTitle("นำทางอัตโนมัติ")
+                .setMessage("ไปที่" + label + "ไหม?\n" + addr)
+                .setPositiveButton("➤ เริ่มการเดินทาง", (x, y) -> startNamed(a, label, addr))
+                .setNegativeButton("ไม่ใช่ตอนนี้", null).show();
+    }
+
     private static void settingsPanel(Activity a, Runnable after) {
         boolean dark = ColorScheme.nightColors(a);
         int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff8e8e8e;
         LinearLayout list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);
         list.addView(switchRow(a, "แผนการเดินทาง (Trip Planner)", "เตือนและเสนอที่ชาร์จเมื่อแบตตอนถึงต่ำกว่าที่ตั้ง", "trip_planner", true, ink, sub));
+        list.addView(switchRow(a, "นำทางอัตโนมัติ (Automatic Navigation)", "เปิดแอปแล้วถามว่าจะไปบ้าน/ที่ทำงาน (ก่อนเที่ยง = ที่ทำงาน) จะเริ่มก็ต่อเมื่อคุณกดเท่านั้น", "auto_nav", false, ink, sub));
         TextView hdr = text(a, 13, true);
         hdr.setText("NAT");
         hdr.setTextColor(sub);
@@ -1762,6 +1840,10 @@ final class NatTeslaCards {
         android.app.Dialog[] self = new android.app.Dialog[1];
         LinearLayout nat = new LinearLayout(a);
         nat.setOrientation(LinearLayout.VERTICAL);
+        menuRow(a, nat, "\uD83C\uDFE0   ที่อยู่บ้าน: " + (savedPlace(a, "home_addr").isEmpty() ? "ยังไม่ตั้ง" : savedPlace(a, "home_addr")), ink, sub,
+                v -> { self[0].dismiss(); askAddress(a, "home_addr", "ที่อยู่บ้าน", () -> settingsPanel(a, after)); });
+        menuRow(a, nat, "\uD83D\uDCBC   ที่อยู่ที่ทำงาน: " + (savedPlace(a, "work_addr").isEmpty() ? "ยังไม่ตั้ง" : savedPlace(a, "work_addr")), ink, sub,
+                v -> { self[0].dismiss(); askAddress(a, "work_addr", "ที่อยู่ที่ทำงาน", () -> settingsPanel(a, after)); });
         menuRow(a, nat, "\uD83D\uDDD3   ประวัติการเดินทาง", ink, sub, v -> historyDialog(a));
         menuRow(a, nat, "\u2699   ตัวเลือกเส้นทาง: เลี่ยงทางด่วน/ค่าผ่านทาง/ทางหลวง", ink, sub, v -> { self[0].dismiss(); pressSettings(a); });
         menuRow(a, nat, "\u21C4   เปิด Dashboard: " + (NatLuxury.column(a) ? "คอลัมน์ขวา" : "การ์ดบนแผนที่"), ink, sub, v -> {
@@ -2075,6 +2157,9 @@ final class NatTeslaCards {
         Runnable showRecents = () -> {
             list.removeAllViews();
             if (!stop) {
+                String hm = savedPlace(a, "home_addr"), wk = savedPlace(a, "work_addr");
+                if (!hm.isEmpty()) rows.row("\uD83C\uDFE0", "บ้าน", hm, "", () -> startNamed(a, "บ้าน", hm));
+                if (!wk.isEmpty()) rows.row("\uD83D\uDCBC", "ที่ทำงาน", wk, "", () -> startNamed(a, "ที่ทำงาน", wk));
                 android.widget.GridLayout grid = new android.widget.GridLayout(a);
                 grid.setColumnCount(3);
                 for (String[] cat : CATEGORIES) {
