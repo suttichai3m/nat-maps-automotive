@@ -1035,8 +1035,45 @@ final class NatTeslaCards {
      * Maps' own end-trip button, wait until the old route is gone, then open the new one. If the old route does not
      * end, nothing is sent (better than piling up stops).
      */
-    static void replaceRoute(Activity a, Runnable openNew) {
+    static void replaceRoute(Activity a, Runnable openNew) { replaceRoute(a, openNew, 0); }
+
+    private static void replaceRoute(Activity a, Runnable openNew0, int attempt) {
+        final Runnable openNew = () -> { openNew0.run(); watchNewTrip(a, openNew0, attempt); };
         if (NatNativeGuidance.verifiedIdle() && !NatNativeGuidance.hasRouteIdentity()) { openNew.run(); return; }
+        // V5.9.21: Maps' place card / search sheet covers its turn banner; close it first so "banner gone" means the trip ended
+        View r0 = a.getWindow().peekDecorView();
+        if (addStopVisible(r0)) {
+            ReportLog.i("NatTeslaCards", "replace: closing Maps' place sheet first");
+            try { a.onBackPressed(); } catch (RuntimeException ignored) { }
+            MAIN.postDelayed(() -> { if (!a.isFinishing() && !a.isDestroyed()) endThenOpen(a, openNew); }, 700);
+            return;
+        }
+        endThenOpen(a, openNew);
+    }
+
+    /** After opening the new trip: if Maps shows its "next stops / confirm" sheet it made a stop instead; cancel and redo once. */
+    private static void watchNewTrip(Activity a, Runnable openNew, int attempt) {
+        final long t0 = android.os.SystemClock.elapsedRealtime();
+        MAIN.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (a.isFinishing() || a.isDestroyed()) return;
+                if (stopsEditor(a.getWindow().peekDecorView())) {
+                    ReportLog.i("NatTeslaCards", "newTrip: Maps offered a stop instead (attempt " + attempt + "), cancelling");
+                    try { a.onBackPressed(); } catch (RuntimeException ignored) { }
+                    if (attempt < 1) {
+                        android.widget.Toast.makeText(a, "Maps จะเพิ่มเป็นจุดแวะ · ยกเลิกแล้ว กำลังจบทริปเดิมแล้วเริ่มใหม่อีกครั้ง…", android.widget.Toast.LENGTH_LONG).show();
+                        MAIN.postDelayed(() -> replaceRoute(a, openNew, attempt + 1), 900);
+                    } else {
+                        android.widget.Toast.makeText(a, "เริ่มทริปใหม่ไม่สำเร็จ · กด สิ้นสุด แล้วค้นหาอีกครั้ง (ไม่ได้เพิ่มจุดแวะ)", android.widget.Toast.LENGTH_LONG).show();
+                    }
+                    return;
+                }
+                if (android.os.SystemClock.elapsedRealtime() - t0 < 12000L) MAIN.postDelayed(this, 500);
+            }
+        }, 600);
+    }
+
+    private static void endThenOpen(Activity a, Runnable openNew) {
         final boolean pressed = pressEndTrip(a);
         ReportLog.i("NatTeslaCards", "replace: end-trip pressed=" + pressed);
         android.widget.Toast.makeText(a, pressed ? "กำลังจบเส้นทางเดิม แล้วจะเริ่มเส้นทางใหม่…"
@@ -1050,7 +1087,9 @@ final class NatTeslaCards {
                 View root = a.getWindow().peekDecorView();
                 long el = android.os.SystemClock.elapsedRealtime() - start;
                 boolean bannerGone = root == null || findNative(root, "TurnCardContainerLayout", 0) == null;
-                boolean idle = (NatNativeGuidance.verifiedIdle() && !NatNativeGuidance.hasRouteIdentity()) || (bannerGone && el > 1500);
+                // V5.9.21: a hidden banner only counts once no Maps place card is open (it hides the banner while the trip runs)
+                boolean idle = (NatNativeGuidance.verifiedIdle() && !NatNativeGuidance.hasRouteIdentity())
+                        || (bannerGone && el > 2500 && !addStopVisible(root) && !stopsEditor(root));
                 if (idle) {
                     ReportLog.i("NatTeslaCards", "replace: old trip gone after " + el + " ms, opening the new one");
                     android.widget.Toast.makeText(a, "เริ่มเส้นทางใหม่", android.widget.Toast.LENGTH_SHORT).show();
@@ -1136,11 +1175,7 @@ final class NatTeslaCards {
             // the other choice opens Maps' search where its own "add stop" button adds it to the current route.
             boolean guiding = NatNativeGuidance.hasRouteIdentity() || !NatNativeGuidance.verifiedIdle();
             if (!guiding) { open(a, "geo:0,0?q=" + android.net.Uri.encode(q)); return; }
-            NatCockpitStyle.dialog(a).setTitle("มีเส้นทางอยู่แล้ว")
-                    .setMessage("\"" + q + "\"\n\nแทนที่ปลายทางเดิม หรือเพิ่มเป็นจุดแวะ?")
-                    .setPositiveButton("➤ เริ่มการเดินทาง", (x, y) -> replaceRoute(a, () -> open(a, "google.navigation:q=" + android.net.Uri.encode(q))))
-                    .setNeutralButton("เพิ่มเป็นจุดแวะ", (x, y) -> open(a, "google.navigation:q=" + android.net.Uri.encode(q)))
-                    .setNegativeButton("ยกเลิก", null).show();
+            startFresh(a, q, "google.navigation:q=" + android.net.Uri.encode(q), new Stop(q, Double.NaN, Double.NaN)); // V5.9.21
         };
         box.setOnEditorActionListener((v, id, ev) -> { go.run(); return true; });
         d.show();
@@ -1223,22 +1258,48 @@ final class NatTeslaCards {
         }
     }
 
+    /** V5.9.21: any place picked anywhere starts a NEW trip (old trip and all its stops are ended). Never adds a stop. */
     private static void askAddOrReplace(Activity a, View addButton) {
         if (a.isFinishing() || a.isDestroyed()) return;
         final String name = placeName(addButton);
-        NatCockpitStyle.dialog(a).setTitle("ปลายทางใหม่")
-                .setMessage(name == null ? "เริ่มการเดินทางใหม่ หรือเพิ่มเป็นจุดแวะ?" : name + "\n\nเริ่มการเดินทางใหม่ หรือเพิ่มเป็นจุดแวะ?")
-                .setPositiveButton("➤ เริ่มการเดินทาง", (d, w) -> {
-                    if (name == null) {
-                        ReportLog.i("NatTeslaCards", "askAddOrReplace: no place name on the card, adding as a stop");
-                        android.widget.Toast.makeText(a, "อ่านชื่อสถานที่จากการ์ดไม่ได้ · เพิ่มเป็นจุดแวะแทน", android.widget.Toast.LENGTH_LONG).show();
-                        addButton.performClick(); return;
-                    }
-                    replaceRoute(a, () -> open(a, "google.navigation:q=" + android.net.Uri.encode(name)));
-                })
-                .setNeutralButton("＋ เพิ่มเป็นจุดแวะ", (d, w) -> addButton.performClick())
-                .setNegativeButton("ยกเลิก", null)
-                .show();
+        if (name == null || name.isEmpty()) {
+            ReportLog.i("NatTeslaCards", "newTrip: no place name on Maps' card, nothing done");
+            android.widget.Toast.makeText(a, "อ่านชื่อสถานที่ไม่ได้ · ค้นหาจากช่องค้นหาของ NAT แทน (จะไม่เพิ่มเป็นจุดแวะ)", android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        ReportLog.i("NatTeslaCards", "newTrip from Maps card: " + name);
+        startFresh(a, name, "google.navigation:q=" + android.net.Uri.encode(name), new Stop(name, Double.NaN, Double.NaN));
+    }
+
+    private static void startFresh(Activity a, String label, String uri, Stop stop) {
+        replaceRoute(a, () -> {
+            saveTrip(a, java.util.Collections.singletonList(stop));
+            open(a, uri);
+            lastDestName = label;
+            lastDestAt = android.os.SystemClock.elapsedRealtime();
+        });
+    }
+
+    private static boolean addStopVisible(View root) {
+        if (root == null) return false;
+        java.util.List<View> found = new java.util.ArrayList<>();
+        findAddStop(root, found, 0);
+        return !found.isEmpty();
+    }
+
+    /** Maps' "next stops / confirm" sheet: shown when Maps turned a new destination into a stop instead of a new trip. */
+    private static boolean stopsEditor(View root) {
+        if (root == null) return false;
+        java.util.List<TextView> all = new java.util.ArrayList<>();
+        texts(root, all, 0);
+        boolean title = false, confirm = false;
+        for (TextView t : all) {
+            if (!t.isShown() || t.getText() == null) continue;
+            String x = t.getText().toString().trim().toLowerCase(Locale.ROOT);
+            if (x.equals("จุดแวะถัดไป") || x.equals("next stops") || x.equals("จุดแวะ") || x.equals("stops")) title = true;
+            if (x.equals("ยืนยัน") || x.equals("confirm")) confirm = true;
+        }
+        return title && confirm;
     }
 
     // ---- V5.6.3 (Claude): Maps' own trip buttons (end, routes, add stop, overview) under the ETA card --------------
@@ -1276,7 +1337,6 @@ final class NatTeslaCards {
         l.actions.removeAllViews();
         // V5.9.3: exactly the four Tesla rows (Add Stop, Edit Trip, Set Arrival Energy, Settings)
         l.eta.bringToFront();
-        menuRow(a, l.actions, "\uFF0B   เพิ่มจุดแวะ", ink, sub, v -> askStop(a));
         menuRow(a, l.actions, "\u270E   แก้ไขทริปเดินทาง", ink, sub, v -> editTrip(a));
         menuRow(a, l.actions, "\u25AD   ตั้งแบตเมื่อถึง" + (arrivalTarget(a) > 0 ? " · " + arrivalTarget(a) + "%" : ""), ink, sub,
                 v -> arrivalDialog(a, () -> { l.actions.setTag(null); bindActions(a, l, panel, dark); }));
@@ -1809,7 +1869,7 @@ final class NatTeslaCards {
         boolean guiding = NatNativeGuidance.hasRouteIdentity() || !NatNativeGuidance.verifiedIdle();
         Runnable go = () -> { saveTrip(a, java.util.Collections.singletonList(new Stop(label, Double.NaN, Double.NaN))); open(a, uri); lastDestName = label; };
         if (!guiding) { go.run(); return; }
-        confirmPanel(a, label, () -> replaceRoute(a, go), () -> addStopToTrip(a, new Stop(address, Double.NaN, Double.NaN)));
+        replaceRoute(a, go); // V5.9.21: always a new trip
     }
 
     private static void askAddress(Activity a, String key, String title, Runnable after) {
@@ -2420,13 +2480,12 @@ final class NatTeslaCards {
             tx.addView(t1); tx.addView(t2);
             r.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
             TextView add = text(a, 13, true);
-            add.setText("＋ แวะ"); add.setTextColor(0xff3e6ae1);
+            add.setText("➤ ไป"); add.setTextColor(0xff3e6ae1);
             r.addView(add);
             r.setOnClickListener(v -> {
                 pd[0].dismiss();
                 boolean guiding = NatNativeGuidance.hasRouteIdentity() || !NatNativeGuidance.verifiedIdle();
-                if (guiding) { addStopToTrip(a, new Stop(stopName, st.lat, st.lon)); }
-                else goTo(a, stopName, st.lat, st.lon);
+                goTo(a, stopName, st.lat, st.lon); // V5.9.21: new trip to the charger
             });
             box.addView(r);
         }
@@ -2531,9 +2590,7 @@ final class NatTeslaCards {
         String uri = "google.navigation:q=" + lat + "," + lon;
         boolean guiding = NatNativeGuidance.hasRouteIdentity() || !NatNativeGuidance.verifiedIdle();
         if (!guiding) { saveTrip(a, java.util.Collections.singletonList(new Stop(name, lat, lon))); open(a, uri); return; }
-        confirmPanel(a, name,
-                () -> replaceRoute(a, () -> { saveTrip(a, java.util.Collections.singletonList(new Stop(name, lat, lon))); open(a, uri); }),
-                () -> addStopToTrip(a, new Stop(name, lat, lon)));
+        startFresh(a, name, uri, new Stop(name, lat, lon)); // V5.9.21: always a new trip, never a stop
 
     }
 }
