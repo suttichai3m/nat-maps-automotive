@@ -1242,6 +1242,7 @@ final class NatTeslaCards {
             if (root == null) return;
             java.util.List<View> found = new java.util.ArrayList<>();
             findAddStop(root, found, 0);
+            placeButtons(a, found.isEmpty() ? null : found.get(0));
             for (View b : found) {
                 if (GUARDED.containsKey(b)) continue;
                 GUARDED.put(b, Boolean.TRUE);
@@ -1259,6 +1260,69 @@ final class NatTeslaCards {
     }
 
     /** V5.9.21: any place picked anywhere starts a NEW trip (old trip and all its stops are ended). Never adds a stop. */
+    // ---- V5.9.22: on Maps' place card, NAT draws two real buttons over Maps' "add stop" pill (owner's mock-up):
+    //      green "เริ่มการเดินทาง" (new trip, ends the old one with all its stops) and cyan "เพิ่มจุดแวะ" (Maps' own add stop).
+    private static final String PLACE_BTNS = "nat_place_buttons";
+    private static java.lang.ref.WeakReference<View> placeTarget;
+
+    private static void placeButtons(Activity a, View mapsAdd) {
+        View dv = a.getWindow().peekDecorView();
+        if (!(dv instanceof ViewGroup)) return;
+        ViewGroup decor = (ViewGroup) dv;
+        View old = decor.findViewWithTag(PLACE_BTNS);
+        if (mapsAdd == null || !mapsAdd.isShown() || mapsAdd.getWidth() < dp(a, 120) || mapsAdd.getHeight() < dp(a, 30)) {
+            if (old != null && old.getVisibility() != View.GONE) old.setVisibility(View.GONE);
+            placeTarget = null;
+            return;
+        }
+        placeTarget = new java.lang.ref.WeakReference<>(mapsAdd);
+        LinearLayout row;
+        if (old instanceof LinearLayout) row = (LinearLayout) old;
+        else {
+            row = new LinearLayout(a);
+            row.setTag(PLACE_BTNS);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setClickable(true);
+            row.setElevation(dp(a, 12));
+            for (int k = 0; k < 2; k++) {
+                TextView b = new TextView(a);
+                b.setText(k == 0 ? "\u25B6  เริ่มการเดินทาง" : "\uFF0B  เพิ่มจุดแวะ");
+                b.setTextSize(17);
+                b.setTypeface(Typeface.DEFAULT_BOLD);
+                b.setGravity(Gravity.CENTER);
+                b.setSingleLine(true);
+                b.setTextColor(k == 0 ? 0xffffffff : 0xff06272b);
+                android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+                bg.setColor(k == 0 ? 0xff1fae3c : 0xff7fd6df);
+                bg.setCornerRadius(dp(a, 40));
+                b.setBackground(bg);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, k == 0 ? 1.15f : 1f);
+                if (k == 1) lp.leftMargin = dp(a, 8);
+                row.addView(b, lp);
+                final boolean start = k == 0;
+                b.setOnClickListener(v -> {
+                    View target = placeTarget == null ? null : placeTarget.get();
+                    v.getRootView().findViewWithTag(PLACE_BTNS).setVisibility(View.GONE);
+                    if (target == null) return;
+                    if (start) askAddOrReplace(a, target);
+                    else { ReportLog.i("NatTeslaCards", "placeButtons: add stop chosen"); target.performClick(); }
+                });
+            }
+            decor.addView(row, new FrameLayout.LayoutParams(1, 1));
+        }
+        int[] p = new int[2], d = new int[2];
+        mapsAdd.getLocationInWindow(p);
+        decor.getLocationInWindow(d);
+        ViewGroup.LayoutParams lp = row.getLayoutParams();
+        if (lp.width != mapsAdd.getWidth() || lp.height != mapsAdd.getHeight()) {
+            lp.width = mapsAdd.getWidth(); lp.height = mapsAdd.getHeight(); row.setLayoutParams(lp);
+        }
+        row.setX(p[0] - d[0]);
+        row.setY(p[1] - d[1]);
+        if (row.getVisibility() != View.VISIBLE) row.setVisibility(View.VISIBLE);
+        row.bringToFront();
+    }
+
     private static void askAddOrReplace(Activity a, View addButton) {
         if (a.isFinishing() || a.isDestroyed()) return;
         final String name = placeName(addButton);
@@ -1337,6 +1401,7 @@ final class NatTeslaCards {
         l.actions.removeAllViews();
         // V5.9.3: exactly the four Tesla rows (Add Stop, Edit Trip, Set Arrival Energy, Settings)
         l.eta.bringToFront();
+        menuRow(a, l.actions, "\uFF0B   เพิ่มจุดแวะ", ink, sub, v -> askStop(a));
         menuRow(a, l.actions, "\u270E   แก้ไขทริปเดินทาง", ink, sub, v -> editTrip(a));
         menuRow(a, l.actions, "\u25AD   ตั้งแบตเมื่อถึง" + (arrivalTarget(a) > 0 ? " · " + arrivalTarget(a) + "%" : ""), ink, sub,
                 v -> arrivalDialog(a, () -> { l.actions.setTag(null); bindActions(a, l, panel, dark); }));
