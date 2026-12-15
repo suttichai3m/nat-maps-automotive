@@ -202,10 +202,13 @@ final class NatLuxury {
     }
 
     // ---------------------------------------------------------------- card look
+    /** V5.9.23: day cards 20 % darker than the old 0xebebeb so they stand out on the white map in strong sun. */
+    static final int DAY_CARD = 0xf5bcbcbc;
+
     static android.graphics.drawable.GradientDrawable card(Context c, boolean dark, int radiusDp) {
         // V5.9.0: Tesla look — flat frosted card, no edge line. Day light grey, night black.
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-        g.setColor(dark ? 0xf2101114 : 0xf2ebebeb);   // V5.9.15: slightly translucent, like Tesla
+        g.setColor(dark ? 0xf2101114 : DAY_CARD);   // V5.9.15: slightly translucent, like Tesla
         g.setCornerRadius(dp(c, Math.min(radiusDp, 12)));
         return g;
     }
@@ -523,12 +526,8 @@ final class NatLuxury {
         }
         if (name == null || name.isEmpty()) { row.performClick(); return; }
         final String q = address == null ? name : name + " " + address;
-        NatCockpitStyle.dialog(a).setTitle("ไปที่")
-                .setMessage(name + (address == null ? "" : "\n" + address) + "\n\nเริ่มการเดินทางใหม่ หรือเพิ่มเป็นจุดแวะ?")
-                .setPositiveButton("➤ เริ่มการเดินทางใหม่", (d, w) -> NatTeslaCards.replaceRoute(a,
-                        () -> NatTeslaCards.openUri(a, "google.navigation:q=" + android.net.Uri.encode(q))))
-                .setNeutralButton("＋ เพิ่มเป็นจุดแวะ", (d, w) -> row.performClick())
-                .setNegativeButton("ยกเลิก", null)
-                .show();
+        // V5.9.23: every place picked in a search list starts a NEW trip straight away (the old trip and its stops are
+        // ended by the app). No question is asked; adding a stop is only ever the owner's own tap on "เพิ่มจุดแวะ".
+        NatTeslaCards.startNew(a, q, name);
     }
 }

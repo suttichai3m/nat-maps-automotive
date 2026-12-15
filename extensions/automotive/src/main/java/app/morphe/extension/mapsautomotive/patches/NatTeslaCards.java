@@ -40,6 +40,7 @@ final class NatTeslaCards {
         final TripBar progress;
         final View divider;
         final ImageView lanes;
+        final TextView laneHint;
         Layer(Context c) {
             super(c);
             setTag(TAG);
@@ -55,12 +56,12 @@ final class NatTeslaCards {
             LinearLayout row1 = new LinearLayout(c);
             row1.setGravity(Gravity.CENTER_VERTICAL);
             arrow = new GlowImage(c);
-            row1.addView(arrow, new LinearLayout.LayoutParams(dp(c, 58), dp(c, 64)));
+            row1.addView(arrow, new LinearLayout.LayoutParams(dp(c, 66), dp(c, 72)));
             LinearLayout text = new LinearLayout(c);
             text.setOrientation(LinearLayout.VERTICAL);
             text.setPadding(dp(c, 14), 0, 0, 0);
-            dist = text(c, 34, false);
-            street = text(c, 18, false);
+            dist = text(c, 40, false);
+            street = text(c, 21, false);
             text.addView(dist);
             text.addView(street);
             row1.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
@@ -68,21 +69,26 @@ final class NatTeslaCards {
             lanes = new ImageView(c);
             lanes.setAdjustViewBounds(true);
             lanes.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            lanes.setMinimumHeight(dp(c, 72));
+            lanes.setMinimumHeight(dp(c, 84));
             laneLabel = null;
             LinearLayout.LayoutParams laneParams = new LinearLayout.LayoutParams(-1, -2);
             laneParams.topMargin = dp(c, 8);
             laneParams.bottomMargin = dp(c, 8);
             turn.addView(lanes, laneParams);
+            // V5.9.23: when Maps draws no lane picture, say the lane in words from Maps' own instruction (e.g. "ใช้ช่องทางซ้าย")
+            laneHint = text(c, 21, true);
+            laneHint.setVisibility(View.GONE);
+            laneHint.setPadding(0, 0, 0, dp(c, 6));
+            turn.addView(laneHint, new LinearLayout.LayoutParams(-1, -2));
             LinearLayout row2 = new LinearLayout(c);
             row2.setGravity(Gravity.CENTER_VERTICAL);
             row2.setTag("then");
             arrow2 = new GlowImage(c);
             row2.addView(arrow2, new LinearLayout.LayoutParams(dp(c, 26), dp(c, 28)));
-            street2 = text(c, 17, false);
+            street2 = text(c, 20, false);
             street2.setPadding(dp(c, 12), 0, 0, 0);
             row2.addView(street2, new LinearLayout.LayoutParams(0, -2, 1));
-            dist2 = text(c, 17, false);
+            dist2 = text(c, 20, false);
             row2.addView(dist2);
             turn.addView(row2);
             // V5.7.1 (Claude): tap the turn card -> every upcoming turn, Tesla style
@@ -96,19 +102,19 @@ final class NatTeslaCards {
             eta.setOrientation(LinearLayout.VERTICAL);
             LinearLayout r1 = new LinearLayout(c);
             r1.setGravity(Gravity.CENTER_VERTICAL);
-            etaTime = text(c, 22, true);
+            etaTime = text(c, 26, true);
             r1.addView(etaTime, new LinearLayout.LayoutParams(0, -2, 1));
-            etaMeta = text(c, 17, false);
+            etaMeta = text(c, 20, false);
             r1.addView(etaMeta);
             eta.addView(r1);
             LinearLayout r2 = new LinearLayout(c);
             r2.setGravity(Gravity.CENTER_VERTICAL);
             r2.setPadding(0, dp(c, 6), 0, 0);
-            etaPlace = text(c, 16, false);
+            etaPlace = text(c, 19, false);
             r2.addView(etaPlace, new LinearLayout.LayoutParams(0, -2, 1));
             batteryIcon = new BatteryIcon(c);
             r2.addView(batteryIcon, new LinearLayout.LayoutParams(dp(c, 26), dp(c, 14)));
-            etaBattery = text(c, 17, false);
+            etaBattery = text(c, 20, false);
             etaBattery.setPadding(dp(c, 6), 0, 0, 0);
             r2.addView(etaBattery);
             eta.addView(r2);
@@ -132,7 +138,7 @@ final class NatTeslaCards {
             eta.addView(divider, lineParams);
             LinearLayout r3 = new LinearLayout(c);
             r3.setGravity(Gravity.CENTER_VERTICAL);
-            endLabel = text(c, 15, false);
+            endLabel = text(c, 18, false);
             endLabel.setText("สิ้นสุด");
             endLabel.setMinHeight(dp(c, 44));
             endLabel.setGravity(Gravity.CENTER);
@@ -158,13 +164,13 @@ final class NatTeslaCards {
             LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-1, -2);
             ap.topMargin = dp(c, 4);
             eta.addView(actions, ap);
-            addView(turn, new LayoutParams(dp(c, 310), -2, Gravity.TOP | Gravity.END));
-            addView(eta, new LayoutParams(dp(c, 330), -2, Gravity.BOTTOM | Gravity.END));
+            addView(turn, new LayoutParams(dp(c, 372), -2, Gravity.TOP | Gravity.END));
+            addView(eta, new LayoutParams(dp(c, 372), -2, Gravity.BOTTOM | Gravity.END));
             // V5.5.7 (Claude): Maps hides its search box while navigating; owner asked for a search button here.
             // V5.7.0 (Claude): Tesla-style "search along route" box above the turn card
             search = new TextView(c);
             search.setText("ค้นหาตามเส้นทาง");
-            search.setTextSize(15);
+            search.setTextSize(18);
             search.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
             searchIcon = new Magnifier(dp(c, 20));
             search.setCompoundDrawablesRelativeWithIntrinsicBounds(searchIcon, null, null, null);
@@ -176,13 +182,13 @@ final class NatTeslaCards {
             search.setClickable(true);
             search.setOnClickListener(v -> { if (c instanceof Activity) teslaSearch((Activity) c); });
             search.setOnTouchListener(searchMove);
-            addView(search, new LayoutParams(dp(c, 330), dp(c, 48), Gravity.TOP | Gravity.END));
+            addView(search, new LayoutParams(dp(c, 372), dp(c, 56), Gravity.TOP | Gravity.END));
             // V5.8.0 (Claude): speed limit sign + current speed
             speed = new NatLuxury.DragCard(c, "speed");
             speed.setGravity(Gravity.CENTER_VERTICAL);
             sign = new NatLuxury.Sign(c);
             speed.addView(sign, new LinearLayout.LayoutParams(dp(c, 56), dp(c, 56)));
-            speedText = text(c, 30, false);
+            speedText = text(c, 34, false);
             speedText.setPadding(dp(c, 12), 0, dp(c, 4), 0);
             speed.addView(speedText);
             speed.setVisibility(View.GONE);
@@ -304,7 +310,7 @@ final class NatTeslaCards {
                 layer.backdrop.setBackground(new android.graphics.drawable.ColorDrawable(dark ? 0xff0a0c0f : 0xfff7f3ea));
                 sp.gravity = Gravity.TOP | Gravity.END; sp.width = inner;
                 sp.setMargins(0, top, dp(a, 10), 0);
-                t.width = inner; t.setMargins(0, top + dp(a, 76), dp(a, 10), 0);
+                t.width = inner; t.setMargins(0, top + dp(a, 84), dp(a, 10), 0);
                 e.width = inner; e.setMargins(0, 0, dp(a, 10), dp(a, 14));
                 layer.setTranslationZ(9000);
             } else {
@@ -312,8 +318,8 @@ final class NatTeslaCards {
                 // the map (search, turn card, trip card, one width), with the icon rail on the left and the speed card top-left.
                 sp.gravity = Gravity.TOP | Gravity.START; sp.width = -2;
                 sp.setMargins(Math.max(mapLeft(content) + dp(a, 8), dp(a, 14 + 58 + 12)), top, 0, 0);
-                t.gravity = Gravity.TOP | Gravity.END; t.width = dp(a, 330); t.setMargins(0, top + dp(a, 60), rightGap, 0);
-                e.gravity = Gravity.BOTTOM | Gravity.END; e.width = dp(a, 330); e.setMargins(0, 0, rightGap, dp(a, 34));
+                t.gravity = Gravity.TOP | Gravity.END; t.width = CARD_W(a); t.setMargins(0, top + dp(a, 68), rightGap, 0);
+                e.gravity = Gravity.BOTTOM | Gravity.END; e.width = CARD_W(a); e.setMargins(0, 0, rightGap, dp(a, 34));
                 layer.setTranslationZ(0);
             }
             layer.backdrop.setLayoutParams(bd);
@@ -334,7 +340,7 @@ final class NatTeslaCards {
             layer.speed.place(mode, head, dragL, dragR);
             FrameLayout.LayoutParams sq = (FrameLayout.LayoutParams) layer.search.getLayoutParams();
             int sLeft = 0, sRight = rightGap, sGrav = Gravity.TOP | Gravity.END;
-            int sW = col ? dp(a, 310) : dp(a, 330);
+            int sW = col ? (W - mr) - dp(a, 20) : CARD_W(a);   // V5.9.23: search, turn and arrival cards share one width
             if (sq.topMargin != top || sq.rightMargin != sRight || sq.leftMargin != sLeft || sq.gravity != sGrav || sq.width != sW) {
                 sq.gravity = sGrav; sq.width = sW; sq.setMargins(sLeft, top, sRight, 0); layer.search.setLayoutParams(sq);
             }
@@ -343,6 +349,9 @@ final class NatTeslaCards {
             ReportLog.i("NatTeslaCards", "not drawn: " + display);
         }
     }
+
+    /** V5.9.23: the one width of the search box, the turn card and the arrival card. */
+    static int CARD_W(Context c) { return dp(c, 372); }
 
     private static final String NATIVE = "com.google.android.libraries.geo.navcore.turncard.views.";
     private static final String[] COVERED = {"TurnCardStepContainerLayout", "TurnCardLaneGuidanceListView",
@@ -428,10 +437,56 @@ final class NatTeslaCards {
         catch (RuntimeException e) { ReportLog.i("NatTeslaCards", "mirrorLanes skipped: " + e); return false; }
     }
 
+    /** V5.9.23: lane in words from Maps' instruction text; null when it names no lane. */
+    static String laneHintOf(String s) {
+        if (s == null) return null;
+        String t = s.toLowerCase(Locale.ROOT);
+        boolean left = t.contains("ช่องทางซ้าย") || t.contains("ช่องซ้าย") || t.contains("ชิดซ้าย") || t.contains("ซ้ายสุด")
+                || t.contains("left lane") || t.contains("keep left") || t.contains("left 2 lanes") || t.contains("left two lanes");
+        boolean right = t.contains("ช่องทางขวา") || t.contains("ช่องขวา") || t.contains("ชิดขวา") || t.contains("ขวาสุด")
+                || t.contains("right lane") || t.contains("keep right") || t.contains("right 2 lanes") || t.contains("right two lanes");
+        boolean mid = t.contains("ช่องทางกลาง") || t.contains("ช่องกลาง") || t.contains("middle lane") || t.contains("center lane");
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d)\\s*ช่องทาง").matcher(s);
+        String n = m.find() ? m.group(1) + " " : "";
+        if (mid) return "ช่องทางกลาง";
+        if (left && !right) return "\u25C0  ใช้" + (n.isEmpty() ? "" : " " + n) + "ช่องทางซ้าย";
+        if (right && !left) return "ใช้" + (n.isEmpty() ? "" : " " + n) + "ช่องทางขวา  \u25B6";
+        return null;
+    }
+
+    private static long laneDiagAt;
+    /** For the problem report: whether Maps' own lane view exists and is sized when no lanes are drawn. */
+    private static void laneDiag(View root) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (root == null || now - laneDiagAt < 8000) return;
+        laneDiagAt = now;
+        try {
+            View any = findAnyNative(root, "TurnCardLaneGuidanceListView", 0);
+            int items = -1;
+            if (any != null) {
+                for (java.lang.reflect.Field f : any.getClass().getDeclaredFields()) {
+                    if (java.util.List.class.isAssignableFrom(f.getType())) { f.setAccessible(true); Object o = f.get(any); items = o == null ? 0 : ((java.util.List<?>) o).size(); break; }
+                }
+            }
+            ReportLog.i("NatTeslaCards", "lanes: view=" + (any != null) + (any == null ? "" : " shown=" + any.isShown()
+                    + " size=" + any.getWidth() + "x" + any.getHeight() + " vis=" + any.getVisibility()) + " laneItems=" + items);
+        } catch (Exception ignored) { }
+    }
+
+    private static View findAnyNative(View view, String simpleName, int depth) {
+        if (depth > 30) return null;
+        if ((NATIVE + simpleName).equals(view.getClass().getName())) return view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) { View f = findAnyNative(group.getChildAt(i), simpleName, depth + 1); if (f != null) return f; }
+        }
+        return null;
+    }
+
     private static boolean mirrorLanesUnsafe(Activity a, Layer l, boolean dark) {
         View root = a.getWindow().peekDecorView();
         View source = root == null ? null : findNative(root, "TurnCardLaneGuidanceListView", 0);
-        if (source == null || source.getWidth() <= 0 || source.getHeight() <= 0) return false;
+        if (source == null || source.getWidth() <= 0 || source.getHeight() <= 0) { laneDiag(root); return false; }
         int w = source.getWidth(), h = source.getHeight();
         if (laneBitmap == null || laneBitmap.getWidth() != w || laneBitmap.getHeight() != h) {
             laneBitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
@@ -504,6 +559,7 @@ final class NatTeslaCards {
         }
         l.dist.setTextColor(ink);
         l.street.setTextColor(sub);
+        l.laneHint.setTextColor(ink);
         l.street2.setTextColor(sub);
         l.dist2.setTextColor(sub);
         l.etaTime.setTextColor(ink);
@@ -516,7 +572,7 @@ final class NatTeslaCards {
         l.progress.dark = dark;
         android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
         pill.setCornerRadius(dp(c, 10));
-        pill.setColor(dark ? 0xf2101114 : 0xf2ebebeb);
+        pill.setColor(dark ? 0xf2101114 : NatLuxury.DAY_CARD);
         l.search.setBackground(pill);
         l.search.setTextColor(sub);
         l.search.setElevation(dp(c, 3));
@@ -540,9 +596,12 @@ final class NatTeslaCards {
         l.street.setText(cur.road.isEmpty() ? cur.label() : cur.road);
         boolean hasLanes = mirrorLanes(a, l, dark);
         l.lanes.setVisibility(hasLanes ? View.VISIBLE : View.GONE);
+        String hint = hasLanes ? null : laneHintOf(cur.road + " " + cur.label());
+        l.laneHint.setText(hint == null ? "" : hint);
+        l.laneHint.setVisibility(hint == null ? View.GONE : View.VISIBLE);
         // V5.8.1 (Claude): lane picture grows when the turn is under 300 m
         double left = NatNavigationSummary.routeKm(cur.distance());
-        int laneH = dp(a, Double.isFinite(left) && left < 0.3 ? 104 : 72);   // V5.9.16: bigger lane row, easier to read while driving
+        int laneH = dp(a, Double.isFinite(left) && left < 0.3 ? 120 : 84);   // V5.9.16: bigger lane row, easier to read while driving
         ViewGroup.LayoutParams lp = l.lanes.getLayoutParams();
         if (hasLanes && lp != null && lp.height != laneH) { lp.height = laneH; l.lanes.setLayoutParams(lp); }
         View row2 = l.turn.findViewWithTag("then");
@@ -1076,18 +1135,20 @@ final class NatTeslaCards {
     private static void endThenOpen(Activity a, Runnable openNew) {
         final boolean pressed = pressEndTrip(a);
         ReportLog.i("NatTeslaCards", "replace: end-trip pressed=" + pressed);
-        android.widget.Toast.makeText(a, pressed ? "กำลังจบเส้นทางเดิม แล้วจะเริ่มเส้นทางใหม่…"
-                : "ไม่พบปุ่มจบของ Maps · กดออกจากการนำทางเอง แล้วระบบจะเริ่มเส้นทางใหม่ให้ต่อทันที", android.widget.Toast.LENGTH_LONG).show();
+        // V5.9.23: never ask the driver to end the trip by hand. If Maps' end button is hidden (a place card or search
+        // sheet is on top of it) the sheets are backed out of and the button is looked for again, a few times.
+        android.widget.Toast.makeText(a, "กำลังจบเส้นทางเดิม แล้วจะเริ่มเส้นทางใหม่…", android.widget.Toast.LENGTH_SHORT).show();
+        if (!pressed) dumpEndCandidates(a);
         final long start = android.os.SystemClock.elapsedRealtime();
         final int[] presses = {pressed ? 1 : 0};
-        final long limit = pressed ? 20000 : 45000;
+        final int[] backs = {0};
+        final long limit = 30000;
         MAIN.postDelayed(new Runnable() {
             @Override public void run() {
                 if (a.isFinishing() || a.isDestroyed()) return;
                 View root = a.getWindow().peekDecorView();
                 long el = android.os.SystemClock.elapsedRealtime() - start;
                 boolean bannerGone = root == null || findNative(root, "TurnCardContainerLayout", 0) == null;
-                // V5.9.21: a hidden banner only counts once no Maps place card is open (it hides the banner while the trip runs)
                 boolean idle = (NatNativeGuidance.verifiedIdle() && !NatNativeGuidance.hasRouteIdentity())
                         || (bannerGone && el > 2500 && !addStopVisible(root) && !stopsEditor(root));
                 if (idle) {
@@ -1096,17 +1157,51 @@ final class NatTeslaCards {
                     MAIN.postDelayed(openNew, 600);
                     return;
                 }
+                // Maps' end button hidden under a sheet / place card: back out of it (at most 3 times), then press again
+                if (presses[0] == 0 && backs[0] < 3 && el >= 700L * (backs[0] + 1)) {
+                    backs[0]++;
+                    ReportLog.i("NatTeslaCards", "replace: end button not visible, back " + backs[0]);
+                    try { a.onBackPressed(); } catch (RuntimeException ignored) { }
+                    MAIN.postDelayed(() -> { if (!a.isFinishing() && !a.isDestroyed() && pressEndTrip(a)) presses[0]++; }, 600);
+                } else if (presses[0] == 0 && el >= 700L * (backs[0] + 1)) {
+                    if (pressEndTrip(a)) presses[0]++;
+                    else if (el % 3 == 0) dumpEndCandidates(a);
+                }
                 // a first tap can be swallowed (a menu, a sheet): press again every 2.5 s, at most 4 times
-                if (presses[0] < 4 && el >= 2500L * Math.max(1, presses[0])) {
+                if (presses[0] > 0 && presses[0] < 4 && el >= 2500L * presses[0]) {
                     presses[0]++;
                     ReportLog.i("NatTeslaCards", "replace: end-trip pressed again=" + pressEndTrip(a));
                 }
                 if (el < limit) { MAIN.postDelayed(this, 500); return; }
                 ReportLog.i("NatTeslaCards", "replace: gave up after " + el + " ms");
-                android.widget.Toast.makeText(a, "จบเส้นทางเดิมไม่สำเร็จ · กดออกจากการนำทางของ Maps แล้วเลือกปลายทางใหม่อีกครั้ง",
+                dumpEndCandidates(a);
+                android.widget.Toast.makeText(a, "จบเส้นทางเดิมไม่สำเร็จ · ลองกดค้นหาอีกครั้ง (ไม่ได้เพิ่มจุดแวะ)",
                         android.widget.Toast.LENGTH_LONG).show();
             }
         }, 800);
+    }
+
+    /** For the problem report: the short clickable labels on screen, so a missed end button can be named next time. */
+    private static void dumpEndCandidates(Activity a) {
+        try {
+            View root = a.getWindow().peekDecorView();
+            java.util.List<String> labels = new java.util.ArrayList<>();
+            collectLabels(root, labels, 0);
+            ReportLog.i("NatTeslaCards", "end button not found; short labels on screen: " + labels);
+        } catch (RuntimeException ignored) { }
+    }
+
+    private static void collectLabels(View v, java.util.List<String> out, int depth) {
+        if (v == null || depth > 40 || out.size() > 60 || !v.isShown() || v instanceof Layer) return;
+        CharSequence t = v instanceof TextView ? ((TextView) v).getText() : null;
+        CharSequence d = v.getContentDescription();
+        for (CharSequence c : new CharSequence[]{t, d}) {
+            if (c != null && c.length() > 0 && c.length() <= 24) { out.add(c.toString()); break; }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) collectLabels(g.getChildAt(i), out, depth + 1);
+        }
     }
 
     /** Taps the text with an end word (จบ / end / exit / ออก) inside Maps' trip card: the match NAT's own "สิ้นสุด" uses. */
@@ -1146,7 +1241,7 @@ final class NatTeslaCards {
             String t = c.toString().trim().toLowerCase(Locale.ROOT);
             if (t.length() == 0 || t.length() > 30) continue;
             if (t.contains("จบการเดินทาง") || t.contains("ออกจากการนำทาง") || t.contains("สิ้นสุดการนำทาง")
-                    || t.equals("จบ") || t.contains("end trip") || t.contains("exit navigation") || t.equals("exit")) {
+                    || t.equals("จบ") || t.equals("สิ้นสุด") || t.contains("end trip") || t.contains("exit navigation") || t.equals("exit") || t.equals("end")) {
                 View target = v;
                 for (int i = 0; i < 4 && !target.isClickable() && target.getParent() instanceof View; i++) target = (View) target.getParent();
                 if (target.isClickable()) return target;
@@ -1264,6 +1359,25 @@ final class NatTeslaCards {
     //      green "เริ่มการเดินทาง" (new trip, ends the old one with all its stops) and cyan "เพิ่มจุดแวะ" (Maps' own add stop).
     private static final String PLACE_BTNS = "nat_place_buttons";
     private static java.lang.ref.WeakReference<View> placeTarget;
+    private static final java.util.WeakHashMap<View, Boolean> PILLS = new java.util.WeakHashMap<>();
+
+    /** Keeps Maps' own add-stop pill at alpha 0 on every frame, so only NAT's two buttons are seen. */
+    private static void hidePill(View pill) {
+        if (pill.getAlpha() != 0f) pill.setAlpha(0f);
+        if (PILLS.containsKey(pill)) return;
+        PILLS.put(pill, Boolean.TRUE);
+        final java.lang.ref.WeakReference<View> ref = new java.lang.ref.WeakReference<>(pill);
+        pill.getViewTreeObserver().addOnPreDrawListener(() -> {
+            View v = ref.get();
+            if (v != null && PILLS.containsKey(v) && v.getAlpha() != 0f) v.setAlpha(0f);
+            return true;
+        });
+    }
+
+    /** V5.9.23: a place picked in NAT's own lists starts a NEW trip at once (old trip and its stops are ended); no question asked. */
+    static void startNew(Activity a, String query, String label) {
+        startFresh(a, label, "google.navigation:q=" + android.net.Uri.encode(query), new Stop(label, Double.NaN, Double.NaN));
+    }
 
     private static void placeButtons(Activity a, View mapsAdd) {
         View dv = a.getWindow().peekDecorView();
@@ -1272,10 +1386,13 @@ final class NatTeslaCards {
         View old = decor.findViewWithTag(PLACE_BTNS);
         if (mapsAdd == null || !mapsAdd.isShown() || mapsAdd.getWidth() < dp(a, 120) || mapsAdd.getHeight() < dp(a, 30)) {
             if (old != null && old.getVisibility() != View.GONE) old.setVisibility(View.GONE);
+            View was = placeTarget == null ? null : placeTarget.get();
+            if (was != null) { PILLS.remove(was); was.setAlpha(1f); }
             placeTarget = null;
             return;
         }
         placeTarget = new java.lang.ref.WeakReference<>(mapsAdd);
+        hidePill(mapsAdd);   // V5.9.23: Maps' own pill stays under NAT's two buttons (still clickable by code), never seen
         LinearLayout row;
         if (old instanceof LinearLayout) row = (LinearLayout) old;
         else {
