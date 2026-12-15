@@ -1113,6 +1113,7 @@ final class NatTeslaCards {
     /** After opening the new trip: if Maps shows its "next stops / confirm" sheet it made a stop instead; cancel and redo once. */
     private static void watchNewTrip(Activity a, Runnable openNew, int attempt) {
         final long t0 = android.os.SystemClock.elapsedRealtime();
+        final boolean[] pillTapped = {false};
         MAIN.postDelayed(new Runnable() {
             @Override public void run() {
                 if (a.isFinishing() || a.isDestroyed()) return;
@@ -1127,9 +1128,35 @@ final class NatTeslaCards {
                     }
                     return;
                 }
-                if (android.os.SystemClock.elapsedRealtime() - t0 < 12000L) MAIN.postDelayed(this, 500);
+                // V5.9.25: with a trip still known to Maps, the new destination arrives as a preview with Maps' own pill
+                // "เริ่มเส้นทางใหม่" waiting for a tap. If nobody taps it the OLD trip simply keeps running.
+                View root = a.getWindow().peekDecorView();
+                View pill = root == null ? null : findStartPill(root, 0);
+                if (pill != null && !pillTapped[0]) {
+                    pillTapped[0] = true;
+                    ReportLog.i("NatTeslaCards", "newTrip: tapping Maps' start pill");
+                    android.widget.Toast.makeText(a, "ยืนยันเริ่มเส้นทางใหม่", android.widget.Toast.LENGTH_SHORT).show();
+                    View t = pill;
+                    while (t != null && !t.isClickable() && t.getParent() instanceof View) t = (View) t.getParent();
+                    if (t != null) t.performClick();
+                }
+                if (android.os.SystemClock.elapsedRealtime() - t0 < 20000L) MAIN.postDelayed(this, 500);
             }
         }, 600);
+    }
+
+    /** Maps' own confirm button after a destination is opened while a trip runs. */
+    private static View findStartPill(View v, int depth) {
+        if (v == null || depth > 40 || !v.isShown() || v instanceof Layer) return null;
+        if (v instanceof TextView) {
+            String t = ((TextView) v).getText().toString().trim().toLowerCase(Locale.ROOT);
+            if (t.equals("เริ่มเส้นทางใหม่") || t.equals("เริ่มนำทาง") || t.equals("start new route") || t.equals("start")) return v;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) { View f = findStartPill(g.getChildAt(i), depth + 1); if (f != null) return f; }
+        }
+        return null;
     }
 
     private static void endThenOpen(Activity a, Runnable openNew) {
@@ -1157,13 +1184,9 @@ final class NatTeslaCards {
                     MAIN.postDelayed(openNew, 600);
                     return;
                 }
-                // Maps' end button hidden under a sheet / place card: back out of it (at most 3 times), then press again
-                if (presses[0] == 0 && backs[0] < 3 && el >= 700L * (backs[0] + 1)) {
-                    backs[0]++;
-                    ReportLog.i("NatTeslaCards", "replace: end button not visible, back " + backs[0]);
-                    try { a.onBackPressed(); } catch (RuntimeException ignored) { }
-                    MAIN.postDelayed(() -> { if (!a.isFinishing() && !a.isDestroyed() && pressEndTrip(a)) presses[0]++; }, 600);
-                } else if (presses[0] == 0 && el >= 700L * (backs[0] + 1)) {
+                // V5.9.25: NO back presses here: a back on Maps' root screen closes Maps (seen on the car in V5.9.23).
+                // Keep looking for Maps' end button and press it as soon as it is on screen.
+                if (presses[0] == 0 && el >= 700) {
                     if (pressEndTrip(a)) presses[0]++;
                     else if (el % 3 == 0) dumpEndCandidates(a);
                 }
