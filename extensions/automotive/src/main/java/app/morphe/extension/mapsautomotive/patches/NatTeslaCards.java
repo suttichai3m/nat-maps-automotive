@@ -345,6 +345,7 @@ final class NatTeslaCards {
                 sq.gravity = sGrav; sq.width = sW; sq.setMargins(sLeft, top, sRight, 0); layer.search.setLayoutParams(sq);
             }
             layer.setElevation(dp(a, 6));
+            placeGoogleCard(a, layer, dark, cAt[0] + W - rightGap, cAt[1] + top + dp(a, 68));
         } catch (RuntimeException display) {
             ReportLog.i("NatTeslaCards", "not drawn: " + display);
         }
@@ -396,25 +397,98 @@ final class NatTeslaCards {
         if (root == null) return;
         java.util.List<View> views = new java.util.ArrayList<>();
         collect(root, 0, views);
+        // V5.9.26: Maps' own turn card stays VISIBLE next to the NAT turn card (owner wants both at once); it is restyled
+        // and placed by placeGoogleCard(). Anything an older build hid is shown again.
         for (View view : views) {
-            boolean container = view.getClass().getName().endsWith("TurnCardContainerLayout");
-            if (container) {
-                // V5.5.7 (Claude): the whole green banner goes see-through. An empty clip hid it too, but then its text
-                // was no longer "visible" to the route reader and the turn card lost its arrow. Alpha keeps it readable;
-                // a pre-draw hook puts alpha back to 0 whenever Maps re-animates the banner.
-                if (view.getClipBounds() != null) view.setClipBounds(null);
-                if (view.getAlpha() != (cover ? 0f : 1f)) view.setAlpha(cover ? 0f : 1f);
-                if (cover) holdHidden(view);
-            } else {
-                if (view.getAlpha() != (cover ? 0f : 1f)) view.setAlpha(cover ? 0f : 1f);
-            }
-            if (cover) COVERED_VIEWS.put(view, Boolean.TRUE);
+            if (view.getAlpha() != 1f) view.setAlpha(1f);
+            COVERED_VIEWS.remove(view);
         }
         View eta = route == null || route.panel == null ? null : route.panel.get();
         if (eta != null) { eta.setAlpha(cover ? 0f : 1f); if (cover) COVERED_VIEWS.put(eta, Boolean.TRUE); }
         if (!cover) {
             for (View view : new java.util.ArrayList<>(COVERED_VIEWS.keySet())) if (view != null) { view.setAlpha(1f); view.setClipBounds(null); }
             COVERED_VIEWS.clear();
+        }
+    }
+
+    private static final java.util.WeakHashMap<View, Boolean> GCARD = new java.util.WeakHashMap<>();
+    private static int gcRight, gcTop, gcW;
+    private static final java.util.WeakHashMap<View, Boolean> GSTYLED = new java.util.WeakHashMap<>();
+
+    /**
+     * V5.9.26: Maps' own green turn card (arrow, distance, street, lane arrows, mic) shown together with the NAT turn card:
+     * same width as the other cards, same card colour and ink, right-aligned under the NAT turn card.
+     */
+    private static void placeGoogleCard(Activity a, Layer layer, boolean dark, int rightScreen, int fallbackTopScreen) {
+        try {
+            View root = a.getWindow().peekDecorView();
+            View card = root == null ? null : findNative(root, "TurnCardContainerLayout", 0);
+            if (card == null || card.getWidth() <= 0) return;
+            int top = fallbackTopScreen;
+            if (layer.turn.getVisibility() == View.VISIBLE && layer.turn.getHeight() > 0) {
+                int[] tl = new int[2]; layer.turn.getLocationOnScreen(tl);
+                top = tl[1] + layer.turn.getHeight() + dp(a, 10);
+            }
+            gcRight = rightScreen; gcTop = top; gcW = CARD_W(a);
+            card.setAlpha(1f);
+            restyleGoogle(card, card, dark, 0);
+            if (!GCARD.containsKey(card)) {
+                GCARD.put(card, Boolean.TRUE);
+                final java.lang.ref.WeakReference<View> ref = new java.lang.ref.WeakReference<>(card);
+                card.getViewTreeObserver().addOnPreDrawListener(() -> {
+                    View v = ref.get();
+                    if (v != null && v.isShown()) {
+                        android.view.ViewGroup.LayoutParams lp = v.getLayoutParams();
+                        if (lp != null && lp.width != gcW) { lp.width = gcW; v.setLayoutParams(lp); }
+                        int[] at = new int[2]; v.getLocationOnScreen(at);
+                        int dx = (gcRight - v.getWidth()) - at[0], dy = gcTop - at[1];
+                        if (Math.abs(dx) > 1) v.setTranslationX(v.getTranslationX() + dx);
+                        if (Math.abs(dy) > 1) v.setTranslationY(v.getTranslationY() + dy);
+                    }
+                    return true;
+                });
+            }
+        } catch (RuntimeException e) { ReportLog.i("NatTeslaCards", "googleCard skipped: " + e); }
+    }
+
+    private static android.graphics.ColorMatrixColorFilter googleInk(boolean dark) {
+        int ink = dark ? 0xfff2f3f5 : 0xff171a20;
+        float r = (ink >> 16) & 0xff, g = (ink >> 8) & 0xff, b = ink & 0xff;
+        // colour = card ink; opacity = Maps' own opacity, lowered for pixels darker than white so the lanes to use stay brightest
+        return new android.graphics.ColorMatrixColorFilter(new float[]{
+                0, 0, 0, 0, r,
+                0, 0, 0, 0, g,
+                0, 0, 0, 0, b,
+                0.45f, 0.885f, 0.165f, 1f, -382.5f});
+    }
+
+    private static void restyleGoogle(View root, View v, boolean dark, int depth) {
+        if (v == null || depth > 25) return;
+        Context c = v.getContext();
+        int ink = dark ? 0xfff2f3f5 : 0xff171a20;
+        if (v == root) {
+            Boolean done = GSTYLED.get(v);
+            if (done == null || done != dark) { GSTYLED.put(v, dark); v.setBackground(NatLuxury.card(c, dark, 20)); }
+            v.setElevation(dp(c, 3));
+        } else if (v.getWidth() >= dp(c, 150) && v.getBackground() != null) {
+            v.setBackground(null);   // Maps' green bands; the card colour comes from the container
+        }
+        if (v instanceof TextView) {
+            ((TextView) v).setTextColor(ink);
+        } else if (v instanceof android.widget.ImageView) {
+            ((android.widget.ImageView) v).setColorFilter(googleInk(dark));
+        } else if (!(v instanceof ViewGroup) && v.getClass().getName().startsWith(NATIVE)) {
+            Boolean done = GSTYLED.get(v);
+            if (done == null || done != dark) {
+                GSTYLED.put(v, dark);
+                android.graphics.Paint p = new android.graphics.Paint();
+                p.setColorFilter(googleInk(dark));
+                v.setLayerType(View.LAYER_TYPE_HARDWARE, p);
+            }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) restyleGoogle(root, g.getChildAt(i), dark, depth + 1);
         }
     }
 
