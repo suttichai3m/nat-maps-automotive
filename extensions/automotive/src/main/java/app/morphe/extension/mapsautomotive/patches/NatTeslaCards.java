@@ -412,7 +412,8 @@ final class NatTeslaCards {
     }
 
     private static final java.util.WeakHashMap<View, Boolean> GCARD = new java.util.WeakHashMap<>();
-    private static int gcRight, gcTop, gcW;
+    private static long gcLogAt;
+    private static int gcRight, gcTop, gcW, gcMinH;
     private static final java.util.WeakHashMap<View, Boolean> GSTYLED = new java.util.WeakHashMap<>();
 
     /**
@@ -429,7 +430,15 @@ final class NatTeslaCards {
                 int[] tl = new int[2]; layer.turn.getLocationOnScreen(tl);
                 top = tl[1] + layer.turn.getHeight() + dp(a, 10);
             }
-            gcRight = rightScreen; gcTop = top; gcW = CARD_W(a);
+            gcRight = rightScreen; gcTop = top; gcW = CARD_W(a); gcMinH = Math.max(layer.turn.getHeight(), dp(a, 120));
+            if (System.currentTimeMillis() - gcLogAt > 8000) {
+                gcLogAt = System.currentTimeMillis();
+                StringBuilder sb = new StringBuilder("googleCard: " + card.getWidth() + "x" + card.getHeight() + " clip=" + card.getClipBounds()
+                        + " children=");
+                if (card instanceof ViewGroup) { ViewGroup g = (ViewGroup) card; for (int i = 0; i < g.getChildCount(); i++) { View ch = g.getChildAt(i);
+                    sb.append(ch.getClass().getSimpleName()).append('[').append(ch.getWidth()).append('x').append(ch.getHeight()).append(" v=").append(ch.getVisibility()).append(" a=").append(ch.getAlpha()).append("] "); } }
+                ReportLog.i("NatTeslaCards", sb.toString());
+            }
             card.setAlpha(1f);
             restyleGoogle(card, card, dark, 0);
             if (!GCARD.containsKey(card)) {
@@ -438,8 +447,17 @@ final class NatTeslaCards {
                 card.getViewTreeObserver().addOnPreDrawListener(() -> {
                     View v = ref.get();
                     if (v != null && v.isShown()) {
+                        // V5.9.27: Maps clips this banner to a thin strip (only the lane row showed on the car) - lift the clip
+                        // on the banner and every parent, and make it as wide and at least as tall as the NAT turn card.
+                        if (v.getClipBounds() != null) v.setClipBounds(null);
+                        for (android.view.ViewParent pp = v.getParent(); pp instanceof ViewGroup; pp = pp.getParent()) {
+                            ViewGroup pg = (ViewGroup) pp; if (pg.getClipChildren()) pg.setClipChildren(false);
+                            if (pg == v.getRootView()) break;
+                        }
+                        if (v instanceof ViewGroup) { ViewGroup vg = (ViewGroup) v; vg.setClipChildren(false); vg.setClipToPadding(false); }
                         android.view.ViewGroup.LayoutParams lp = v.getLayoutParams();
-                        if (lp != null && lp.width != gcW) { lp.width = gcW; v.setLayoutParams(lp); }
+                        if (lp != null && (lp.width != gcW || lp.height != -2)) { lp.width = gcW; lp.height = -2; v.setLayoutParams(lp); }
+                        if (v.getMinimumHeight() != gcMinH) v.setMinimumHeight(gcMinH);
                         int[] at = new int[2]; v.getLocationOnScreen(at);
                         int dx = (gcRight - v.getWidth()) - at[0], dy = gcTop - at[1];
                         if (Math.abs(dx) > 1) v.setTranslationX(v.getTranslationX() + dx);
