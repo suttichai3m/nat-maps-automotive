@@ -173,7 +173,11 @@ public final class HomeWorkShortcuts {
                 Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:place=" + place))
                         .setClassName(context.getPackageName(), MAPS_ACTIVITY);
                 if (activity == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                (activity != null ? activity : context).startActivity(intent);
+                // V5.9.24: a trip that is running is ended first (new trip, never a stop); with no trip it opens at once
+                if (activity != null) {
+                    final Activity host = activity; final Intent go = intent;
+                    NatTeslaCards.replaceRoute(host, () -> host.startActivity(go));
+                } else context.startActivity(intent);
                 taps++;
                 lastTap = place;
                 ReportLog.i(TAG, place + " tapped, Maps' route to it requested");
