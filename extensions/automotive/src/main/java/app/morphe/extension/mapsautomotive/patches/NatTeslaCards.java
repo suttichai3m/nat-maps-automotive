@@ -498,8 +498,8 @@ final class NatTeslaCards {
             Boolean done = GSTYLED.get(v);
             if (done == null || done != dark) { GSTYLED.put(v, dark); v.setBackground(NatLuxury.card(c, dark, 20)); }
             v.setElevation(dp(c, 3));
-        } else if (v.getWidth() >= dp(c, 150) && v.getBackground() != null) {
-            v.setBackground(null);   // Maps' green bands; the card colour comes from the container
+        } else if (v.getBackground() != null && !(v instanceof android.widget.ImageView && v.getWidth() < dp(c, 70))) {
+            v.setBackground(null);   // V5.9.29: every Maps band, the green 'then' strip included; the card colour comes from the container
         }
         if (v instanceof TextView) {
             ((TextView) v).setTextColor(ink);
@@ -693,7 +693,8 @@ final class NatTeslaCards {
                                  boolean dark) {
         l.turn.setVisibility(cur == null ? View.GONE : View.VISIBLE);
         if (cur == null) return;
-        if (!mirrorTurnIcon(a, l, dark)) { l.arrow.clearColorFilter(); l.arrow.setImageDrawable(new NatNavigationArrow(cur, dark, true)); }
+        // V5.9.29: always NAT's own arrow drawn from the maneuver (right/left/U-turn/roundabout...); the copied Maps picture was blank
+        l.arrow.clearColorFilter(); l.arrow.setImageDrawable(new NatNavigationArrow(cur, dark, true));
         l.dist.setText(cur.distance());
         l.street.setText(cur.road.isEmpty() ? cur.label() : cur.road);
         boolean hasLanes = mirrorLanes(a, l, dark);
@@ -1802,10 +1803,10 @@ final class NatTeslaCards {
         if (key.toString().equals(rail.getContentDescription())) return;
         rail.setContentDescription(key.toString());
         rail.removeAllViews();
-        int ink = dark ? 0xffedf4fa : 0xff3a4652;
+        int ink = dark ? 0xfff2f3f5 : 0xff171a20;   // V5.9.29: same ink as the cards
         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
         bg.setCornerRadius(dp(a, 16));
-        bg.setColor(dark ? 0xf21b2735 : 0xf7ffffff);
+        bg.setColor(dark ? 0xf2101114 : NatLuxury.DAY_CARD);   // V5.9.29: same colour as the cards
         bg.setStroke(Math.max(1, dp(a, 1)), dark ? 0x333dd6ff : 0x14000000);
         rail.setBackground(bg);
         rail.setElevation(dp(a, 8));
