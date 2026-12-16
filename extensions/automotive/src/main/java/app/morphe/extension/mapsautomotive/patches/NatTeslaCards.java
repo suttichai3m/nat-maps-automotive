@@ -325,6 +325,7 @@ final class NatTeslaCards {
             layer.backdrop.setLayoutParams(bd);
             layer.speed.setLayoutParams(sp);
             layer.turn.setLayoutParams(t);
+            if (layer.turn.getMinimumHeight() != dp(a, 128)) layer.turn.setMinimumHeight(dp(a, 128));   // V5.9.28: same length as the Google card
             layer.eta.setLayoutParams(e);
             modeNow = mode; headNow = head;
             int railClear = 0;
@@ -413,6 +414,8 @@ final class NatTeslaCards {
 
     private static final java.util.WeakHashMap<View, Boolean> GCARD = new java.util.WeakHashMap<>();
     private static long gcLogAt;
+    private static java.lang.ref.WeakReference<View> gcEta;
+    private static int gcGap;
     private static int gcRight, gcTop, gcW, gcMinH;
     private static final java.util.WeakHashMap<View, Boolean> GSTYLED = new java.util.WeakHashMap<>();
 
@@ -426,11 +429,9 @@ final class NatTeslaCards {
             View card = root == null ? null : findNative(root, "TurnCardContainerLayout", 0);
             if (card == null || card.getWidth() <= 0) return;
             int top = fallbackTopScreen;
-            if (layer.turn.getVisibility() == View.VISIBLE && layer.turn.getHeight() > 0) {
-                int[] tl = new int[2]; layer.turn.getLocationOnScreen(tl);
-                top = tl[1] + layer.turn.getHeight() + dp(a, 10);
-            }
-            gcRight = rightScreen; gcTop = top; gcW = CARD_W(a); gcMinH = Math.max(layer.turn.getHeight(), dp(a, 120));
+            gcEta = new java.lang.ref.WeakReference<>(layer.eta);
+            gcGap = dp(a, 12);
+            gcRight = rightScreen; gcTop = top; gcW = CARD_W(a); gcMinH = dp(a, 128);
             if (System.currentTimeMillis() - gcLogAt > 8000) {
                 gcLogAt = System.currentTimeMillis();
                 StringBuilder sb = new StringBuilder("googleCard: " + card.getWidth() + "x" + card.getHeight() + " clip=" + card.getClipBounds()
@@ -459,7 +460,16 @@ final class NatTeslaCards {
                         if (lp != null && (lp.width != gcW || lp.height != -2)) { lp.width = gcW; lp.height = -2; v.setLayoutParams(lp); }
                         if (v.getMinimumHeight() != gcMinH) v.setMinimumHeight(gcMinH);
                         int[] at = new int[2]; v.getLocationOnScreen(at);
-                        int dx = (gcRight - v.getWidth()) - at[0], dy = gcTop - at[1];
+                        // V5.9.28: the Google card rides directly on top of the arrival card (follows it when it is dragged)
+                        int want = gcTop;
+                        int rightWant = gcRight;
+                        View et = gcEta == null ? null : gcEta.get();
+                        if (et != null && et.getVisibility() == View.VISIBLE && et.getHeight() > 0) {
+                            int[] el = new int[2]; et.getLocationOnScreen(el);
+                            want = el[1] - v.getHeight() - gcGap;
+                            rightWant = el[0] + et.getWidth();
+                        }
+                        int dx = (rightWant - v.getWidth()) - at[0], dy = want - at[1];
                         if (Math.abs(dx) > 1) v.setTranslationX(v.getTranslationX() + dx);
                         if (Math.abs(dy) > 1) v.setTranslationY(v.getTranslationY() + dy);
                     }
@@ -1542,6 +1552,28 @@ final class NatTeslaCards {
             }
             decor.addView(row, new FrameLayout.LayoutParams(1, 1));
         }
+        syncRow(decor, row, mapsAdd);
+        // V5.9.28: the place card changes height while the route loads; following it only on the 0.5 s poll made the
+        // buttons jump. Follow Maps' pill on every frame instead.
+        if (!ROW_SYNC.containsKey(decor)) {
+            ROW_SYNC.put(decor, Boolean.TRUE);
+            final java.lang.ref.WeakReference<ViewGroup> dref = new java.lang.ref.WeakReference<>(decor);
+            decor.getViewTreeObserver().addOnPreDrawListener(() -> {
+                ViewGroup dc = dref.get();
+                if (dc == null) return true;
+                View r = dc.findViewWithTag(PLACE_BTNS);
+                View t = placeTarget == null ? null : placeTarget.get();
+                if (r == null || r.getVisibility() != View.VISIBLE) return true;
+                if (t == null || !t.isShown()) { r.setVisibility(View.GONE); return true; }
+                syncRow(dc, r, t);
+                return true;
+            });
+        }
+    }
+
+    private static final java.util.WeakHashMap<View, Boolean> ROW_SYNC = new java.util.WeakHashMap<>();
+
+    private static void syncRow(ViewGroup decor, View row, View mapsAdd) {
         int[] p = new int[2], d = new int[2];
         mapsAdd.getLocationInWindow(p);
         decor.getLocationInWindow(d);
@@ -1549,10 +1581,10 @@ final class NatTeslaCards {
         if (lp.width != mapsAdd.getWidth() || lp.height != mapsAdd.getHeight()) {
             lp.width = mapsAdd.getWidth(); lp.height = mapsAdd.getHeight(); row.setLayoutParams(lp);
         }
-        row.setX(p[0] - d[0]);
-        row.setY(p[1] - d[1]);
+        float x = p[0] - d[0], y = p[1] - d[1];
+        if (row.getX() != x) row.setX(x);
+        if (row.getY() != y) row.setY(y);
         if (row.getVisibility() != View.VISIBLE) row.setVisibility(View.VISIBLE);
-        row.bringToFront();
     }
 
     private static void askAddOrReplace(Activity a, View addButton) {
