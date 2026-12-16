@@ -202,14 +202,20 @@ final class NatLuxury {
     }
 
     // ---------------------------------------------------------------- card look
-    /** V5.9.23: day cards 20 % darker than the old 0xebebeb so they stand out on the white map in strong sun. */
-    static final int DAY_CARD = 0xf5bcbcbc;
+    /** V5.9.30: day cards are light frosted glass (cool white fading to pale blue, hairline edge), as in the owner's reference. */
+    static final int DAY_CARD = 0xf2eef2f8;
 
     static android.graphics.drawable.GradientDrawable card(Context c, boolean dark, int radiusDp) {
-        // V5.9.0: Tesla look — flat frosted card, no edge line. Day light grey, night black.
-        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-        g.setColor(dark ? 0xf2101114 : DAY_CARD);   // V5.9.15: slightly translucent, like Tesla
-        g.setCornerRadius(dp(c, Math.min(radiusDp, 12)));
+        android.graphics.drawable.GradientDrawable g;
+        if (dark) {
+            g = new android.graphics.drawable.GradientDrawable();
+            g.setColor(0xf2101114);
+        } else {
+            g = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{0xf7f8fafd, 0xf2e2e9f6});
+            g.setStroke(Math.max(1, dp(c, 1)), 0x2a1b2a40);
+        }
+        g.setCornerRadius(dp(c, dark ? Math.min(radiusDp, 12) : Math.min(radiusDp, 16)));
         return g;
     }
 
