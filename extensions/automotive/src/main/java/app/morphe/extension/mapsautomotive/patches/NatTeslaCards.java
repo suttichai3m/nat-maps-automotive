@@ -659,6 +659,17 @@ final class NatTeslaCards {
             card.setBackground(NatLuxury.card(c, dark, 20));
             card.setPadding(dp(c, 18), dp(c, 14), dp(c, 18), dp(c, 14));
             card.setElevation(dp(c, 3));
+            if (card == l.turn) {   // V5.9.31: blue accent bar on the left edge of the turn card
+                android.graphics.drawable.GradientDrawable bar = new android.graphics.drawable.GradientDrawable();
+                bar.setCornerRadius(dp(c, 2));
+                bar.setColor(dark ? 0xff4c9bff : 0xff2f6fed);
+                android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{card.getBackground(), bar});
+                ld.setLayerGravity(1, Gravity.START | Gravity.FILL_VERTICAL);
+                ld.setLayerWidth(1, dp(c, 5));
+                ld.setLayerInset(1, dp(c, 7), dp(c, 14), 0, dp(c, 14));
+                card.setBackground(ld);
+                card.setPadding(dp(c, 24), dp(c, 14), dp(c, 18), dp(c, 14));
+            }
             if (card == l.speed) { card.setBackground(null); card.setPadding(0, 0, 0, 0); card.setElevation(0); }   // V5.9.31: round sign, no card behind it
         }
         l.dist.setTextColor(ink);
@@ -670,7 +681,14 @@ final class NatTeslaCards {
         l.etaMeta.setTextColor(sub);
         l.etaBattery.setTextColor(sub);
         l.etaPlace.setTextColor(sub);
-        l.endLabel.setTextColor(sub);
+        {   // V5.9.31: deep-blue "End Trip" button
+            l.endLabel.setTextColor(0xffffffff);
+            l.endLabel.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            android.graphics.drawable.GradientDrawable eb = new android.graphics.drawable.GradientDrawable();
+            eb.setCornerRadius(dp(c, 12));
+            eb.setColor(dark ? 0xff1f4fd0 : 0xff1d4ed8);
+            l.endLabel.setBackground(eb);
+        }
         l.moreLabel.setTextColor(sub);
         l.divider.setBackgroundColor(edge);
         l.progress.dark = dark;
@@ -1828,6 +1846,16 @@ final class NatTeslaCards {
             b.setOnClickListener(v -> { if (target.isAttachedToWindow()) target.performClick(); });
             b.setOnLongClickListener(v -> target.isAttachedToWindow() && target.performLongClick());
             rail.addView(b, new LinearLayout.LayoutParams(-1, dp(a, 54)));
+        }
+        {   // V5.9.31: day / night switch (tap = flip, long press = back to automatic)
+            ImageView t = new ImageView(a);
+            t.setImageDrawable(new NatLuxury.RailGlyph(dark ? NatLuxury.RailGlyph.MOON : NatLuxury.RailGlyph.SUN, ink));
+            t.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            t.setPadding(dp(a, 14), dp(a, 12), dp(a, 14), dp(a, 12));
+            t.setContentDescription("สลับกลางวัน/กลางคืน");
+            t.setOnClickListener(v -> ColorScheme.toggleDayNight(a, false));
+            t.setOnLongClickListener(v -> { ColorScheme.toggleDayNight(a, true); return true; });
+            rail.addView(t, new LinearLayout.LayoutParams(-1, dp(a, 54)));
         }
     }
 

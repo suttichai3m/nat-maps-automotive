@@ -386,7 +386,7 @@ final class NatLuxury {
 
     /** V5.9.31: our own line icons for the left tool rail (route, layers, locate, sound, +, -). */
     static final class RailGlyph extends android.graphics.drawable.Drawable {
-        static final int ROUTE = 1, LAYERS = 2, LOCATE = 3, SOUND = 4, PLUS = 5, MINUS = 6, STAR = 7;
+        static final int ROUTE = 1, LAYERS = 2, LOCATE = 3, SOUND = 4, PLUS = 5, MINUS = 6, STAR = 7, SUN = 8, MOON = 9;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int kind;
         RailGlyph(int kind, int ink) {
@@ -429,6 +429,23 @@ final class NatLuxury {
                     break;
                 case MINUS:
                     p.setStyle(Paint.Style.STROKE); c.drawLine(x0 + 5 * u, y0 + 12 * u, x0 + 19 * u, y0 + 12 * u, p);
+                    break;
+                case SUN:
+                    p.setStyle(Paint.Style.STROKE);
+                    c.drawCircle(x0 + 12 * u, y0 + 12 * u, 4.2f * u, p);
+                    for (int i = 0; i < 8; i++) {
+                        double ang = i * Math.PI / 4;
+                        c.drawLine(x0 + 12 * u + (float) Math.cos(ang) * 7.4f * u, y0 + 12 * u + (float) Math.sin(ang) * 7.4f * u,
+                                x0 + 12 * u + (float) Math.cos(ang) * 10 * u, y0 + 12 * u + (float) Math.sin(ang) * 10 * u, p);
+                    }
+                    break;
+                case MOON:
+                    q.moveTo(x0 + 17.5f * u, y0 + 15.5f * u);
+                    q.cubicTo(x0 + 10 * u, y0 + 17.5f * u, x0 + 5.5f * u, y0 + 11 * u, x0 + 8.5f * u, y0 + 4.5f * u);
+                    q.cubicTo(x0 + 3 * u, y0 + 6 * u, x0 + 2.5f * u, y0 + 15 * u, x0 + 9.5f * u, y0 + 19.5f * u);
+                    q.cubicTo(x0 + 13 * u, y0 + 21.5f * u, x0 + 17 * u, y0 + 19.5f * u, x0 + 18.5f * u, y0 + 16.5f * u);
+                    p.setStyle(Paint.Style.STROKE); c.drawPath(q, p);
+                    p.setStyle(Paint.Style.FILL); c.drawCircle(x0 + 18 * u, y0 + 6 * u, 1.3f * u, p);
                     break;
                 default:
                     for (int i = 0; i < 10; i++) {

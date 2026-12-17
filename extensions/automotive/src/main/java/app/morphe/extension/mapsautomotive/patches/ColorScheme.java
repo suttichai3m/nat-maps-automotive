@@ -919,6 +919,18 @@ public final class ColorScheme {
                 .show();
     }
 
+    /** V5.9.31: rail button — flip between day and night colours at once; [auto] goes back to the automatic choice. */
+    static void toggleDayNight(Activity activity, boolean auto) {
+        String chosen = auto ? AUTO : (nightColors(activity) ? DAY : NIGHT);
+        activity.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putString(KEY_CHOICE, chosen).commit();
+        choice = chosen;
+        ReportLog.i(TAG, "rail toggle -> " + chosen);
+        if (on()) {
+            if (AUTO.equals(chosen)) startLights();
+            refresh("rail " + chosen);
+        }
+    }
+
     // No restart: Maps' controller applies the new value at once. While the switch is off, the choice is
     // kept for when it is on again. [window]: Auto (time)'s times to store with it, else null.
     private static void choose(Activity activity, String chosen, int[] window, View container, String[] shown) {
