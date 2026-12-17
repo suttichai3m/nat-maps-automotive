@@ -187,9 +187,10 @@ final class NatTeslaCards {
             speed = new NatLuxury.DragCard(c, "speed");
             speed.setGravity(Gravity.CENTER_VERTICAL);
             sign = new NatLuxury.Sign(c);
-            speed.addView(sign, new LinearLayout.LayoutParams(dp(c, 56), dp(c, 56)));
+            speed.addView(sign, new LinearLayout.LayoutParams(dp(c, 84), dp(c, 84)));
             speedText = text(c, 34, false);
             speedText.setPadding(dp(c, 12), 0, dp(c, 4), 0);
+            speedText.setVisibility(View.GONE);   // V5.9.31: the round sign shows the speed itself
             speed.addView(speedText);
             speed.setVisibility(View.GONE);
             addView(speed, new LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
@@ -658,6 +659,7 @@ final class NatTeslaCards {
             card.setBackground(NatLuxury.card(c, dark, 20));
             card.setPadding(dp(c, 18), dp(c, 14), dp(c, 18), dp(c, 14));
             card.setElevation(dp(c, 3));
+            if (card == l.speed) { card.setBackground(null); card.setPadding(0, 0, 0, 0); card.setElevation(0); }   // V5.9.31: round sign, no card behind it
         }
         l.dist.setTextColor(ink);
         l.street.setTextColor(sub);
@@ -749,8 +751,8 @@ final class NatTeslaCards {
         int limit = -1, kmh = NatLuxury.speedKmh(a);
         try { limit = NatLuxury.speedLimit(a); } catch (RuntimeException ignored) { }
         boolean over = limit > 0 && kmh > limit + 2;
-        l.sign.setVisibility(limit > 0 ? View.VISIBLE : View.GONE);
-        l.sign.set(limit, over);
+        l.sign.setVisibility(limit > 0 || kmh >= 0 ? View.VISIBLE : View.GONE);
+        l.sign.set(limit, over, kmh, dark);
         double soc = BydBatteryPatch.modelSoc();
         String bat = ""; // V5.9.20: battery removed from the speed card
         android.text.SpannableString st = new android.text.SpannableString((kmh < 0 ? "" : kmh + " กม/ชม") + bat);
@@ -1816,8 +1818,10 @@ final class NatTeslaCards {
             ImageView b = new ImageView(a);
             android.graphics.drawable.Drawable d = icons.get(i);
             if (d.getConstantState() != null) d = d.getConstantState().newDrawable(a.getResources()).mutate();
-            b.setImageDrawable(d);
-            b.setColorFilter(ink);
+            int gk = glyphKind(shown.get(i).getContentDescription());
+            if (gk != 0) { b.setImageDrawable(new NatLuxury.RailGlyph(gk, ink)); }
+            else { b.setImageDrawable(d); b.setColorFilter(ink); }
+            ReportLog.i("NatTeslaCards", "rail button desc=" + shown.get(i).getContentDescription() + " glyph=" + gk);
             b.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
             b.setPadding(dp(a, 14), dp(a, 12), dp(a, 14), dp(a, 12));
             b.setContentDescription(target.getContentDescription());
@@ -1825,6 +1829,20 @@ final class NatTeslaCards {
             b.setOnLongClickListener(v -> target.isAttachedToWindow() && target.performLongClick());
             rail.addView(b, new LinearLayout.LayoutParams(-1, dp(a, 54)));
         }
+    }
+
+    /** V5.9.31: which of our own line icons replaces a Maps rail button, by its content description (0 = keep Maps' picture). */
+    private static int glyphKind(CharSequence desc) {
+        if (desc == null) return 0;
+        String t = desc.toString().toLowerCase(java.util.Locale.ROOT);
+        if (t.contains("layer") || t.contains("เลเยอร์") || t.contains("ประเภทแผนที่") || t.contains("map type")) return NatLuxury.RailGlyph.LAYERS;
+        if (t.contains("overview") || t.contains("route") || t.contains("เส้นทาง") || t.contains("ภาพรวม")) return NatLuxury.RailGlyph.ROUTE;
+        if (t.contains("location") || t.contains("recenter") || t.contains("ตำแหน่ง") || t.contains("เข็มทิศ") || t.contains("compass")) return NatLuxury.RailGlyph.LOCATE;
+        if (t.contains("mute") || t.contains("sound") || t.contains("volume") || t.contains("เสียง")) return NatLuxury.RailGlyph.SOUND;
+        if (t.contains("zoom in") || t.contains("ซูมเข้า") || t.contains("ขยาย")) return NatLuxury.RailGlyph.PLUS;
+        if (t.contains("zoom out") || t.contains("ซูมออก") || t.contains("ย่อ")) return NatLuxury.RailGlyph.MINUS;
+        if (t.contains("save") || t.contains("บันทึก") || t.contains("star")) return NatLuxury.RailGlyph.STAR;
+        return 0;
     }
 
     // ---- V5.7.1 (Claude): round 2 — turn list, search along route, charging stations ------------------------

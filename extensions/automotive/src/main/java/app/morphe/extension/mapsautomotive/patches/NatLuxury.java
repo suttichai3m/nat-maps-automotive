@@ -336,36 +336,112 @@ final class NatLuxury {
     }
 
     /** Round white sign with a red ring, like the road sign; pulses when over the limit. */
+    /** V5.9.31: round speed sign. Day: white disc, red ring, dark ink. Night: black disc, white ring, white ink. Shows the car's speed; a small badge shows Maps' limit. */
     static final class Sign extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        int limit = -1;
-        boolean over;
+        int limit = -1, kmh = -1;
+        boolean over, dark;
         Sign(Context c) { super(c); setLayerType(LAYER_TYPE_SOFTWARE, null); }
-        void set(int limit, boolean over) {
-            if (this.limit == limit && this.over == over) return;
-            this.limit = limit; this.over = over; invalidate();
+        void set(int limit, boolean over, int kmh, boolean dark) {
+            if (this.limit == limit && this.over == over && this.kmh == kmh && this.dark == dark) return;
+            this.limit = limit; this.over = over; this.kmh = kmh; this.dark = dark; invalidate();
         }
         @Override protected void onDraw(Canvas c) {
-            if (limit <= 0) return;
-            float w = getWidth(), h = getHeight(), r = Math.min(w, h) / 2f - dp(getContext(), 3), cx = w / 2f, cy = h / 2f;
+            if (limit <= 0 && kmh < 0) return;
+            float w = getWidth(), h = getHeight(), r = Math.min(w, h) / 2f - dp(getContext(), 6), cx = w / 2f, cy = h / 2f;
             float pulse = over ? (float) (0.5 + 0.5 * Math.sin(android.os.SystemClock.uptimeMillis() / 220.0)) : 0f;
+            int red = 0xffe5484d, disc = dark ? 0xff0b0c0e : 0xffffffff, ink = dark ? 0xffffffff : 0xff111111;
+            int ring = dark && !over ? 0xffffffff : red;
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0xffffffff);
-            if (over) p.setShadowLayer(r * (.3f + .5f * pulse), 0, 0, 0xffe5484d);
+            p.setColor(disc);
+            p.setShadowLayer(over ? r * (.3f + .5f * pulse) : dp(getContext(), 4), 0, over ? 0 : dp(getContext(), 1), over ? red : 0x55000000);
             c.drawCircle(cx, cy, r, p);
             p.clearShadowLayer();
             p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(r * .2f);
-            p.setColor(0xffe5484d);
-            c.drawCircle(cx, cy, r - r * .1f, p);
+            p.setStrokeWidth(r * .16f);
+            p.setColor(ring);
+            c.drawCircle(cx, cy, r - r * .08f, p);
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0xff111111);
+            p.setColor(over ? red : ink);
             p.setTypeface(Typeface.DEFAULT_BOLD);
             p.setTextAlign(Paint.Align.CENTER);
-            p.setTextSize(r * (limit >= 100 ? .72f : .9f));
-            c.drawText(String.valueOf(limit), cx, cy - (p.descent() + p.ascent()) / 2, p);
+            String big = kmh >= 0 ? String.valueOf(kmh) : String.valueOf(limit);
+            p.setTextSize(r * (big.length() >= 3 ? .78f : .98f));
+            c.drawText(big, cx, cy - (p.descent() + p.ascent()) / 2 - r * .1f, p);
+            p.setTypeface(Typeface.DEFAULT);
+            p.setTextSize(r * .27f);
+            p.setColor(over ? red : (dark ? 0xffc9ced6 : 0xff4a5560));
+            c.drawText("กม/ชม", cx, cy + r * .62f, p);
+            if (limit > 0 && kmh >= 0) {   // the limit as a small badge, top-right
+                float br = r * .34f, bx = cx + r * .78f, by = cy - r * .78f;
+                p.setStyle(Paint.Style.FILL); p.setColor(0xffffffff); c.drawCircle(bx, by, br, p);
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(br * .26f); p.setColor(red); c.drawCircle(bx, by, br - br * .13f, p);
+                p.setStyle(Paint.Style.FILL); p.setColor(0xff111111); p.setTypeface(Typeface.DEFAULT_BOLD);
+                p.setTextSize(br * (limit >= 100 ? .9f : 1.15f));
+                c.drawText(String.valueOf(limit), bx, by - (p.descent() + p.ascent()) / 2, p);
+            }
             if (over && isShown()) postInvalidateDelayed(50);
         }
+    }
+
+    /** V5.9.31: our own line icons for the left tool rail (route, layers, locate, sound, +, -). */
+    static final class RailGlyph extends android.graphics.drawable.Drawable {
+        static final int ROUTE = 1, LAYERS = 2, LOCATE = 3, SOUND = 4, PLUS = 5, MINUS = 6, STAR = 7;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int kind;
+        RailGlyph(int kind, int ink) {
+            this.kind = kind;
+            p.setColor(ink); p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND);
+        }
+        @Override public void draw(Canvas c) {
+            android.graphics.Rect b = getBounds();
+            float s = Math.min(b.width(), b.height()), u = s / 24f, x0 = b.centerX() - s / 2f, y0 = b.centerY() - s / 2f;
+            p.setStrokeWidth(u * 1.9f);
+            android.graphics.Path q = new android.graphics.Path();
+            switch (kind) {
+                case ROUTE:
+                    p.setStyle(Paint.Style.STROKE);
+                    c.drawCircle(x0 + 6 * u, y0 + 5.5f * u, 2.3f * u, p);
+                    q.moveTo(x0 + 8.3f * u, y0 + 5.5f * u); q.cubicTo(x0 + 20 * u, y0 + 5.5f * u, x0 + 18 * u, y0 + 12 * u, x0 + 12 * u, y0 + 12 * u);
+                    q.cubicTo(x0 + 6 * u, y0 + 12 * u, x0 + 4 * u, y0 + 18.5f * u, x0 + 15.7f * u, y0 + 18.5f * u);
+                    c.drawPath(q, p);
+                    p.setStyle(Paint.Style.FILL); c.drawCircle(x0 + 18 * u, y0 + 18.5f * u, 2.3f * u, p);
+                    break;
+                case LAYERS:
+                    for (int i = 0; i < 3; i++) {
+                        float dy = (i - 1) * 4.2f * u + 12 * u;
+                        q.reset(); q.moveTo(x0 + 12 * u, dy - 5 * u); q.lineTo(x0 + 21 * u, dy); q.lineTo(x0 + 12 * u, dy + 5 * u); q.lineTo(x0 + 3 * u, dy); q.close();
+                        p.setStyle(Paint.Style.STROKE); c.drawPath(q, p);
+                    }
+                    break;
+                case LOCATE:
+                    q.moveTo(x0 + 12 * u, y0 + 3 * u); q.lineTo(x0 + 19 * u, y0 + 20 * u); q.lineTo(x0 + 12 * u, y0 + 15.5f * u); q.lineTo(x0 + 5 * u, y0 + 20 * u); q.close();
+                    p.setStyle(Paint.Style.STROKE); c.drawPath(q, p);
+                    break;
+                case SOUND:
+                    q.moveTo(x0 + 4 * u, y0 + 9 * u); q.lineTo(x0 + 8 * u, y0 + 9 * u); q.lineTo(x0 + 13 * u, y0 + 5 * u); q.lineTo(x0 + 13 * u, y0 + 19 * u); q.lineTo(x0 + 8 * u, y0 + 15 * u); q.lineTo(x0 + 4 * u, y0 + 15 * u); q.close();
+                    p.setStyle(Paint.Style.STROKE); c.drawPath(q, p);
+                    c.drawArc(x0 + 12 * u, y0 + 8 * u, x0 + 19 * u, y0 + 16 * u, -50, 100, false, p);
+                    break;
+                case PLUS:
+                    p.setStyle(Paint.Style.STROKE);
+                    c.drawLine(x0 + 12 * u, y0 + 5 * u, x0 + 12 * u, y0 + 19 * u, p); c.drawLine(x0 + 5 * u, y0 + 12 * u, x0 + 19 * u, y0 + 12 * u, p);
+                    break;
+                case MINUS:
+                    p.setStyle(Paint.Style.STROKE); c.drawLine(x0 + 5 * u, y0 + 12 * u, x0 + 19 * u, y0 + 12 * u, p);
+                    break;
+                default:
+                    for (int i = 0; i < 10; i++) {
+                        double ang = -Math.PI / 2 + i * Math.PI / 5; float rr = (i % 2 == 0 ? 9f : 4f) * u;
+                        float px = x0 + 12 * u + (float) Math.cos(ang) * rr, py = y0 + 12.5f * u + (float) Math.sin(ang) * rr;
+                        if (i == 0) q.moveTo(px, py); else q.lineTo(px, py);
+                    }
+                    q.close(); p.setStyle(Paint.Style.STROKE); c.drawPath(q, p);
+            }
+        }
+        @Override public void setAlpha(int a) { p.setAlpha(a); }
+        @Override public void setColorFilter(android.graphics.ColorFilter f) { p.setColorFilter(f); }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
     // ---------------------------------------------------------------- arrival summary
