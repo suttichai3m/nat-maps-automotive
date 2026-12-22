@@ -236,6 +236,10 @@ final class NatTeslaCards {
     private static long offSince = 0L;
 
     /** Called from the navigation update on the main thread. */
+    private static String box(FrameLayout.LayoutParams p) {
+        return p.width + "," + p.height + "," + p.gravity + "," + p.leftMargin + "," + p.topMargin + "," + p.rightMargin + "," + p.bottomMargin;
+    }
+
     static void update(Activity a, NatNativeGuidance.Maneuver current, NatNativeGuidance.Maneuver then,
                        NatNavigationCard.RouteRead route) {
         try {
@@ -304,6 +308,8 @@ final class NatTeslaCards {
             FrameLayout.LayoutParams e = (FrameLayout.LayoutParams) layer.eta.getLayoutParams();
             FrameLayout.LayoutParams sp = (FrameLayout.LayoutParams) layer.speed.getLayoutParams();
             FrameLayout.LayoutParams bd = (FrameLayout.LayoutParams) layer.backdrop.getLayoutParams();
+            // V5.9.34: relayout a card only when its box really changes (this runs on a one-second timer).
+            String bt = box(t), be = box(e), bs = box(sp), bb = box(bd);
             layer.backdrop.setVisibility(col ? View.VISIBLE : View.GONE);
             if (col) {
                 int colW = W - mr, inner = colW - dp(a, 20);
@@ -323,11 +329,11 @@ final class NatTeslaCards {
                 e.gravity = Gravity.BOTTOM | Gravity.END; e.width = CARD_W(a); e.setMargins(0, 0, rightGap, dp(a, 34));
                 layer.setTranslationZ(0);
             }
-            layer.backdrop.setLayoutParams(bd);
-            layer.speed.setLayoutParams(sp);
-            layer.turn.setLayoutParams(t);
+            if (!bb.equals(box(bd))) layer.backdrop.setLayoutParams(bd);
+            if (!bs.equals(box(sp))) layer.speed.setLayoutParams(sp);
+            if (!bt.equals(box(t))) layer.turn.setLayoutParams(t);
             if (layer.turn.getMinimumHeight() != dp(a, 128)) layer.turn.setMinimumHeight(dp(a, 128));   // V5.9.28: same length as the Google card
-            layer.eta.setLayoutParams(e);
+            if (!be.equals(box(e))) layer.eta.setLayoutParams(e);
             modeNow = mode; headNow = head;
             int railClear = 0;
             View railV = content.findViewWithTag(RAIL);
@@ -436,7 +442,7 @@ final class NatTeslaCards {
         textBox(card, origin, box, 0);
         int slot = box[0] == Integer.MAX_VALUE ? 0 : box[0];
         int size = Math.min(dp(c, 60), slot - dp(c, 20));
-        if (gcTurn == null || size < dp(c, 24)) {
+        if (gcTurn == null || NatNativeGuidance.rerouting() || gcTurn.routeVersion != NatNativeGuidance.routeVersion() || size < dp(c, 24)) {
             if (gcArrow != null) { g.getOverlay().remove(gcArrow); gcArrow = null; gcArrowKey = ""; }
             return;
         }
@@ -475,6 +481,30 @@ final class NatTeslaCards {
         if (v instanceof ViewGroup) { ViewGroup g = (ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) hideUnderArrow(g.getChildAt(i), origin, slot, depth + 1); }
     }
 
+    /** Why Maps' own arrow does not show: each picture's size, state and average colour before NAT's ink filter. */
+    private static void images(View v, StringBuilder sb, int depth) {
+        if (depth > 25 || sb.length() > 2000) return;
+        if (v instanceof android.widget.ImageView) {
+            android.graphics.drawable.Drawable d = ((android.widget.ImageView) v).getDrawable();
+            sb.append('[').append(v.getWidth()).append('x').append(v.getHeight()).append(" v").append(v.getVisibility()).append(" a=").append(v.getAlpha())
+              .append(' ').append(d == null ? "no drawable" : d.getClass().getSimpleName());
+            if (d != null) try {
+                android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888);
+                android.graphics.drawable.Drawable copy = d.getConstantState() == null ? null : d.getConstantState().newDrawable().mutate();
+                if (copy != null) {
+                    copy.setBounds(0, 0, 32, 32); copy.draw(new Canvas(bm));
+                    long r = 0, g = 0, b = 0, n = 0;
+                    for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) { int px = bm.getPixel(x, y);
+                        if ((px >>> 24) > 128) { r += (px >> 16) & 255; g += (px >> 8) & 255; b += px & 255; n++; } }
+                    sb.append(" solid=").append(n).append(n == 0 ? "" : " rgb=" + (r / n) + "," + (g / n) + "," + (b / n));
+                }
+                bm.recycle();
+            } catch (RuntimeException e) { sb.append(" unreadable"); }
+            sb.append("] ");
+        }
+        if (v instanceof ViewGroup) { ViewGroup g = (ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) images(g.getChildAt(i), sb, depth + 1); }
+    }
+
     private static void tree(View v, StringBuilder sb, int depth) {
         if (depth > 12 || sb.length() > 3000) return;
         sb.append(depth).append(':').append(v.getClass().getSimpleName()).append('[').append(v.getLeft()).append(',').append(v.getTop())
@@ -504,6 +534,8 @@ final class NatTeslaCards {
                 ReportLog.i("NatTeslaCards", sb.toString());
                 StringBuilder t = new StringBuilder("googleCardTree: "); tree(card, t, 0);
                 ReportLog.i("NatTeslaCards", t.toString());
+                StringBuilder im = new StringBuilder("googleCardImages: "); images(card, im, 0);
+                ReportLog.i("NatTeslaCards", im.toString());
             }
             gcDark = dark;
             card.setAlpha(1f);

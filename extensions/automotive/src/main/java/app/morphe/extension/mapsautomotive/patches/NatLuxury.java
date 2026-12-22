@@ -139,6 +139,16 @@ final class NatLuxury {
                     .putFloat("pos_" + mode + "_" + id + "_y", getTranslationY()).apply();
         }
 
+        private long clampLogAt;
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            super.onLayout(changed, l, t, r, b);
+            if (!armed) clamp();   // same frame as the layout, before it is drawn
+        }
+
+        @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); ReportLog.i("NatLuxury", "attach " + id + " " + System.identityHashCode(this)); }
+        @Override protected void onDetachedFromWindow() { ReportLog.i("NatLuxury", "detach " + id + " " + System.identityHashCode(this)); super.onDetachedFromWindow(); }
+
         /** Put the card where the owner left it for this layout. */
         void place(String mode, int topLimit, int minLeft, int maxRight) {
             this.topLimit = topLimit; this.minLeft = minLeft; this.maxRight = maxRight;
@@ -147,8 +157,15 @@ final class NatLuxury {
             SharedPreferences p = prefs(getContext());
             setTranslationX(p.getFloat("pos_" + mode + "_" + id + "_x", 0f));
             setTranslationY(p.getFloat("pos_" + mode + "_" + id + "_y", 0f));
-            if (isLaidOut()) clamp();   // V5.9.33: clamp before the frame is drawn, not one frame later
-            post(this::clamp);
+            // V5.9.34: the caller has usually just requested a layout, which holds back posted messages until AFTER
+            // the next frame - so a posted clamp let one frame be drawn at the raw saved position. Clamp now and again in onLayout.
+            float rawX = getTranslationX(), rawY = getTranslationY();
+            if (isLaidOut()) clamp();
+            if ((rawX != getTranslationX() || rawY != getTranslationY()) && System.currentTimeMillis() - clampLogAt > 30000) {
+                clampLogAt = System.currentTimeMillis();
+                ReportLog.i("NatLuxury", "place " + id + " mode=" + mode + " saved=" + rawX + "," + rawY + " clamped=" + getTranslationX() + "," + getTranslationY()
+                        + " view=" + System.identityHashCode(this) + " parent=" + System.identityHashCode(getParent()) + " size=" + getWidth() + "x" + getHeight());
+            }
         }
     }
 
@@ -164,6 +181,7 @@ final class NatLuxury {
             SharedPreferences p = prefs(v.getContext());
             v.setTranslationX(p.getFloat("pos_" + mode + "_" + id + "_x", 0f));
             v.setTranslationY(p.getFloat("pos_" + mode + "_" + id + "_y", 0f));
+            if (v.isLaidOut()) clamp(v);
             v.post(() -> clamp(v));
         }
         void clamp(View v) {

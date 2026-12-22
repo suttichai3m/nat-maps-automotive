@@ -882,7 +882,9 @@ final class NatSplitScreen {
   String duration=route!=null&&!route.held&&route.duration!=null?route.duration:"N/A";
   String summary="เวลาเดินทาง "+duration+"\nถึง "+eta+"  ·  ระยะ "+distance+(route!=null&&route.held?"\nข้อมูลล่าสุด":"");
   if(route==null){s.lastRoute=null;s.routeChangedAt=-1;}
-  else if(!route.held&&!summary.equals(s.lastRoute)){s.lastRoute=summary;s.routeChangedAt=now;}
+  else if(!route.held&&!summary.equals(s.lastRoute)){s.lastRoute=summary;s.routeChangedAt=now;
+   // V5.9.34: what Maps itself printed, to compare with the phone (NAT does not compute ETA).
+   ReportLog.i("NatSplitScreen","native route read: km="+route.km+" eta="+route.eta+" duration="+route.duration+" routeVersion="+route.routeVersion);}
   set(s.navRoute,eta);
   {
    NatNativeGuidance.Snapshot teslaSteps=NatNativeGuidance.rerouting()?null:NatNativeGuidance.fresh();
@@ -1334,7 +1336,8 @@ final class NatSplitScreen {
   updatePower(s);
   NatRealRange.Snapshot actual=BydBatteryPatch.isActive()?NatRealRange.fresh():null;
   setPrimary(s.range,fmt(actual==null?Double.NaN:actual.estimate.range,"km"));
-  metricLabel(s.range,"NAT Real Range · "+(actual==null?"Insufficient Data":actual.label()));
+  metricLabel(s.range,"NAT Real Range · "+(actual==null?"Insufficient Data":actual.label())
+      +(actual!=null&&Double.isFinite(actual.estimate.consumption)?String.format(Locale.US," · ใช้ %.1f kWh/100km",actual.estimate.consumption):""));
   set(s.sdkRange,fmt(NatFieldTelemetry.range(),"km"));
   set(s.learnedRate,fmt(actual==null?Double.NaN:actual.estimate.consumption,"kWh/100km"));
   set(s.odo,tele!=null&&Double.isFinite(tele.odo)?String.format(Locale.US,"%,.1f km",tele.odo):"—");
@@ -1412,8 +1415,15 @@ final class NatSplitScreen {
   module(s,"monthlyCost",Double.isFinite(month)?String.format(Locale.US,"฿%.2f",month):"N/A");
   // V5.5.5 SI (Claude): Trip Cost was N/A whenever the energy came from NAT's estimate or the last verified
   // forecast. Any finite remaining energy now prices the trip; "≈" marks an estimate or a held value.
-  module(s,"tripCost",Double.isFinite(energy)
-       ?(finalMatch&&!held?"":"≈ ")+String.format(Locale.US,"฿%.2f",NatDailyMath.cost(energy,NatV33Telemetry.tariff(a))):"N/A");
+  // V5.9.34: with Maps' arrival battery only "last known", energy was NaN and the cost showed N/A. Price the remaining
+  // distance with the same measured consumption NAT Real Range uses; marked "≈", arrival battery is not involved.
+  double costEnergy=energy;
+  NatRealRange.Snapshot rangeNow=BydBatteryPatch.isActive()?NatRealRange.fresh():null;
+  if(!Double.isFinite(costEnergy)&&!recalc&&route!=null&&!route.held&&Double.isFinite(route.km)&&rangeNow!=null
+      &&Double.isFinite(rangeNow.estimate.consumption)&&rangeNow.estimate.consumption>0)
+   costEnergy=route.km*rangeNow.estimate.consumption/100.0;
+  module(s,"tripCost",Double.isFinite(costEnergy)
+       ?(finalMatch&&!held&&Double.isFinite(energy)?"":"≈ ")+String.format(Locale.US,"฿%.2f",NatDailyMath.cost(costEnergy,NatV33Telemetry.tariff(a))):"N/A");
   if(extra!=null){
    String[] front=extra.front==null?new String[0]:extra.front.split(" / ",-1);
    String[] rear=extra.rear==null?new String[0]:extra.rear.split(" / ",-1);
