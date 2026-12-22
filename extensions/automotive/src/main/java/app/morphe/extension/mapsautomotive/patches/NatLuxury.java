@@ -147,6 +147,7 @@ final class NatLuxury {
             SharedPreferences p = prefs(getContext());
             setTranslationX(p.getFloat("pos_" + mode + "_" + id + "_x", 0f));
             setTranslationY(p.getFloat("pos_" + mode + "_" + id + "_y", 0f));
+            if (isLaidOut()) clamp();   // V5.9.33: clamp before the frame is drawn, not one frame later
             post(this::clamp);
         }
     }

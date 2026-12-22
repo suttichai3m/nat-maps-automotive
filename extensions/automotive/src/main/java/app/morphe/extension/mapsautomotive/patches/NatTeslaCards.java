@@ -347,6 +347,7 @@ final class NatTeslaCards {
                 sq.gravity = sGrav; sq.width = sW; sq.setMargins(sLeft, top, sRight, 0); layer.search.setLayoutParams(sq);
             }
             layer.setElevation(dp(a, 6));
+            gcTurn = current;
             placeGoogleCard(a, layer, dark, cAt[0] + W - rightGap, cAt[1] + top + dp(a, 68));
         } catch (RuntimeException display) {
             ReportLog.i("NatTeslaCards", "not drawn: " + display);
@@ -419,6 +420,67 @@ final class NatTeslaCards {
     private static int gcGap;
     private static int gcRight, gcTop, gcW, gcMinH;
     private static final java.util.WeakHashMap<View, Boolean> GSTYLED = new java.util.WeakHashMap<>();
+    private static boolean gcDark;
+    private static NatNativeGuidance.Maneuver gcTurn;
+    private static String gcArrowKey = "";
+    private static android.graphics.drawable.Drawable gcArrow;
+    private static android.graphics.ColorMatrixColorFilter inkNight, inkDay;
+
+    /** V5.9.33: Maps' own maneuver arrow does not show on this banner, so NAT draws the same arrow as its turn card into the empty space left of the text. */
+    private static void googleArrow(View card) {
+        if (!(card instanceof ViewGroup)) return;
+        ViewGroup g = (ViewGroup) card;
+        Context c = card.getContext();
+        int[] box = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE};   // text left, top, bottom in card pixels
+        int[] origin = new int[2]; card.getLocationOnScreen(origin);
+        textBox(card, origin, box, 0);
+        int slot = box[0] == Integer.MAX_VALUE ? 0 : box[0];
+        int size = Math.min(dp(c, 60), slot - dp(c, 20));
+        if (gcTurn == null || size < dp(c, 24)) {
+            if (gcArrow != null) { g.getOverlay().remove(gcArrow); gcArrow = null; gcArrowKey = ""; }
+            return;
+        }
+        String key = System.identityHashCode(card) + "|" + gcTurn.type + "|" + gcTurn.side + "|" + gcDark;
+        if (gcArrow == null || !key.equals(gcArrowKey)) {
+            if (gcArrow != null) g.getOverlay().remove(gcArrow);
+            gcArrow = new NatNavigationArrow(gcTurn, gcDark, true);
+            gcArrowKey = key;
+            g.getOverlay().add(gcArrow);
+        }
+        int x = Math.max(dp(c, 10), (slot - size) / 2), y = Math.max(0, (box[1] + box[2] - size) / 2);
+        android.graphics.Rect b = gcArrow.getBounds();
+        if (b.left != x || b.top != y || b.width() != size) { gcArrow.setBounds(x, y, x + size, y + size); card.invalidate(); }
+        hideUnderArrow(card, origin, gcArrow.getBounds(), 0);   // never two arrows on top of each other
+    }
+
+    private static void textBox(View v, int[] origin, int[] box, int depth) {
+        if (depth > 25 || v.getVisibility() != View.VISIBLE) return;
+        // the small "then" row sits at the far left and is not the block the arrow belongs to
+        String word = v instanceof TextView ? ((TextView) v).getText().toString().trim() : "";
+        if (v.getWidth() > 0 && !word.isEmpty() && !word.startsWith("แล้ว") && !word.equalsIgnoreCase("Then")) {
+            int[] at = new int[2]; v.getLocationOnScreen(at);
+            box[0] = Math.min(box[0], at[0] - origin[0] + ((TextView) v).getCompoundPaddingLeft());
+            box[1] = Math.min(box[1], at[1] - origin[1]);
+            box[2] = Math.max(box[2], at[1] - origin[1] + v.getHeight());
+        }
+        if (v instanceof ViewGroup) { ViewGroup g = (ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) textBox(g.getChildAt(i), origin, box, depth + 1); }
+    }
+
+    private static void hideUnderArrow(View v, int[] origin, android.graphics.Rect slot, int depth) {
+        if (depth > 25) return;
+        if (v instanceof android.widget.ImageView && v.getWidth() > 0) {
+            int[] at = new int[2]; v.getLocationOnScreen(at);
+            if (slot.contains(at[0] - origin[0] + v.getWidth() / 2, at[1] - origin[1] + v.getHeight() / 2) && v.getAlpha() != 0f) v.setAlpha(0f);
+        }
+        if (v instanceof ViewGroup) { ViewGroup g = (ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) hideUnderArrow(g.getChildAt(i), origin, slot, depth + 1); }
+    }
+
+    private static void tree(View v, StringBuilder sb, int depth) {
+        if (depth > 12 || sb.length() > 3000) return;
+        sb.append(depth).append(':').append(v.getClass().getSimpleName()).append('[').append(v.getLeft()).append(',').append(v.getTop())
+          .append(' ').append(v.getWidth()).append('x').append(v.getHeight()).append(" v").append(v.getVisibility()).append(v.getBackground() == null ? "" : " bg").append("] ");
+        if (v instanceof ViewGroup) { ViewGroup g = (ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) tree(g.getChildAt(i), sb, depth + 1); }
+    }
 
     /**
      * V5.9.26: Maps' own green turn card (arrow, distance, street, lane arrows, mic) shown together with the NAT turn card:
@@ -440,7 +502,10 @@ final class NatTeslaCards {
                 if (card instanceof ViewGroup) { ViewGroup g = (ViewGroup) card; for (int i = 0; i < g.getChildCount(); i++) { View ch = g.getChildAt(i);
                     sb.append(ch.getClass().getSimpleName()).append('[').append(ch.getWidth()).append('x').append(ch.getHeight()).append(" v=").append(ch.getVisibility()).append(" a=").append(ch.getAlpha()).append("] "); } }
                 ReportLog.i("NatTeslaCards", sb.toString());
+                StringBuilder t = new StringBuilder("googleCardTree: "); tree(card, t, 0);
+                ReportLog.i("NatTeslaCards", t.toString());
             }
+            gcDark = dark;
             card.setAlpha(1f);
             restyleGoogle(card, card, dark, 0);
             if (!GCARD.containsKey(card)) {
@@ -460,6 +525,10 @@ final class NatTeslaCards {
                         android.view.ViewGroup.LayoutParams lp = v.getLayoutParams();
                         if (lp != null && (lp.width != gcW || lp.height != -2)) { lp.width = gcW; lp.height = -2; v.setLayoutParams(lp); }
                         if (v.getMinimumHeight() != gcMinH) v.setMinimumHeight(gcMinH);
+                        // V5.9.33: Maps writes its own white text again on every distance update; on the light day card it
+                        // vanished until the next NAT update, so the ink is put back before every frame.
+                        restyleGoogle(v, v, gcDark, 0);
+                        googleArrow(v);
                         int[] at = new int[2]; v.getLocationOnScreen(at);
                         // V5.9.28: the Google card rides directly on top of the arrival card (follows it when it is dragged)
                         int want = gcTop;
@@ -491,6 +560,12 @@ final class NatTeslaCards {
                 0.45f, 0.885f, 0.165f, 1f, -382.5f});
     }
 
+    private static android.graphics.ColorMatrixColorFilter cachedInk(boolean dark) {
+        if (dark) { if (inkNight == null) inkNight = googleInk(true); return inkNight; }
+        if (inkDay == null) inkDay = googleInk(false);
+        return inkDay;
+    }
+
     private static void restyleGoogle(View root, View v, boolean dark, int depth) {
         if (v == null || depth > 25) return;
         Context c = v.getContext();
@@ -505,7 +580,7 @@ final class NatTeslaCards {
         if (v instanceof TextView) {
             ((TextView) v).setTextColor(ink);
         } else if (v instanceof android.widget.ImageView) {
-            ((android.widget.ImageView) v).setColorFilter(googleInk(dark));
+            ((android.widget.ImageView) v).setColorFilter(cachedInk(dark));
         } else if (!(v instanceof ViewGroup) && v.getClass().getName().startsWith(NATIVE)) {
             Boolean done = GSTYLED.get(v);
             if (done == null || done != dark) {
@@ -654,6 +729,10 @@ final class NatTeslaCards {
         Context c = l.getContext();
         int edge = dark ? 0x26ffffff : 0x1f000000;
         int ink = dark ? 0xfff2f3f5 : 0xff171a20, sub = dark ? 0xff9aa0a6 : 0xff4a5560;
+        // V5.9.33: restyling every update swapped backgrounds and toggled the speed sign's shadow twice a second
+        String styleKey = "style:" + dark;
+        if (styleKey.equals(l.getContentDescription())) return;
+        l.setContentDescription(styleKey);
         for (LinearLayout card : new LinearLayout[]{l.turn, l.eta, l.speed}) {
             // V5.8.0 (Claude): Minimal Luxury — matte glass, thin champagne-gold edge
             card.setBackground(NatLuxury.card(c, dark, 20));
@@ -1817,8 +1896,9 @@ final class NatTeslaCards {
             ImageView src = largestImage(b, null, 0);
             android.graphics.drawable.Drawable d = src.getDrawable();
             icons.add(d);
-            key.append(':').append(System.identityHashCode(b)).append('/').append(System.identityHashCode(d))
-               .append('/').append(java.util.Arrays.hashCode(d.getState()));
+            Object picture = d.getConstantState() != null ? d.getConstantState() : d;
+            key.append(':').append(System.identityHashCode(b)).append('/').append(System.identityHashCode(picture))
+               .append('/').append(d.getLevel());
         }
         if (key.toString().equals(rail.getContentDescription())) return;
         rail.setContentDescription(key.toString());
